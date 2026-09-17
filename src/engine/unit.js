@@ -20,6 +20,7 @@ export class Unit {
     runes = [],
     shards = [],
     registry = null,
+    config = {},
   }) {
     this.dataset = dataset;
     this.champion = typeof champion === 'string' ? dataset.champions[champion] : champion;
@@ -28,6 +29,13 @@ export class Unit {
     this.ranks = ranks;
     this.registry = registry;
     this.constants = dataset.constants ?? {};
+    /**
+     * Situational context specs read: fight length, own health, stack counts.
+     * This was previously never populated, so every `config?.x ?? default`
+     * silently took its default -- including the assumption that every stacking
+     * effect is at maximum stacks regardless of how long the fight lasts.
+     */
+    this.config = { duration: 10, ...config };
 
     this.items = items.map((i) => this.#resolveItem(i));
     this.runes = runes.map((r) => this.#resolveRune(r)).filter(Boolean);
@@ -218,6 +226,20 @@ export class Unit {
     }
     const basis = target.accessor()(meta.percentOf, 'total');
     return raw * basis;
+  }
+
+  /**
+   * How many stacks of a per-attack effect can realistically accrue in this
+   * fight, given its length and this champion's attack speed.
+   *
+   * Assuming maximum stacks regardless of window is what let Conqueror -- worth
+   * twelve stacks of adaptive force only after many seconds of sustained
+   * damage -- win a three-second burst comparison on an assassin who cannot
+   * stack it at all.
+   */
+  reachableStacks(maxStacks, perEvent = 1, { duration = this.config.duration } = {}) {
+    const attacks = Math.max(1, Math.floor(duration * this.stats.totalAttackSpeed()));
+    return Math.max(0, Math.min(maxStacks, attacks * perEvent));
   }
 
   /** Base attack damage per auto-attack, before crit and on-hit. */

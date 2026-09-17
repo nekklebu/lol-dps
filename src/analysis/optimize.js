@@ -89,7 +89,7 @@ export function optimizeBuild(p) {
     .filter((i) => !locked.includes(i.id));
 
   const make = (items) => new Unit({
-    dataset, registry, champion, level, items, runes,
+    dataset, registry, champion, level, items, runes, config: { duration },
   });
   const evaluate = (items) => evaluateBuild(make(items), target, { duration, rotation, registry });
 

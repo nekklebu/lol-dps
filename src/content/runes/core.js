@@ -105,8 +105,9 @@ add({
 
     return {
       onBuild(u) {
-        // Assumed fully stacked in a sustained fight.
-        u.stats.add('attackSpeedPct', perStack * maxStacks);
+        // Lethal Tempo gains one stack per attack, so a short fight reaches
+        // fewer than the maximum.
+        u.stats.add('attackSpeedPct', perStack * u.reachableStacks(maxStacks, 1));
       },
       /**
        * At max stacks, every attack deals bonus adaptive damage, increased by
@@ -203,7 +204,15 @@ add({
     const perStack = byLevel(lo, hi, unit.level);
     return {
       onBuild(u) {
-        const stacks = u.config?.conquerorStacks ?? maxStacks;
+        /*
+         * Conqueror accrues per damaging event: two stacks for melee, one per
+         * basic attack for ranged. Assuming maximum stacks regardless of fight
+         * length let it win three-second burst comparisons on champions who
+         * cannot realistically stack it at all.
+         */
+        const perEvent = isRanged(u) ? 1 : 2;
+        const stacks = u.config?.conquerorStacks
+          ?? u.reachableStacks(maxStacks, perEvent);
         const force = perStack * stacks;
         if (adaptiveType(u) === 'physical') u.stats.add('attackDamage', force);
         else u.stats.add('abilityPower', force * ADAPTIVE_AP_PER_AD);

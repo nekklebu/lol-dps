@@ -48,8 +48,10 @@ add({
   build(unit, dv) {
     return {
       onBuild(u) {
-        // Seething Strike is assumed fully stacked in a sustained fight.
-        u.stats.add('attackSpeedPct', dv.AttackSpeedPerStack * dv.MaxStacks);
+        // Seething Strike gains one stack per attack, so how much of the bonus
+        // is realised depends on how long the fight runs.
+        u.stats.add('attackSpeedPct',
+          dv.AttackSpeedPerStack * u.reachableStacks(dv.MaxStacks, 1));
       },
       onHit: () => [damage({ amount: dv.OnHitDamage, type: 'magic', source: 'Wrath' })],
       /** Fully stacked, every third attack applies on-hit effects twice. */
