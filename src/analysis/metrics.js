@@ -281,19 +281,33 @@ export function potentialDamage(unit, target, opts = {}) {
   for (const e of unit.effects) {
     if (!e.tick) continue;
     const dt = 1 / 60;
-    const byType = new Map();
+    const byKey = new Map();
     for (let t = 0; t < duration; t += dt) {
       for (const d of e.tick({ unit, target, time: t, ceiling: true }, dt) ?? []) {
         const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, t);
-        if (v > 0) byType.set(d.type, (byType.get(d.type) ?? 0) + v);
+        if (!(v > 0)) continue;
+        // Keyed by the damage's own source, as the on-hit path is. Keying by
+        // the effect name discarded it, so Sunfire's Immolate reported under
+        // the item rather than under the effect that dealt it.
+        const k = `${d.source ?? e.name}|${d.type}`;
+        byKey.set(k, (byKey.get(k) ?? 0) + v);
       }
     }
-    for (const [type, sum] of byType) {
+    /*
+     * An aura burns everyone standing in it. Counting it against one target
+     * valued Sunfire Aegis and its family at their single-target damage, which
+     * is the one thing nobody buys them for. The radius is published.
+     */
+    const auraTargets = (aoe && e.auraRadius > 0)
+      ? expectedTargets({ kind: 'circle', radius: e.auraRadius }, opts) : 1;
+    for (const [k, sum] of byKey) {
+      const [source, type] = k.split('|');
       singleTarget += sum;
-      total += sum;
+      total += sum * auraTargets;
       rows.push({
-        source: e.name, type, instances: 0,
-        singleTarget: sum, total: sum, targets: 1, aoeKind: 'aura',
+        source, type, instances: 0,
+        singleTarget: sum, total: sum * auraTargets,
+        targets: auraTargets, aoeKind: 'aura',
       });
     }
   }

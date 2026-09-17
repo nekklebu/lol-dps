@@ -201,6 +201,8 @@ const immolate = (id, name) => add({
   build(unit, dv) {
     const rate = dv.TicksPerSecond > 0 ? 1 / dv.TicksPerSecond : 1;
     return {
+      /** Immolate burns everything in `Range`; Riot publishes it. */
+      auraRadius: dv.Range ?? 0,
       /**
        * `DamagePerTick` is the real formula. The previous model used
        * `BaseDamagePerTickTOOLTIPONLY` and dropped the health-scaling component
