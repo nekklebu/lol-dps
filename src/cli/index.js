@@ -109,7 +109,10 @@ function buildTargetFromFlags(engine, args) {
   }
   if (vs.length > 1) {
     const aliases = vs.map((v) => resolveChampion(engine.dataset, v));
-    const threat = analyseThreat(engine.dataset, engine.registry, aliases, { level });
+    const enemyItems = list(args.flags['vs-items'])
+      .map((t) => resolveItem(engine.dataset, t.trim()));
+    const threat = analyseThreat(engine.dataset, engine.registry, aliases,
+      { level, items: enemyItems });
     const target = threatTarget(engine.dataset, threat, { immortal: !args.flags.kill });
     target.threat = threat;
     return target;
@@ -674,6 +677,17 @@ async function cmdRecommend(args) {
   console.log(`\n${res.build.champion}  level ${num(args.flags.level, 18)}  |  patch ${engine.patch}`);
   if (target.threat) {
     printThreat(target.threat);
+    /*
+     * An enemy team with no items is not an opponent anyone plays against:
+     * at level 18 it carries roughly 100 armour and 50 magic resistance,
+     * which most builds penetrate completely, so penetration reads as
+     * worthless and the recommendation is drawn against the wrong target.
+     */
+    if (!target.threat.defenses.itemised) {
+      console.log(`\n  note: these enemies carry no items, so their resistances are base`
+        + ` values only.\n  Pass --vs-items to itemise them; it changes which`
+        + ` penetration is worth buying.`);
+    }
     console.log('\nreading:');
     for (const line of defensiveAdvice(target.threat)) console.log(`  - ${line}`);
   } else {
@@ -737,6 +751,7 @@ flags
   --items a,b,c        items by name or id ("Infinity Edge" or 3031)
   --runes a,b          runes by name or id
   --style ad|ap|crit   force the item pool instead of deriving it from the kit
+  --vs-items a,b       items every enemy carries (default: none, see below)
   --duration N         seconds to simulate (default 10)
   --rotation q,w,e,r   ability priority order
   --no-auto            abilities only, no auto-attacks

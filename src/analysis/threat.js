@@ -18,7 +18,14 @@ import { Stats } from '../engine/stats.js';
  * magic damage, and counting abilities would say the opposite.
  */
 export function championDamageProfile(dataset, registry, alias, opts = {}) {
-  const { level = 13 } = opts;
+  /*
+   * `items` gives every enemy the same representative build. Without it each
+   * enemy is a champion with no items at all, which at level 18 means roughly
+   * 100 armour and 50 magic resistance -- a target any build fully penetrates,
+   * so penetration reads as worthless and the recommendation is drawn against
+   * an opponent nobody plays against.
+   */
+  const { level = 13, items = [] } = opts;
   const champ = dataset.champions[alias];
   if (!champ) throw new Error(`Unknown champion: ${alias}`);
 
@@ -80,6 +87,14 @@ export function championDefenses(dataset, alias, { level = 13, items = [] } = {}
     health: stats.totalOf('maxHealth'),
     armor: stats.totalOf('armor'),
     magicResist: stats.totalOf('magicResist'),
+    /*
+     * Health above the champion's own base, which several items scale on --
+     * Giant Slayer, Titanic Hydra, Eclipse. Without it those read zero against
+     * any enemy, including a fully built tank.
+     */
+    bonusHealth: stats.bonusOf?.('health') ?? Math.max(0, stats.totalOf('maxHealth')
+      - new Stats(champ, level, dataset.constants).totalOf('maxHealth')),
+    itemised: items.length > 0,
   };
 }
 
@@ -90,9 +105,16 @@ export function championDefenses(dataset, alias, { level = 13, items = [] } = {}
  * they hold (so you know which penetration is worth buying).
  */
 export function analyseThreat(dataset, registry, aliases, opts = {}) {
-  const { level = 13 } = opts;
+  /*
+   * `items` gives every enemy the same representative build. Without it each
+   * enemy is a champion with no items at all, which at level 18 means roughly
+   * 100 armour and 50 magic resistance -- a target any build fully penetrates,
+   * so penetration reads as worthless and the recommendation is drawn against
+   * an opponent nobody plays against.
+   */
+  const { level = 13, items = [] } = opts;
   const profiles = aliases.map((a) => championDamageProfile(dataset, registry, a, { level }));
-  const defenses = aliases.map((a) => championDefenses(dataset, a, { level }));
+  const defenses = aliases.map((a) => championDefenses(dataset, a, { level, items }));
 
   const totalDamage = profiles.reduce((a, p) => a + p.totalDamage, 0) || 1;
   const share = (k) => profiles.reduce((a, p) => a + p[k] * p.totalDamage, 0) / totalDamage;
@@ -111,6 +133,9 @@ export function analyseThreat(dataset, registry, aliases, opts = {}) {
     /** What the enemy holds -- drives penetration decisions. */
     defenses: {
       avgHealth: avg(defenses, 'health'),
+      avgBonusHealth: avg(defenses, 'bonusHealth'),
+      /** Whether these enemies were given items at all; see championDefenses. */
+      itemised: defenses.some((d) => d.itemised),
       avgArmor: avg(defenses, 'armor'),
       avgMagicResist: avg(defenses, 'magicResist'),
       maxHealth: Math.max(...defenses.map((d) => d.health)),
@@ -128,6 +153,11 @@ export function threatTarget(dataset, threat, opts = {}) {
     health: threat.defenses.avgHealth,
     armor: threat.defenses.avgArmor,
     magicResist: threat.defenses.avgMagicResist,
+    /*
+     * Bonus health carried through so health-scaling items are worth what they
+     * are worth against this team rather than zero.
+     */
+    bonusHealth: threat.defenses.avgBonusHealth ?? 0,
     constants: dataset.constants,
     immortal: opts.immortal !== false,
   });
