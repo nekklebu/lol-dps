@@ -735,11 +735,99 @@ examples
   lol-dps recommend caitlyn --vs darius,ahri,leesin,jhin,thresh --objective balanced
 `;
 
+/**
+ * Keystone comparison.
+ *
+ * A controlled experiment: one build, one target, every keystone in turn and
+ * nothing else equipped, so each row is that keystone's own contribution rather
+ * than the contribution of whichever page the optimizer happened to pair it
+ * with. `recommend` answers "what should I run"; this answers "why", and shows
+ * the keystones that lost.
+ */
+async function cmdKeystones(args) {
+  const engine = await createEngine(args.flags.patch);
+  const { dataset } = engine;
+  const alias = resolveChampion(dataset, args._[1]);
+  const level = num(args.flags.level, 18);
+  const duration = num(args.flags.duration, 10);
+  const target = buildTargetFromFlags(engine, args);
+  const rotation = list(args.flags.rotation).length ? list(args.flags.rotation) : ['q', 'w', 'e', 'r'];
+
+  let items = list(args.flags.items).map((t) => resolveItem(dataset, t.trim()));
+  let itemNote = 'items as given';
+  if (!items.length) {
+    /*
+     * With no build specified the comparison would run on a naked champion,
+     * where attack-speed and on-hit keystones have nothing to scale. Borrow the
+     * optimizer's build for the same objective instead, and say so.
+     */
+    const objective = String(args.flags.objective ?? 'dps');
+    const res = optimizeBuild({
+      engine, champion: alias, target, objective,
+      slots: num(args.flags.slots, 6), beam: num(args.flags.beam, 3), level, duration, rotation,
+    });
+    items = res.items;
+    itemNote = `optimizer's ${objective} build`;
+  }
+
+  const { buildRuneIndex } = await import('../analysis/runes.js');
+  const index = buildRuneIndex(dataset);
+  const keystones = [];
+  for (const [id, places] of index.placement) {
+    const row0 = places.find((p) => p.row === 0);
+    if (!row0) continue;
+    keystones.push({ id, name: dataset.runes.perks[id].name, tree: index.byTree.get(row0.style).name });
+  }
+
+  const measure = (runes) => {
+    const unit = engine.build({ champion: alias, level, items, runes, config: { duration } });
+    return evaluateBuild(unit, target, { duration, rotation, registry: engine.registry });
+  };
+
+  const base = measure([]);
+  const rows = keystones.map((k) => {
+    let m = null;
+    try { m = measure([k.id]); } catch { /* unmodelled keystone */ }
+    return { ...k, m, modelled: engine.registry.runes.has(k.id) };
+  }).filter((r) => r.m);
+
+  const key = String(args.flags.objective ?? 'dps');
+  const pick = {
+    dps: (m) => m.realisedDps, damage: (m) => m.potentialDps, burst: (m) => m.burstDamage,
+  }[key] ?? ((m) => m.realisedDps);
+  rows.sort((a, b) => pick(b.m) - pick(a.m));
+
+  const unit0 = engine.build({ champion: alias, level, items, config: { duration } });
+  console.log(`\n${dataset.champions[alias].name}  level ${level}  |  patch ${dataset.patch}`);
+  console.log(`build: ${unit0.items.map((i) => i.name).join(', ')}  (${itemNote})`);
+  console.log(`target: ${target.snapshot().name ?? 'target'} | attack uptime ${(base.attackUptime * 100).toFixed(0)}% -- ${base.attackUptimeReason}`);
+  console.log(`\nevery keystone, alone, on that build -- sorted by ${key}\n`);
+  console.log(pad('keystone', 24) + pad('tree', 13) + rpad('potential', 11) + rpad('burst', 10) +
+    rpad('realised', 10) + rpad('vs none', 18));
+  console.log('-'.repeat(86));
+  for (const r of rows) {
+    const d = pick(r.m) - pick(base);
+    const pctd = pick(base) > 0 ? (d / pick(base)) * 100 : 0;
+    console.log(pad(r.name, 24) + pad(r.tree, 13) +
+      rpad(fmt(r.m.potentialDps, 0), 11) + rpad(fmt(r.m.burstDamage, 0), 10) +
+      rpad(fmt(r.m.realisedDps, 0), 10) +
+      rpad(`${d >= 0 ? '+' : ''}${fmt(d, 0)} (${pctd >= 0 ? '+' : ''}${pctd.toFixed(1)}%)`, 18));
+  }
+  console.log('-'.repeat(86));
+  console.log(pad('(no keystone)', 24) + pad('', 13) +
+    rpad(fmt(base.potentialDps, 0), 11) + rpad(fmt(base.burstDamage, 0), 10) +
+    rpad(fmt(base.realisedDps, 0), 10));
+  console.log(`\nEach row is that keystone and nothing else: no minors, no shards, so the`);
+  console.log(`numbers isolate the keystone rather than the page built around it.`);
+  console.log(`Objectives: dps (realised), damage (potential), burst.\n`);
+}
+
 const COMMANDS = {
   data: cmdData, sim: cmdSim, compare: cmdCompare, ability: cmdAbility,
   coverage: cmdCoverage, verify: cmdVerify, item: cmdItem,
   metrics: cmdMetrics, threat: cmdThreat, optimize: cmdOptimize,
   recommend: cmdRecommend, audit: cmdAudit, pool: cmdPool,
+  keystones: cmdKeystones,
 };
 
 export async function main(argv) {

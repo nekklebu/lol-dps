@@ -1,4 +1,4 @@
-import { defineItem, damage, isRanged, atCeiling, CONFIDENCE } from '../schema.js';
+import { defineItem, damage, isRanged, atCeiling, CONFIDENCE, conditionOn } from '../schema.js';
 
 /**
  * Item behaviour specs.
@@ -475,7 +475,7 @@ add({
     return {
       /** Overdrive is active only in the window after an ultimate cast. */
       onBuild(u) {
-        if (u.config?.hexplateActive) {
+        if (conditionOn(u, 'hexplateActive')) {
           u.stats.add('attackSpeedPct', isRanged(u) ? dv.BonusASRanged : dv.BonusASMelee);
         }
       },

@@ -51,10 +51,13 @@ test('a champion passive can contribute an amplifier effect', () => {
   const target = engine.target({ health: 2500, armor: 100, magicResist: 60, immortal: true });
 
   const measure = (ap) => {
-    const unit = engine.build({ champion: 'yunara', level: 18, items: [3031] });
-    unit.stats.add('abilityPower', ap);
-    unit.stats.add('critChance', 0.5);
-    unit.effects = engine.registry.effectsFor(unit);
+    // Passed as part of the build rather than mutated in afterwards: metrics
+    // rebuild the unit for the burst window and for the ceiling, and a
+    // post-construction mutation does not survive that.
+    const unit = engine.build({
+      champion: 'yunara', level: 18, items: [3031],
+      config: { extraStats: { abilityPower: ap, critChance: 0.5 } },
+    });
     const m = evaluateBuild(unit, target, { registry: engine.registry, duration: 10 });
     const row = m.potentialBreakdown.find((r) => r.source.includes('Vow'));
     return row?.total ?? 0;

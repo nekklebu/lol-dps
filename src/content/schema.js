@@ -130,6 +130,20 @@ export function dv(values, name) {
  */
 export const atCeiling = (ctx) => ctx?.ceiling === true;
 
+/**
+ * The build-time counterpart of `atCeiling`, for conditional *stats*.
+ *
+ * `onBuild` receives a unit rather than a damage context, so it cannot see the
+ * ceiling flag that gates conditional damage -- which meant a stat granted
+ * under a condition stayed off even for potential damage. Hail of Blades'
+ * attack speed and Yunara's Q bonus were both permanently disabled, so the
+ * rune's headline effect never once applied.
+ *
+ * An explicit setting always wins; otherwise a ceiling build turns the
+ * condition on and a realised build leaves it off.
+ */
+export const conditionOn = (unit, key) => unit.config?.[key] ?? unit.config?.ceiling === true;
+
 /** Ranged vs melee, which many item passives branch on. */
 export function isRanged(unit) {
   return (unit.champion.stats.attackRange ?? 0) > 300;

@@ -46,6 +46,17 @@ export class Unit {
     this.#applyShards();
     this.#applyChampionModifiers();
 
+    /*
+     * Stats supplied directly rather than by an item, rune or shard: "this
+     * build plus 400 ability power". They are part of the build's definition,
+     * so they belong in config and survive the rebuilds that metrics perform
+     * for a different window or ceiling. Mutating `unit.stats` after
+     * construction does not, and is silently discarded by those rebuilds.
+     */
+    for (const [stat, amount] of Object.entries(this.config.extraStats ?? {})) {
+      if (Number.isFinite(amount)) this.stats.add(stat, amount);
+    }
+
     /** Runtime state the content layer reads and writes during a sim. */
     this.state = { buffs: new Map(), counters: new Map(), stacks: new Map() };
     /** Effects contributed by items, runes and the champion's own kit. */

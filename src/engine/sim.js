@@ -130,14 +130,31 @@ export class Simulation {
 
       const spell = unit.spell(slot);
       const label = `${slot.toUpperCase()} ${spell?.name ?? ''}`.trim();
+      let dealtThisCast = false;
       for (const hit of spec.hits) {
         const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy });
         if (value === null) continue;
         const instances = hit.instances ?? 1;
         for (let i = 0; i < instances; i++) {
-          deal({ amount: value, type: hit.type, source: label, canCrit: hit.canCrit });
+          if (deal({ amount: value, type: hit.type, source: label, canCrit: hit.canCrit }) > 0) {
+            dealtThisCast = true;
+          }
         }
         if (hit.appliesOnHit) applyOnHit();
+      }
+
+      /*
+       * Effects that trigger on an ability damaging a champion -- Luden's Echo,
+       * Liandry's burn, Malignance, Stormsurge's Squall, Arcane Comet, Scorch.
+       * The hook had no call site, so none of them fired here or in the
+       * potential-damage path.
+       */
+      if (dealtThisCast) {
+        for (const e of unit.effects) {
+          if (!e.onAbilityHit) continue;
+          const out = e.onAbilityHit({ unit, target, time, source: label }) ?? [];
+          for (const d of out) deal({ ...d, source: d.source ?? e.name });
+        }
       }
       /*
        * Casting occupies the champion: an ability's cast time blocks

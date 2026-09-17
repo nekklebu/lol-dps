@@ -1,4 +1,4 @@
-import { defineItem, damage, atCeiling } from '../schema.js';
+import { defineItem, damage, atCeiling, conditionOn } from '../schema.js';
 
 /**
  * Items whose value is periodic damage, ability procs, or amplification.
@@ -248,7 +248,7 @@ add({
        * window rather than a standing bonus.
        */
       onBuild(u) {
-        if (u.config?.fiendhunterActive) u.stats.add('attackSpeedPct', dv.BonusAS);
+        if (conditionOn(u, 'fiendhunterActive')) u.stats.add('attackSpeedPct', dv.BonusAS);
       },
       onHit: (ctx) => {
         const { unit: u, attackIndex } = ctx;

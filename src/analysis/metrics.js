@@ -57,6 +57,14 @@ export function effectiveRadius(aoe) {
  */
 export function potentialDamage(unit, target, opts = {}) {
   const { duration = 10, aoe = true, registry = unit.registry } = opts;
+  /*
+   * Potential damage is measured on a unit built for this window with its
+   * conditions treated as met. Both matter at build time: ramping stats resolve
+   * against `config.duration`, and stats granted under a condition read
+   * `config.ceiling`. Passing a realised-build unit here left Hail of Blades'
+   * attack speed off and its stack counts set for the wrong window.
+   */
+  unit = forContext(unit, { duration, ceiling: true });
   const rows = [];
   let singleTarget = 0;
   let total = 0;
@@ -113,11 +121,15 @@ export function potentialDamage(unit, target, opts = {}) {
       for (let c = 0; c < casts; c++) castTimes.push(cd > 0 ? c * cd : 0);
     }
 
+    const slotLabel = `${slot.toUpperCase()} ${spell.name ?? ''}`.trim();
+    let slotDealt = false;
+
     for (const hit of spec.hits) {
       const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy });
       if (!value) continue;
+      slotDealt = true;
       const instances = (hit.instances ?? 1) * castTimes.length;
-      const label = `${slot.toUpperCase()} ${spell.name ?? ''}`.trim();
+      const label = slotLabel;
       let st = 0;
       for (const at of castTimes) {
         st += deal(value, hit.type, hit.canCrit, label, at) * (hit.instances ?? 1);
@@ -135,6 +147,44 @@ export function potentialDamage(unit, target, opts = {}) {
         targets: attackDriven ? 1 : targets,
         aoeKind: spell.aoe?.kind ?? 'single',
       });
+    }
+
+    /*
+     * Effects that fire when an ability damages a champion: Luden's Echo,
+     * Liandry's Torment's burn, Malignance, Stormsurge's Squall, Arcane Comet
+     * and Scorch. The hook they declare had no call site anywhere in the
+     * engine, so all six contributed exactly nothing -- including the burn that
+     * is most of Liandry's value and the Squall that is most of Stormsurge's.
+     * Fires once per cast, which is what "damaging a champion with an ability"
+     * means; the cooldown-gated ones gate themselves.
+     */
+    if (slotDealt) {
+      const byKey = new Map();
+      for (const at of castTimes) {
+        for (const e of unit.effects) {
+          if (!e.onAbilityHit) continue;
+          const out = e.onAbilityHit({
+            unit, target, time: at, source: slotLabel, ceiling: true,
+          }) ?? [];
+          for (const d of out) {
+            const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, at);
+            if (!(v > 0)) continue;
+            const k = `${d.source ?? e.name}|${d.type}`;
+            const cur = byKey.get(k) ?? { sum: 0, n: 0 };
+            cur.sum += v; cur.n += 1;
+            byKey.set(k, cur);
+          }
+        }
+      }
+      for (const [k, { sum, n }] of byKey) {
+        const [source, type] = k.split('|');
+        singleTarget += sum;
+        total += sum;
+        rows.push({
+          source, type, instances: n,
+          singleTarget: sum, total: sum, targets: 1, aoeKind: 'single',
+        });
+      }
     }
   }
 
@@ -394,13 +444,16 @@ export function survivability(unit, target, opts = {}) {
 }
 
 /**
- * A copy of a build whose situational context is resolved for a window of a
- * different length. Ramping effects (Conqueror's stacks, Dark Harvest, any
- * `reachableStacks` caller) are applied once at build time, so changing the
- * window after the fact does not change them.
+ * A copy of a build whose situational context is resolved for a given window
+ * and ceiling setting. Both are applied once, at build time: ramping effects
+ * (Conqueror's stacks, any `reachableStacks` caller) read `config.duration`,
+ * and conditionally granted stats read `config.ceiling`. Changing either after
+ * construction does not change them, so the unit has to be rebuilt.
  */
-function rebuildForWindow(unit, duration) {
-  if ((unit.config?.duration ?? 10) === duration) return unit;
+function forContext(unit, { duration, ceiling }) {
+  const sameWindow = (unit.config?.duration ?? 10) === duration;
+  const sameCeiling = (unit.config?.ceiling === true) === (ceiling === true);
+  if (sameWindow && sameCeiling) return unit;
   return new Unit({
     dataset: unit.dataset,
     champion: unit.champion,
@@ -409,7 +462,7 @@ function rebuildForWindow(unit, duration) {
     items: unit.items.map((i) => i.id),
     runes: unit.runes.map((r) => r.id),
     registry: unit.registry,
-    config: { ...unit.config, duration },
+    config: { ...unit.config, duration, ceiling },
   });
 }
 
@@ -443,8 +496,7 @@ export function evaluateBuild(unit, target, opts = {}) {
    * twelve stacks and won comparisons it should lose by construction, since a
    * three-second window is exactly the case it has not yet ramped in.
    */
-  const burstUnit = rebuildForWindow(unit, 3);
-  const burst = potentialDamage(burstUnit, target, { ...opts, duration: 3 });
+  const burst = potentialDamage(unit, target, { ...opts, duration: 3 });
 
   return {
     champion: unit.champion.name,

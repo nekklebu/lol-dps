@@ -190,14 +190,21 @@ add({
     const [lo, hi] = parse(rune, /Adaptive Damage:\s*(\d+)\s*-\s*(\d+)/i, 'damage range');
     const [apRatio, adRatio] = parse(
       rune, /\(\+([\d.]+) AP and \+([\d.]+) bonus AD\)/i, 'ratios');
+    // "Cooldown: 20 - 8s" -- shortens with level, and it is a real gate: Comet
+    // does not fire on every ability, so an ungated hook would have counted one
+    // proc per cast once the hook was given a call site.
+    const [cdLo, cdHi] = parse(rune, /Cooldown:\s*(\d+)\s*-\s*(\d+)s/i, 'cooldown');
     return {
-      onAbilityHit: ({ unit: u }) => [damage({
-        amount: byLevel(lo, hi, u.level)
-          + adRatio * u.stats.bonusOf('attackDamage')
-          + apRatio * u.stats.totalOf('abilityPower'),
-        type: adaptiveType(u),
-        source: 'Arcane Comet',
-      })],
+      onAbilityHit: ({ unit: u, time }) => {
+        if (!offCooldown(u, 'arcaneComet', time, byLevel(cdLo, cdHi, u.level))) return [];
+        return [damage({
+          amount: byLevel(lo, hi, u.level)
+            + adRatio * u.stats.bonusOf('attackDamage')
+            + apRatio * u.stats.totalOf('abilityPower'),
+          type: adaptiveType(u),
+          source: 'Arcane Comet',
+        })];
+      },
     };
   },
 });

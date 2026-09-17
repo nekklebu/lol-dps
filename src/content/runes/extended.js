@@ -1,4 +1,4 @@
-import { defineRune, damage, isRanged, atCeiling } from '../schema.js';
+import { defineRune, damage, isRanged, atCeiling, conditionOn } from '../schema.js';
 import { parse, tryParse, byLevel, offCooldown, adaptiveType, ADAPTIVE_AP_PER_AD } from './core.js';
 
 /**
@@ -79,7 +79,7 @@ add({
     return {
       onBuild(u) {
         // The burst window is short; enable it explicitly rather than assuming it.
-        if (u.config?.hailOfBladesActive) u.stats.add('attackSpeedPct', asBonus);
+        if (conditionOn(u, 'hailOfBladesActive')) u.stats.add('attackSpeedPct', asBonus);
       },
       onHit: (ctx) => {
         const { unit: u, attackIndex } = ctx;
@@ -291,7 +291,7 @@ add({
     return {
       /** Only active in the river, so it is off unless declared. */
       onBuild(u) {
-        if (!u.config?.inRiver) return;
+        if (!conditionOn(u, 'inRiver')) return;
         const force = byLevel(lo, hi, u.level);
         if (adaptiveType(u) === 'physical') u.stats.add('attackDamage', force);
         else u.stats.add('abilityPower', force * ADAPTIVE_AP_PER_AD);
