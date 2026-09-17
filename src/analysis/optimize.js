@@ -102,6 +102,7 @@ export function optimizeBuild(p) {
     engine, champion, target, objective = 'damage', slots = 6, beam = 4,
     locked = [], runes = [], level = 18, duration = 10, rotation,
     candidates: providedCandidates, requireBoots = true, style = 'auto',
+    maxGold = Infinity,
   } = p;
   const { dataset, registry } = engine;
   const obj = OBJECTIVES[objective];
@@ -136,6 +137,20 @@ export function optimizeBuild(p) {
     items: [...locked], metrics: baseline, score: scoreOf(baseline), parent: null, added: null,
   }];
 
+  /*
+   * A gold budget answers the question the search could not: not "what are the
+   * best six items" but "what is the best I can afford right now", which is the
+   * decision actually being made in a game. The cheapest pair of boots is held
+   * back when the boots slot is reserved, so a budget cannot be spent to the
+   * point where the required pair no longer fits.
+   */
+  const cheapestBoots = reserveBootsSlot
+    ? Math.min(...bootsPool.map((i) => i.gold?.total ?? 0)) : 0;
+  const affordable = (items) => {
+    if (!Number.isFinite(maxGold)) return true;
+    return buildGold(make(items)) + cheapestBoots <= maxGold;
+  };
+
   const itemSlots = reserveBootsSlot ? slots - 1 : slots;
   for (let slot = locked.length; slot < itemSlots; slot++) {
     const next = [];
@@ -145,6 +160,7 @@ export function optimizeBuild(p) {
         // One pair of boots is enough.
         if (isBoots(item) && node.items.some((id) => isBoots(dataset.items[id]))) continue;
         const items = [...node.items, item.id];
+        if (!affordable(items)) continue;
         let metrics;
         try {
           metrics = evaluate(items);
@@ -156,6 +172,7 @@ export function optimizeBuild(p) {
     }
     if (!next.length) break;
     next.sort((a, b) => b.score - a.score);
+    if (!next.length) break;  // nothing else fits the budget
     frontier = next.slice(0, beam);
   }
 
@@ -171,6 +188,7 @@ export function optimizeBuild(p) {
     let bestBoots = null;
     for (const boot of bootsPool) {
       const items = [...best.items, boot.id];
+      if (Number.isFinite(maxGold) && buildGold(make(items)) > maxGold) continue;
       let metrics;
       try { metrics = evaluate(items); } catch { continue; }
       const score = scoreOf(metrics);
@@ -245,6 +263,7 @@ export function optimizeBuild(p) {
       metrics: n.metrics,
     })),
     poolSize: pool.length,
+    maxGold,
   };
 }
 
@@ -280,7 +299,16 @@ function resistsAfterPenetration(unit, target) {
   return { armor, magicResist, baseArmor, baseMagicResist: baseMR };
 }
 
-const isBoots = (item) => !!item && (item.tags ?? []).includes('Boots');
+/*
+ * Boots, including one Riot does not tag as such. Gunmetal Greaves carries
+ * `NonbootsMovement` while costing 1100 gold and granting the same 45 flat move
+ * speed as every other pair, so the tag alone let it be bought alongside real
+ * boots -- the "one pair" rule was leaky for exactly one item. Every item in
+ * the canonical list granting 40 or more flat move speed is a pair of boots, so
+ * that is the test.
+ */
+const isBoots = (item) => !!item
+  && ((item.tags ?? []).includes('Boots') || (item.stats?.moveSpeedFlat ?? 0) >= 40);
 
 /* ────────────────────────────────────────────────────────────────── runes */
 

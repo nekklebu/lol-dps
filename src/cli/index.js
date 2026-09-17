@@ -659,8 +659,10 @@ async function cmdOptimize(args) {
     level: num(args.flags.level, 18),
     duration: num(args.flags.duration, 10),
     style: args.flags.style ?? 'auto',
+    maxGold: num(args.flags.gold, Infinity),
     rotation: list(args.flags.rotation).length ? list(args.flags.rotation) : undefined,
     style: args.flags.style ?? 'auto',
+    maxGold: num(args.flags.gold, Infinity),
   });
 
   if (args.flags.json) { console.log(JSON.stringify(res, null, 2)); return; }
@@ -685,6 +687,7 @@ async function cmdRecommend(args) {
     duration: num(args.flags.duration, 10),
     rotation: list(args.flags.rotation).length ? list(args.flags.rotation) : undefined,
     style: args.flags.style ?? 'auto',
+    maxGold: num(args.flags.gold, Infinity),
   });
 
   if (args.flags.json) { console.log(JSON.stringify(res, null, 2)); return; }
@@ -767,6 +770,7 @@ flags
   --runes a,b          runes by name or id
   --style ad|ap|crit   force the item pool instead of deriving it from the kit
   --vs-items a,b       items every enemy carries (default: none, see below)
+  --gold N             cap the build's total cost
   --duration N         seconds to simulate (default 10)
   --rotation q,w,e,r   ability priority order
   --no-auto            abilities only, no auto-attacks

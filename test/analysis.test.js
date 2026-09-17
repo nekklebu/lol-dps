@@ -201,8 +201,12 @@ test('every recommended build contains exactly one pair of boots', () => {
     const r = optimizeBuild({
       engine, champion: 'caitlyn', target, objective, slots: 4, beam: 2,
     });
-    const boots = r.items.filter(
-      (id) => (engine.dataset.items[id].tags ?? []).includes('Boots'));
+    // Same rule the optimizer uses: Gunmetal Greaves is a pair of boots that
+    // Riot does not tag as one.
+    const boots = r.items.filter((id) => {
+      const it = engine.dataset.items[id];
+      return (it.tags ?? []).includes('Boots') || (it.stats.moveSpeedFlat ?? 0) >= 40;
+    });
     assert.equal(boots.length, 1, `${objective} build should have one pair of boots`);
     assert.equal(r.path.length, r.items.length);
     assert.deepEqual(r.path.map((s) => s.itemId), r.items);
@@ -501,4 +505,28 @@ test('ability ranks follow the level', () => {
     champion: 'annie', level: 1, items: [], ranks: { q: 5, w: 5, e: 5, r: 3 },
   });
   assert.equal(forced.ranks.q, 5);
+});
+
+test('every boots-like item is treated as boots', () => {
+  /*
+   * Gunmetal Greaves is tagged `NonbootsMovement` while costing 1100 gold and
+   * granting the same 45 flat move speed as every other pair, so a tag-only
+   * test let it be bought alongside real boots and the "one pair" rule was
+   * leaky for exactly that item.
+   */
+  const bootLike = candidateItems(engine.dataset, engine.registry, 'yunara', { level: 18 })
+    .filter((i) => (i.stats.moveSpeedFlat ?? 0) >= 40);
+  assert.ok(bootLike.length >= 5, 'precondition: the pool contains boots');
+
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const r = optimizeBuild({
+    engine, champion: 'yunara', target, objective: 'damage',
+    slots: 6, beam: 3, maxGold: 8000,
+  });
+  const boots = r.items.filter((id) => {
+    const it = engine.dataset.items[id];
+    return (it.tags ?? []).includes('Boots') || (it.stats.moveSpeedFlat ?? 0) >= 40;
+  });
+  assert.equal(boots.length, 1, 'exactly one pair, under a gold budget too');
+  assert.ok(r.path.reduce((a, s) => Math.max(a, s.gold), 0) <= 8000, 'budget respected');
 });
