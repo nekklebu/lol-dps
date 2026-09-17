@@ -420,4 +420,42 @@ add('ksante', {
   },
 });
 
+add('aphelios', {
+  p: {
+    hits: [],
+    /**
+     * The Hitman and the Seer: his weapons grant attack damage, attack speed
+     * and armour penetration that grow with level. The passive publishes the
+     * ends of each range -- 0 and 24 attack damage, 0 and 0.54 attack speed, 0
+     * and 27 armour penetration -- and applies the level interpolation
+     * somewhere this data does not expose, so the calculations read as constant
+     * at every level.
+     *
+     * Interpolated linearly across levels 1 to 18, which reproduces both
+     * published endpoints. That is a choice, not Riot's arithmetic, and it is
+     * the reason Aphelios previously sat last in the roster on 68 potential
+     * damage: none of these bonuses existed at all.
+     *
+     * His five weapons are a separate gap. Each has its own attack and ability
+     * on its own bin entry, and none of them is modelled.
+     */
+    effect(unit) {
+      const frac = Math.max(0, Math.min(1, (unit.level - 1) / 17));
+      const at = (name) => (unit.abilityDamage('p', name, { target: null }) ?? 0) * frac;
+      return {
+        onBuild(u) {
+          const ad = at('AttackDamageMax');
+          const as = at('AttackSpeedMax');
+          const pen = at('ArPenBonusMax');
+          if (ad > 0) u.stats.add('attackDamage', ad);
+          if (as > 0) u.stats.add('attackSpeedPct', as);
+          if (pen > 0) u.stats.add('lethality', pen);
+        },
+      };
+    },
+    notes: 'Weapon-specific attacks and abilities are not modelled; only the '
+         + 'level-scaled passive bonuses are.',
+  },
+});
+
 export const KIT_SPECS = SPECS;
