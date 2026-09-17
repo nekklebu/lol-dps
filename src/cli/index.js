@@ -573,7 +573,24 @@ async function cmdMetrics(args) {
   console.log(`  sustain               ${rpad(fmt(s.sustain.perSecond), 10)} /s  ` +
     `(lifesteal ${fmt(s.sustain.lifeSteal, 0)}, vamp ${fmt(s.sustain.omnivamp + s.sustain.spellVamp, 0)}, ` +
     `kit ${fmt(s.sustain.kitHealing + s.sustain.kitShielding, 0)}, regen ${fmt(s.sustain.regen, 0)})`);
+  console.log(`  effective HP vs true  ${rpad(fmt(s.vsTrue, 0), 10)}   (nothing mitigates it)`);
+  /*
+   * The parts that explain the headline number. All of these were computed
+   * and displayed nowhere, so a survivability figure could move for reasons
+   * the output gave no way to see.
+   */
+  if (s.attackDamageTakenMultiplier < 1) {
+    console.log(`  attack damage taken   ${rpad(`${(s.attackDamageTakenMultiplier * 100).toFixed(0)}%`, 10)}`
+      + `   from crit reduction, attack slows and flat reduction`);
+  }
+  if (s.flatDamageBlocked > 0) {
+    console.log(`  flat damage blocked   ${rpad(fmt(s.flatDamageBlocked, 0), 10)}   over the window`);
+  }
   console.log(`  damage absorbed       ${rpad(fmt(s.effectiveDamageAbsorbed, 0), 10)}   eHP plus recovery over the window`);
+  if (s.sustain.sources?.length) {
+    const top = [...s.sustain.sources].sort((a, b) => b.amount - a.amount).slice(0, 4);
+    console.log(`    sustain from: ${top.map((x) => `${x.source} ${fmt(x.amount, 0)}`).join(', ')}`);
+  }
 
   console.log('\n── efficiency ─────────────────────────────────────────');
   console.log(`  DPS per 1000g         ${rpad(fmt(m.dpsPerGold), 10)}`);

@@ -473,7 +473,24 @@ export function sustain(unit, target, opts = {}) {
     kitShielding: kit.shielding,
     total,
     perSecond: total / duration,
-    sources: kit.sources,
+    /*
+     * Every contributor, not just the kit's. This listed only abilities, so a
+     * build sustaining 695 a fight off lifesteal and item shields reported no
+     * sources at all -- the field existed and nothing ever filled it for the
+     * contributors that usually dominate.
+     */
+    sources: [
+      ...kit.sources,
+      ...[
+        ['lifesteal', fromLifeSteal],
+        ['omnivamp', fromOmnivamp],
+        ['spell vamp', fromSpellVamp],
+        ['regeneration', regenPerSec * duration],
+        ['item healing and shields', fromItemSustain],
+        ['on-hit healing', fromOnHitHealing],
+      ].filter(([, amount]) => amount > 0)
+        .map(([source, amount]) => ({ source, kind: 'heal', amount })),
+    ],
   };
 }
 
