@@ -8,7 +8,7 @@ import {
   expectedTargets, effectiveRadius, potentialDamage, effectiveHealth,
   damageProfile, evaluateBuild,
 } from '../src/analysis/metrics.js';
-import { analyseThreat, championDamageProfile } from '../src/analysis/threat.js';
+import { analyseThreat, threatTarget, championDamageProfile } from '../src/analysis/threat.js';
 import { optimizeBuild, optimizeRunes, candidateItems } from '../src/analysis/optimize.js';
 
 let engine;
@@ -555,4 +555,37 @@ test('recommended builds match the damage type the kit deals', () => {
     if (wantsMagic && built.magic < 0.5) mismatches.push(`${champion}: magic kit, physical build`);
   }
   assert.deepEqual(mismatches, []);
+});
+
+test('defensive builds respond to the enemy damage split', () => {
+  /*
+   * The whole point of a threat analysis: against a team dealing mostly magic
+   * damage the build should buy magic resistance, and against a physical team,
+   * armour. The optimizer ignored the split entirely and weighted both equally,
+   * so `--vs` changed the target's numbers but never the shape of the answer.
+   */
+  const vs = (aliases) => {
+    const threat = analyseThreat(engine.dataset, engine.registry, aliases, { level: 18 });
+    const target = threatTarget(engine.dataset, threat, { immortal: true });
+    target.threat = threat;
+    const r = optimizeBuild({
+      engine, champion: 'malphite', target, objective: 'survivability', slots: 4, beam: 3,
+    });
+    let armour = 0;
+    let magic = 0;
+    for (const id of r.items) {
+      const s = engine.dataset.items[id].stats;
+      armour += s.armor ?? 0;
+      magic += s.magicResist ?? 0;
+    }
+    return { armour, magic };
+  };
+
+  const apTeam = vs(['ahri', 'lux', 'veigar', 'thresh', 'brand']);
+  const adTeam = vs(['darius', 'caitlyn', 'leesin', 'garen', 'yasuo']);
+
+  assert.ok(apTeam.magic > apTeam.armour,
+    `against a magic team the build should favour magic resist (got ${apTeam.magic} MR vs ${apTeam.armour} armour)`);
+  assert.ok(adTeam.armour > adTeam.magic,
+    `against a physical team the build should favour armour (got ${adTeam.armour} armour vs ${adTeam.magic} MR)`);
 });

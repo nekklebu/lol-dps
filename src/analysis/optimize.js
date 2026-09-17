@@ -128,7 +128,20 @@ export function optimizeBuild(p) {
   const make = (items) => new Unit({
     dataset, registry, champion, level, items, runes, config: { duration },
   });
-  const evaluate = (items) => evaluateBuild(make(items), target, { duration, rotation, registry });
+  /*
+   * Weight effective health by the damage the enemy actually deals. The
+   * `metrics` command already did this and the optimizer did not, so a build
+   * recommended against a team dealing 80% magic damage valued armour and magic
+   * resistance equally -- the one decision a threat analysis exists to inform.
+   */
+  const split = target.threat ? {
+    physicalShare: target.threat.incoming.physical,
+    magicShare: target.threat.incoming.magic,
+  } : {};
+
+  const evaluate = (items) => evaluateBuild(make(items), target, {
+    duration, rotation, registry, ...split,
+  });
 
   const baseline = evaluate(locked);
   const scoreOf = (m) => obj.score(m, baseline);
