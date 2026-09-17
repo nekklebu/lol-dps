@@ -649,6 +649,7 @@ function printRecommendation(engine, res, args) {
   for (const step of build.path) {
     const m = step.metrics;
     let mark = step.hasPassive && !step.modelled ? ' *' : '';
+    if (step.locked) mark += ' (locked)';
     /*
      * A purchase that moves the objective by nothing is a dead slot. It nearly
      * always means the target has no resistance left for more penetration to
@@ -744,8 +745,15 @@ async function cmdRecommend(args) {
   const alias = resolveChampion(engine.dataset, args._[1]);
   const target = buildTargetFromFlags(engine, args);
 
+  /*
+   * `--locked` is documented in the shared flag list and was read by
+   * `optimize` but silently dropped here, so `recommend --locked X` quietly
+   * returned a build without X.
+   */
+  const locked = list(args.flags.locked).map((t) => resolveItem(engine.dataset, t));
+
   const res = recommend({
-    engine, champion: alias, target,
+    engine, champion: alias, target, locked,
     objective: args.flags.objective ?? 'balanced',
     slots: num(args.flags.slots, 6),
     beam: num(args.flags.beam, 4),

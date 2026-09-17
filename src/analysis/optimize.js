@@ -299,6 +299,33 @@ export function optimizeBuild(p) {
     });
   }
 
+  /*
+   * The walk back from the best node stops at the root, which already holds
+   * the locked items, so `recommend --locked X,Y` printed a path starting at
+   * step 3 with X and Y appearing only in the final line. They are part of the
+   * build and belong in the table; each row shows the build as it stands once
+   * that locked item is in, and carries no gain because it was never a choice.
+   */
+  for (let i = locked.length - 1; i >= 0; i--) {
+    const item = dataset.items[locked[i]];
+    if (!item) continue;
+    const prefix = locked.slice(0, i + 1);
+    let metrics = null;
+    try { metrics = evaluate(prefix); } catch { metrics = null; }
+    if (!metrics) continue;
+    path.unshift({
+      step: prefix.length,
+      item: item.name,
+      itemId: item.id,
+      gold: buildGold(make(prefix)),
+      score: scoreOf(metrics),
+      metrics,
+      modelled: registry.items.has(item.id),
+      hasPassive: /<passive>|<active>/i.test(item.rawDescription ?? ''),
+      locked: true,
+    });
+  }
+
   const unmodelledPicks = path.filter((s) => s.hasPassive && !s.modelled);
   return {
     objective,
