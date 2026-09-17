@@ -269,8 +269,23 @@ async function cmdAbility(args) {
       console.log(`    area: ${spell.aoe.kind}, ~${targets.toFixed(2)} targets ` +
         `-- ${spell.aoe.reason}`);
     }
+    /*
+     * Calculations whose name plainly describes damage but which the
+     * classifier did not type as damage, so nothing evaluates them. Most are
+     * tooltip aggregates or monster caps that would double-count if included,
+     * but some are real -- Caitlyn's headshot bonus, Twisted Fate's per-card
+     * damage -- and an ability reporting "no damage calculations" while
+     * carrying one reads as settled when it is not.
+     */
+    const unmodelledDamage = (spell.unclassifiedCalcs ?? [])
+      .filter((c) => /damage|dmg|burn|strike|blast|bolt/i.test(c));
+
     if (!spell.damageCalcs.length && !(spec?.hits ?? []).length) {
-      console.log('    no damage calculations\n');
+      console.log('    no damage calculations'
+        + (unmodelledDamage.length
+          ? ` (${unmodelledDamage.length} damage-named calculation(s) unclassified:`
+            + ` ${unmodelledDamage.slice(0, 4).join(', ')})`
+          : '') + '\n');
       continue;
     }
     const calcNames = new Set([
