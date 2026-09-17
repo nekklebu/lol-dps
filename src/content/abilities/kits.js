@@ -458,4 +458,53 @@ add('aphelios', {
   },
 });
 
+add('kaisa', {
+  p: {
+    hits: [],
+    /**
+     * Second Skin: her attacks and her allies' impairments apply Plasma, each
+     * stack raising the damage the next application deals, and at maximum
+     * stacks the plasma detonates for a share of the target's current health.
+     *
+     * This is most of her damage and none of it existed: the passive carried no
+     * damage classification, so `PBaseDamage`, `PCurrentPerStackDamage` and
+     * `PExecutePercentage` were all sitting unread.
+     */
+    effect(unit) {
+      const spell = unit.spell('p');
+      const maxStacks = dvAt(spell, 'PMaxStacks', 1) || 4;
+      const cap = dvAt(spell, 'PDamageCap', 1) || Infinity;
+      return {
+        onHit: ({ unit: u, target, attackIndex }) => {
+          const base = u.abilityDamage('p', 'PBaseDamage', { target }) ?? 0;
+          const perStack = u.abilityDamage('p', 'PCurrentPerStackDamage', { target }) ?? 0;
+          if (!(base > 0)) return [];
+
+          // One stack per attack, so the count rises until it caps.
+          const stacks = Math.min(maxStacks, Math.max(0, attackIndex - 1));
+          const out = [damage({
+            amount: Math.min(cap, base + perStack * stacks),
+            type: 'magic',
+            source: 'Plasma',
+          })];
+
+          /*
+           * At maximum stacks the plasma detonates for a share of current
+           * health, then the stacks reset -- so it lands once every
+           * maxStacks + 1 attacks rather than on every one.
+           */
+          if (attackIndex > maxStacks && attackIndex % (maxStacks + 1) === 0) {
+            const pct = u.abilityDamage('p', 'PExecutePercentage', { target }) ?? 0;
+            const execute = (target?.currentHealth ?? 0) * pct;
+            if (execute > 0) {
+              out.push(damage({ amount: execute, type: 'magic', source: 'Plasma detonation' }));
+            }
+          }
+          return out;
+        },
+      };
+    },
+  },
+});
+
 export const KIT_SPECS = SPECS;

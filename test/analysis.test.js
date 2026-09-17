@@ -9,6 +9,7 @@ import {
   damageProfile, evaluateBuild,
 } from '../src/analysis/metrics.js';
 import { analyseThreat, threatTarget, championDamageProfile } from '../src/analysis/threat.js';
+import { attackUptimeFor } from '../src/engine/uptime.js';
 import { optimizeBuild, optimizeRunes, candidateItems } from '../src/analysis/optimize.js';
 
 let engine;
@@ -765,4 +766,28 @@ test('situational context reaches the build search', () => {
 
   assert.ok(at({ selfHealthPct: 0.25 }) > at({}) * 1.1,
     'a wounded Olaf should be given a different answer from a healthy one');
+});
+
+test('a kit that adds damage to every attack counts on the attack side', () => {
+  /*
+   * Kai'Sa's Plasma, Warwick's Eternal Hunger and Nocturne's Umbra Blades are
+   * declared through the `effect` hook rather than as ability flags, so they
+   * appeared on neither side of the uptime ledger: not as attack-driven
+   * abilities, and not as attack damage. Champions who do nothing but attack
+   * read as casters and were given a caster's uptime.
+   *
+   * The fix is the measurement, not a flag: a passive that merely rewards
+   * attacking should not make Orianna an auto-attacker, and her abilities still
+   * dominate her damage.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const uptime = (champion) => attackUptimeFor(
+    engine.build({ champion, level: 18, items: [] }), target,
+  ).uptime;
+
+  assert.ok(uptime('kaisa') > 0.4, 'an on-hit marksman is not a caster');
+  assert.ok(uptime('warwick') > uptime('annie'), 'nor is an on-hit fighter');
+  assert.ok(uptime('orianna') < uptime('kaisa'),
+    'but a mage whose passive rewards attacking is still a mage');
+  assert.ok(uptime('annie') <= 0.25, 'a real caster is unaffected');
 });

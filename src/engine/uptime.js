@@ -41,9 +41,36 @@ const CEILING = 0.95;
  */
 export function isAttackCentric(unit) {
   const spec = unit.registry?.abilities?.get(unit.champion.alias);
-  if (!spec) return false;
-  return Object.values(spec.abilities ?? {}).some(
-    (a) => a.onHitWhileActive || a.everyNthAttack);
+  if (spec && Object.values(spec.abilities ?? {}).some(
+    (a) => a.onHitWhileActive || a.everyNthAttack)) return true;
+
+  return false;
+}
+
+/**
+ * Damage a champion's own kit adds to each attack.
+ *
+ * Kai'Sa's Plasma, Warwick's Eternal Hunger, Nocturne's Umbra Blades and Bard's
+ * meeps are declared through the `effect` hook rather than as ability flags, so
+ * none of them appeared on either side of the ledger: not as an attack-driven
+ * ability, and not as attack damage. Four champions who do nothing but attack
+ * read as casters and were given a caster's uptime, Kai'Sa at 36%.
+ *
+ * Counting it on the attack side lets the existing share calculation decide,
+ * which is the right test: a passive that merely rewards attacking does not
+ * make Orianna an auto-attacker, and her abilities still dominate her damage.
+ */
+function kitOnHitDamage(unit, target) {
+  let total = 0;
+  for (const e of unit.effects ?? []) {
+    if (!e.onHit || !String(e.source ?? '').startsWith('champion:')) continue;
+    let instances = [];
+    try {
+      instances = e.onHit({ unit, target, time: 0, attackIndex: 1, ceiling: true }) ?? [];
+    } catch { continue; }
+    for (const d of instances) if (Number.isFinite(d.amount)) total += d.amount;
+  }
+  return total;
 }
 
 /**
@@ -70,8 +97,10 @@ export function abilityDamageShare(unit, referenceTarget = null) {
       if (Number.isFinite(v) && v > 0) ability += v * (hit.instances ?? 1);
     }
   }
-  // Three seconds of attacks is a neutral yardstick for the attack side.
-  const autos = unit.autoAttackDamage() * unit.stats.totalAttackSpeed() * 3;
+  // Three seconds of attacks is a neutral yardstick for the attack side, and
+  // each of those attacks carries whatever the kit adds to it.
+  const perAttack = unit.autoAttackDamage() + kitOnHitDamage(unit, referenceTarget);
+  const autos = perAttack * unit.stats.totalAttackSpeed() * 3;
   const total = ability + autos;
   return total > 0 ? ability / total : 0;
 }

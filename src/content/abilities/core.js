@@ -61,9 +61,16 @@ add({
   champion: 'kaisa',
   abilities: {
     q: {
-      // Icathian Rain splits into missiles; the calc is per-missile.
-      hits: [{ calc: 'TotalIndividualMissileDamage', type: 'physical', instances: 6 }],
-      notes: 'Missiles beyond the first deal reduced damage against a single target.',
+      /*
+       * Icathian Rain splits into missiles, and missiles past the first are
+       * reduced against a single target -- the note said so while the spec
+       * multiplied one missile by six anyway, counting 600 where the total is
+       * 225. `MaxDamageTotal` is that total, already net of the reduction, and
+       * the hashed calculation beside it is the evolved value.
+       */
+      hits: [{ calc: 'MaxDamageTotal', type: 'physical' }],
+      notes: 'Evolved Icathian Rain fires more missiles; the evolved total is '
+           + 'declared as an alternative, so it counts toward the ceiling.',
     },
     w: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
   },

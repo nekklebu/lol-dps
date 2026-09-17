@@ -118,6 +118,13 @@ export const ABILITY_VARIANTS = {
   cassiopeia: { e: { BonusPoisonedDamage: ['BasicDamage'] } },
   akshan: { r: { MaxDamagePerBullet: ['DamagePerBulletWithCrit'] } },
   yunara: { q: { Calc_Damage: ['Calc_Damage_Spread'] } },
+
+  /*
+   * Kai'Sa's evolutions are published as their own totals rather than as a
+   * separate spell, so they are alternatives: a given cast is evolved or it is
+   * not, and the ceiling takes the evolved value.
+   */
+  kaisa: { q: { MaxDamageTotal: ['{b2bd0d2f}'] } },
 };
 
 /**
