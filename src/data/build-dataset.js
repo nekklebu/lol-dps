@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { getJSON, resolvePatch, pool } from './fetch.js';
 import { ddragon, cdragon } from './sources.js';
 import { fetchAllBins } from '../../tools/fetch-all-bins.js';
@@ -9,6 +9,24 @@ import { extractConstants, gameplayConstants } from './extract-constants.js';
 import { isMain } from './util.js';
 
 const OUT = new URL('../../data/patch/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const EXCLUDED = new URL('../../data/excluded-items.json', import.meta.url).pathname
+  .replace(/^\/([A-Za-z]:)/, '$1');
+
+/**
+ * The hand-maintained exclusion list, baked into the dataset.
+ *
+ * Reading it here rather than at runtime keeps the engine free of filesystem
+ * access, and means the item list a result was computed against travels with
+ * the dataset instead of depending on a file that may have moved on.
+ */
+async function excludedItems() {
+  try {
+    const parsed = JSON.parse(await readFile(decodeURIComponent(EXCLUDED), 'utf8'));
+    return (parsed.excluded ?? []).map((e) => (typeof e === 'object' ? e.id : e));
+  } catch {
+    return [];
+  }
+}
 
 export async function buildDataset(patchArg, { write = true } = {}) {
   const patch = await resolvePatch(patchArg);
@@ -52,6 +70,7 @@ export async function buildDataset(patchArg, { write = true } = {}) {
     champions,
     items,
     runes,
+    excludedItems: await excludedItems(),
   };
 
   if (write) {

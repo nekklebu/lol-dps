@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 /**
  * Hand-maintained exclusions.
  *
@@ -9,20 +7,17 @@ import { readFileSync } from 'node:fs';
  * Hexoptics C44 and Infinity Edge. Six-digit ids are filtered automatically,
  * but nothing in the data catches the rest, so the remainder is a list a person
  * maintains rather than a rule invented from a pattern that does not exist.
+ *
+ * The list is carried *in the dataset*, written there at build time from
+ * `data/excluded-items.json`. It used to be read off disk here on first use,
+ * which meant the runtime touched the filesystem and pinned the whole engine to
+ * Node -- every other module under `engine/`, `content/` and `analysis/` is
+ * plain JavaScript that runs anywhere. A dataset that carries its own
+ * exclusions is also simply more honest: the item list a result was computed
+ * against travels with it instead of depending on a file that may have moved on.
  */
-let excludedCache = null;
-export function excludedItemIds() {
-  if (excludedCache) return excludedCache;
-  try {
-    const url = new URL('../../data/excluded-items.json', import.meta.url);
-    const path = url.pathname.replace(/^\/([A-Za-z]:)/, '$1');
-    const parsed = JSON.parse(readFileSync(decodeURIComponent(path), 'utf8'));
-    excludedCache = new Set((parsed.excluded ?? []).map((e) =>
-      (typeof e === 'object' ? e.id : e)));
-  } catch {
-    excludedCache = new Set();
-  }
-  return excludedCache;
+export function excludedItemIds(dataset) {
+  return new Set(dataset?.excludedItems ?? []);
 }
 
 /**
@@ -39,6 +34,7 @@ export function excludedItemIds() {
  * treated as canonical -- the mode variants are always the prefixed, larger ids.
  */
 export function canonicalItems(dataset) {
+  const excluded = excludedItemIds(dataset);
   const sr = Object.values(dataset.items).filter((i) => {
     if (!i.maps?.['11'] || !i.purchasable) return false;
     /*
@@ -50,7 +46,7 @@ export function canonicalItems(dataset) {
      * against 36 six-digit variants on the current patch.
      */
     if (i.id >= 100000) return false;
-    return !excludedItemIds().has(i.id);
+    return !excluded.has(i.id);
   });
 
   // Belt and braces: if a name still resolves twice, the lower id is canonical.
