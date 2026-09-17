@@ -1,0 +1,1024 @@
+<title>Rift Bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+
+<style>
+  :root {
+    --ground:   #eff1f3;
+    --surface:  #ffffff;
+    --raised:   #f7f8f9;
+    --ink:      #161a20;
+    --muted:    #5c6470;
+    --faint:    #8d95a1;
+    --line:     #dcdfe4;
+    --line-soft:#e7e9ed;
+    --accent:   #8a6d24;
+    --accent-bg:#f3ecd9;
+    --best:     #2f7d4f;
+    --best-bg:  #e3f1e8;
+    --warn:     #a8512c;
+
+    --t-precision:   #a8842f;
+    --t-domination:  #b8433f;
+    --t-sorcery:     #5766c4;
+    --t-resolve:     #3d7d4e;
+    --t-inspiration: #2c8798;
+
+    --phys: #b8643a;
+    --mag:  #5766c4;
+    --true: #7a8290;
+
+    --font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+    --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+    --font-num: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+    --r: 4px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground:   #0d1015;
+      --surface:  #14181f;
+      --raised:   #1a1f27;
+      --ink:      #e4e8ee;
+      --muted:    #8d96a4;
+      --faint:    #69717e;
+      --line:     #242a34;
+      --line-soft:#1d222a;
+      --accent:   #c9a961;
+      --accent-bg:#2a2415;
+      --best:     #4fa877;
+      --best-bg:  #16281f;
+      --warn:     #d1795a;
+
+      --t-precision:   #c9a961;
+      --t-domination:  #d6615c;
+      --t-sorcery:     #7e8ce0;
+      --t-resolve:     #5aa972;
+      --t-inspiration: #46a8bb;
+
+      --phys: #d68a5e;
+      --mag:  #7e8ce0;
+      --true: #9aa3b1;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground:   #0d1015;
+    --surface:  #14181f;
+    --raised:   #1a1f27;
+    --ink:      #e4e8ee;
+    --muted:    #8d96a4;
+    --faint:    #69717e;
+    --line:     #242a34;
+    --line-soft:#1d222a;
+    --accent:   #c9a961;
+    --accent-bg:#2a2415;
+    --best:     #4fa877;
+    --best-bg:  #16281f;
+    --warn:     #d1795a;
+
+    --t-precision:   #c9a961;
+    --t-domination:  #d6615c;
+    --t-sorcery:     #7e8ce0;
+    --t-resolve:     #5aa972;
+    --t-inspiration: #46a8bb;
+
+    --phys: #d68a5e;
+    --mag:  #7e8ce0;
+    --true: #9aa3b1;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 13px;
+    line-height: 1.45;
+    margin: 0;
+  }
+
+  .label {
+    font-family: var(--font-label);
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    font-weight: 600;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+
+  /* ── top bar ─────────────────────────────────────────────── */
+  header {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 20;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    padding-block: 10px;
+    padding-inline: 16px;
+  }
+
+  .brand { display: flex; align-items: baseline; gap: 9px; margin-right: auto; }
+  .brand h1 {
+    font-family: var(--font-label);
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    margin: 0;
+    text-transform: uppercase;
+  }
+  .chip {
+    font-family: var(--font-num);
+    font-size: 11px;
+    color: var(--accent);
+    background: var(--accent-bg);
+    border-radius: var(--r);
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+
+  .field { display: flex; align-items: center; gap: 6px; }
+  .field > .label { white-space: nowrap; }
+
+  input, select, button {
+    font-family: var(--font-body);
+    font-size: 13px;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    padding: 4px 6px;
+  }
+  input.num, select.num { font-family: var(--font-num); }
+  input:focus-visible, select:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  input[type=number] { width: 64px; }
+
+  button {
+    cursor: pointer;
+    font-weight: 500;
+    background: var(--raised);
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .5; cursor: progress; }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--surface);
+  }
+  :root[data-theme="dark"] button.primary { color: #14181f; }
+
+  /* ── board ───────────────────────────────────────────────── */
+  .board {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    overflow-x: auto;
+    padding-block: 14px 8px;
+    padding-inline: 16px;
+  }
+
+  .col {
+    flex: 0 0 328px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    border-top: 3px solid var(--seat, var(--accent));
+  }
+
+  .col-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .col-head input[type=text] {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-label);
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    font-weight: 600;
+    font-size: 14px;
+    border-color: transparent;
+    background: transparent;
+    padding: 2px 4px;
+  }
+  .col-head input[type=text]:hover { border-color: var(--line); }
+  .icon-btn {
+    padding: 2px 7px;
+    line-height: 1.3;
+    color: var(--faint);
+    background: transparent;
+    border-color: transparent;
+  }
+
+  section.pane { padding: 10px 11px; border-bottom: 1px solid var(--line-soft); }
+  .pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+  }
+
+  .slots { display: grid; gap: 4px; }
+  .slot { display: flex; align-items: center; gap: 6px; }
+  .slot input { flex: 1; min-width: 0; }
+  .slot .g { font-family: var(--font-num); font-size: 11px; color: var(--faint); width: 44px; text-align: right; }
+
+  .runes { display: grid; gap: 4px; }
+  .runes select { width: 100%; }
+  .tree-row { display: flex; align-items: center; gap: 6px; }
+  .tree-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tree, var(--faint)); flex: none; }
+  .shards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  /* ── metrics ─────────────────────────────────────────────── */
+  .metrics { display: grid; gap: 9px; }
+  .metric .top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .metric .v { font-family: var(--font-num); font-size: 17px; font-weight: 600; }
+  .metric .d { font-family: var(--font-num); font-size: 11px; color: var(--faint); }
+  .metric.is-best .v { color: var(--best); }
+  .metric.is-best .d { color: var(--best); }
+  .track { height: 5px; background: var(--line-soft); border-radius: 3px; overflow: hidden; margin-top: 3px; }
+  .fill { height: 100%; width: 0; background: var(--faint); transition: width .22s ease; }
+  .metric.is-best .fill { background: var(--best); }
+
+  .profile { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 2px; }
+  .profile i { display: block; }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 5px; font-size: 11px; color: var(--muted); }
+  .legend b { font-family: var(--font-num); font-weight: 500; color: var(--ink); }
+  .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+
+  .statline {
+    display: flex; flex-wrap: wrap; gap: 4px 12px;
+    font-family: var(--font-num); font-size: 11px; color: var(--muted);
+  }
+  .statline b { color: var(--ink); font-weight: 500; }
+
+  details summary {
+    cursor: pointer;
+    list-style: none;
+    font-family: var(--font-label);
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::before { content: 'B8\A0'; color: var(--faint); }
+  details[open] summary::before { content: 'BE\A0'; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 7px; }
+  th, td { text-align: left; padding: 3px 6px 3px 0; border-bottom: 1px solid var(--line-soft); }
+  th { font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 600; }
+  td.n, th.n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; padding-right: 0; }
+  .tag { font-size: 10px; padding: 0 4px; border-radius: 2px; background: var(--raised); color: var(--muted); }
+
+  /* ── keystone panel ──────────────────────────────────────── */
+  .panel {
+    margin: 6px 16px 22px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+  }
+  .panel > .pane-head { padding: 10px 12px 0; margin-bottom: 0; }
+  .panel .body { padding: 10px 12px 12px; }
+  .scroll-x { overflow-x: auto; }
+  .ks-name { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .gain { font-family: var(--font-num); font-size: 11px; }
+  .gain.pos { color: var(--best); }
+  .gain.zero { color: var(--faint); }
+  tr.is-top td { background: var(--best-bg); }
+  tr.is-none td { color: var(--faint); font-style: italic; }
+
+  .note { color: var(--muted); font-size: 12px; max-width: 68ch; }
+  .note + .note { margin-top: 6px; }
+
+  .status {
+    font-family: var(--font-num);
+    font-size: 11px;
+    color: var(--faint);
+    padding: 0 16px 16px;
+  }
+  .err { color: var(--warn); }
+
+  @media (max-width: 720px) {
+    .board { flex-direction: column; overflow-x: visible; }
+    .col { flex: 1 1 auto; width: 100%; }
+    .brand { width: 100%; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+
+<header>
+  <div class="bar">
+    <div class="brand">
+      <h1>Rift Bench</h1>
+      <span class="chip" id="patch">loading...</span>
+    </div>
+    <div class="field">
+      <span class="label">Level</span>
+      <input type="number" class="num" id="level" min="1" max="18" value="18">
+    </div>
+    <div class="field">
+      <span class="label">Window</span>
+      <input type="number" class="num" id="duration" min="1" max="60" value="10">
+      <span class="label">s</span>
+    </div>
+    <div class="field">
+      <span class="label">Target</span>
+      <input type="number" class="num" id="hp" value="2400" title="health" style="width:72px">
+      <input type="number" class="num" id="armor" value="100" title="armour" style="width:58px">
+      <input type="number" class="num" id="mr" value="50" title="magic resist" style="width:58px">
+    </div>
+    <button id="add">+ Build</button>
+  </div>
+</header>
+
+<div class="board" id="board"></div>
+<div class="status" id="status">Booting the simulator...</div>
+
+<div class="panel">
+  <div class="pane-head">
+    <span class="label">Keystones, measured alone</span>
+    <div class="field">
+      <select id="ks-build" class="label"></select>
+      <select id="ks-obj">
+        <option value="damage">potential</option>
+        <option value="burst">burst</option>
+        <option value="dps">realised DPS</option>
+      </select>
+      <button id="ks-run">Run</button>
+    </div>
+  </div>
+  <div class="body">
+    <p class="note">
+      Each row is that keystone and nothing else — no minors, no shards — on the
+      chosen build. Isolating it is also what keeps the comparison legal: a
+      keystone dropped into a page built around another tree is not a better
+      page, it is one nobody can equip.
+    </p>
+    <div id="ks-out" class="scroll-x"></div>
+  </div>
+</div>
+
+<datalist id="itemlist"></datalist>
+
+<script type="module">
+const $ = (s, r = document) => r.querySelector(s);
+const fmt = (n, d = 0) => Number(n).toLocaleString(undefined, {
+  minimumFractionDigits: d, maximumFractionDigits: d,
+});
+
+const TREE_VAR = {
+  Precision: '--t-precision', Domination: '--t-domination', Sorcery: '--t-sorcery',
+  Resolve: '--t-resolve', Inspiration: '--t-inspiration',
+};
+const SEATS = ['--t-precision', '--t-sorcery', '--t-domination', '--t-resolve'];
+
+/* ── worker plumbing ──────────────────────────────────────── */
+const worker = new Worker('./worker.js', { type: 'module' });
+let seq = 0;
+const pending = new Map();
+worker.onmessage = (e) => {
+  const { id, ok, result, error } = e.data;
+  const p = pending.get(id);
+  if (!p) return;
+  pending.delete(id);
+  ok ? p.resolve(result) : p.reject(new Error(error));
+};
+worker.onerror = (e) => setStatus(`worker failed: ${e.message}`, true);
+const call = (cmd, payload) => new Promise((resolve, reject) => {
+  const id = ++seq;
+  pending.set(id, { resolve, reject });
+  worker.postMessage({ id, cmd, payload });
+});
+
+function setStatus(text, isError = false) {
+  const el = $('#status');
+  el.textContent = text;
+  el.classList.toggle('err', isError);
+}
+
+/* ── state ────────────────────────────────────────────────── */
+let META = null;
+let itemByName = new Map();
+let itemById = new Map();
+let runeById = new Map();
+let builds = [];
+let nextId = 1;
+
+const ctx = () => ({
+  level: +$('#level').value || 18,
+  duration: +$('#duration').value || 10,
+  target: {
+    health: +$('#hp').value || 2400,
+    armor: +$('#armor').value || 100,
+    magicResist: +$('#mr').value || 50,
+  },
+});
+
+const treeOf = (id) => META.trees.find((t) => t.id === id);
+const rowOptions = (treeId, row) => (treeOf(treeId)?.rows?.[row] ?? []);
+
+/** Runes in page order: keystone, 3 primary minors, 2 secondary, 3 shards. */
+function runeIds(b) {
+  return [b.keystone, ...b.minors, ...b.secondaryPicks, ...b.shards].filter(Boolean);
+}
+
+function makeBuild({ label, champion, items = [], runes = {} }) {
+  return {
+    id: nextId++,
+    label,
+    champion,
+    items: [...items, ...Array(6).fill(null)].slice(0, 6),
+    primary: runes.primary ?? 8000,
+    secondary: runes.secondary ?? 8200,
+    keystone: runes.keystone ?? null,
+    minors: runes.minors ?? [null, null, null],
+    secondaryPicks: runes.secondaryPicks ?? [null, null, null],
+    shards: runes.shards ?? [null, null, null],
+    metrics: null,
+    busy: false,
+  };
+}
+
+/* ── rendering ────────────────────────────────────────────── */
+function render() {
+  const board = $('#board');
+  board.textContent = '';
+  builds.forEach((b, i) => board.appendChild(renderBuild(b, i)));
+  refreshBars();
+  renderKeystonePicker();
+}
+
+function renderBuild(b, seat) {
+  const col = document.createElement('div');
+  col.className = 'col';
+  col.style.setProperty('--seat', `var(${SEATS[seat % SEATS.length]})`);
+
+  /* identity */
+  const head = document.createElement('div');
+  head.className = 'col-head';
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.id = `label-${b.id}`;
+  name.value = b.label;
+  name.setAttribute('aria-label', 'build name');
+  name.oninput = () => { b.label = name.value; renderKeystonePicker(); };
+  const champ = document.createElement('select');
+  champ.id = `champ-${b.id}`;
+  champ.setAttribute('aria-label', 'champion');
+  for (const c of META.champions) {
+    const o = document.createElement('option');
+    o.value = c.alias; o.textContent = c.name;
+    if (c.alias === b.champion) o.selected = true;
+    champ.appendChild(o);
+  }
+  champ.onchange = () => { b.champion = champ.value; evaluateOne(b); };
+  const kill = document.createElement('button');
+  kill.className = 'icon-btn';
+  kill.innerHTML = '&times;';
+  kill.title = 'remove this build';
+  kill.onclick = () => { builds = builds.filter((x) => x !== b); render(); };
+  head.append(name, champ, kill);
+  col.appendChild(head);
+
+  /* items */
+  const items = document.createElement('section');
+  items.className = 'pane';
+  const ih = document.createElement('div');
+  ih.className = 'pane-head';
+  const goldTotal = b.items.reduce((a, id) => a + (itemById.get(id)?.gold ?? 0), 0);
+  ih.innerHTML = `<span class="label">Items</span><span class="num" style="font-size:11px;color:var(--muted)">${fmt(goldTotal)}g</span>`;
+  items.appendChild(ih);
+
+  const slots = document.createElement('div');
+  slots.className = 'slots';
+  b.items.forEach((id, idx) => {
+    const row = document.createElement('div');
+    row.className = 'slot';
+    const inp = document.createElement('input');
+    inp.setAttribute('list', 'itemlist');
+    inp.id = `item-${b.id}-${idx}`;
+    inp.placeholder = `slot ${idx + 1}`;
+    inp.setAttribute('aria-label', `item slot ${idx + 1}`);
+    inp.value = id ? (itemById.get(id)?.name ?? '') : '';
+    inp.onchange = () => {
+      const hit = itemByName.get(inp.value.trim().toLowerCase());
+      b.items[idx] = hit ? hit.id : null;
+      if (!hit) inp.value = '';
+      evaluateOne(b, true);
+    };
+    const g = document.createElement('span');
+    g.className = 'g';
+    g.textContent = id ? fmt(itemById.get(id)?.gold ?? 0) : '';
+    row.append(inp, g);
+    slots.appendChild(row);
+  });
+  items.appendChild(slots);
+  col.appendChild(items);
+
+  /* runes */
+  const runes = document.createElement('section');
+  runes.className = 'pane';
+  const rh = document.createElement('div');
+  rh.className = 'pane-head';
+  rh.innerHTML = '<span class="label">Runes</span>';
+  const objSel = document.createElement('select');
+  objSel.id = `robj-${b.id}`;
+  objSel.setAttribute('aria-label', 'rune objective');
+  objSel.innerHTML = '<option value="damage">potential</option><option value="burst">burst</option><option value="dps">DPS</option>';
+  const optR = document.createElement('button');
+  optR.textContent = 'Optimise';
+  optR.onclick = () => optimiseRunes(b, objSel.value, optR);
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  wrap.append(objSel, optR);
+  rh.appendChild(wrap);
+  runes.appendChild(rh);
+
+  const grid = document.createElement('div');
+  grid.className = 'runes';
+
+  grid.appendChild(treePicker(b, 'primary', 'Primary'));
+  grid.appendChild(runeSelect(b, `ks-${b.id}`, rowOptions(b.primary, 0), b.keystone,
+    (v) => { b.keystone = v; }, 'keystone'));
+  [1, 2, 3].forEach((row, i) => {
+    grid.appendChild(runeSelect(b, `pm-${b.id}-${i}`, rowOptions(b.primary, row), b.minors[i],
+      (v) => { b.minors[i] = v; }, `primary row ${row}`));
+  });
+
+  grid.appendChild(treePicker(b, 'secondary', 'Secondary'));
+  [1, 2, 3].forEach((row, i) => {
+    grid.appendChild(runeSelect(b, `sm-${b.id}-${i}`, rowOptions(b.secondary, row), b.secondaryPicks[i],
+      (v) => {
+        b.secondaryPicks[i] = v;
+        // Two of three rows, never three: drop the oldest other pick.
+        const taken = b.secondaryPicks.map((x, j) => (x ? j : -1)).filter((j) => j >= 0);
+        if (taken.length > 2) {
+          const drop = taken.find((j) => j !== i);
+          b.secondaryPicks[drop] = null;
+        }
+      }, `secondary row ${row}`, true));
+  });
+
+  const shards = document.createElement('div');
+  shards.className = 'shards';
+  [4, 5, 6].forEach((row, i) => {
+    shards.appendChild(runeSelect(b, `sh-${b.id}-${i}`, rowOptions(b.primary, row), b.shards[i],
+      (v) => { b.shards[i] = v; }, `shard row ${row - 3}`));
+  });
+  grid.appendChild(shards);
+  runes.appendChild(grid);
+  col.appendChild(runes);
+
+  /* build actions */
+  const acts = document.createElement('section');
+  acts.className = 'pane';
+  const ah = document.createElement('div');
+  ah.className = 'row-actions';
+  const bobj = document.createElement('select');
+  bobj.id = `bobj-${b.id}`;
+  bobj.setAttribute('aria-label', 'build objective');
+  bobj.innerHTML = '<option value="damage">potential</option><option value="burst">burst</option><option value="dps">DPS</option><option value="survivability">eHP</option>';
+  const bstyle = document.createElement('select');
+  bstyle.id = `bstyle-${b.id}`;
+  bstyle.setAttribute('aria-label', 'item pool');
+  bstyle.innerHTML = '<option value="auto">any items</option><option value="ad">AD</option><option value="ap">AP</option><option value="crit">crit</option><option value="hybrid">hybrid</option>';
+  const go = document.createElement('button');
+  go.className = 'primary';
+  go.textContent = 'Optimise build';
+  go.onclick = () => optimiseBuild(b, bobj.value, bstyle.value, go);
+  const dup = document.createElement('button');
+  dup.textContent = 'Duplicate';
+  dup.title = 'copy this build so you can change one lever';
+  dup.onclick = () => {
+    const c = makeBuild({ label: `${b.label} (copy)`, champion: b.champion, items: [...b.items] });
+    c.primary = b.primary; c.secondary = b.secondary; c.keystone = b.keystone;
+    c.minors = [...b.minors]; c.secondaryPicks = [...b.secondaryPicks]; c.shards = [...b.shards];
+    builds.splice(builds.indexOf(b) + 1, 0, c);
+    render();
+    evaluateOne(c);
+  };
+  ah.append(bobj, bstyle, go, dup);
+  acts.appendChild(ah);
+  col.appendChild(acts);
+
+  /* numbers */
+  const out = document.createElement('section');
+  out.className = 'pane';
+  out.id = `out-${b.id}`;
+  out.appendChild(renderMetrics(b));
+  col.appendChild(out);
+
+  return col;
+}
+
+function treePicker(b, key, labelText) {
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+  const dot = document.createElement('span');
+  dot.className = 'tree-dot';
+  const sel = document.createElement('select');
+  sel.id = `${key}-${b.id}`;
+  sel.setAttribute('aria-label', `${labelText} tree`);
+  for (const t of META.trees) {
+    const o = document.createElement('option');
+    o.value = t.id; o.textContent = t.name;
+    if (t.id === b[key]) o.selected = true;
+    sel.appendChild(o);
+  }
+  const paint = () => {
+    const t = treeOf(+sel.value);
+    dot.style.setProperty('--tree', `var(${TREE_VAR[t?.name] ?? '--faint'})`);
+  };
+  paint();
+  sel.onchange = () => {
+    b[key] = +sel.value;
+    if (key === 'primary') { b.keystone = null; b.minors = [null, null, null]; b.shards = [null, null, null]; }
+    else b.secondaryPicks = [null, null, null];
+    if (b.primary === b.secondary) {
+      const other = META.trees.find((t) => t.id !== b.primary);
+      if (key === 'primary') b.secondary = other.id; else b.primary = other.id;
+    }
+    render();
+    evaluateOne(b);
+  };
+  row.append(dot, sel);
+  return row;
+}
+
+function runeSelect(b, id, options, value, set, aria, allowNone = false) {
+  const sel = document.createElement('select');
+  sel.id = id;
+  sel.setAttribute('aria-label', aria);
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = allowNone ? '-- none --' : `-- ${aria} --`;
+  sel.appendChild(none);
+  for (const o of options) {
+    const opt = document.createElement('option');
+    opt.value = o.id;
+    opt.textContent = o.modelled ? o.name : `${o.name} (no model)`;
+    if (o.id === value) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  sel.onchange = () => { set(sel.value ? +sel.value : null); render(); evaluateOne(b); };
+  return sel;
+}
+
+const METRICS = [
+  ['potential', 'potential', '/s'],
+  ['realised', 'realised', '/s'],
+  ['burst', 'burst', ' in 3s'],
+  ['ehp', 'survivability', ' eHP'],
+];
+
+function renderMetrics(b) {
+  const frag = document.createElement('div');
+  if (!b.metrics) {
+    frag.className = 'label';
+    frag.textContent = b.busy ? 'computing...' : 'no result yet';
+    return frag;
+  }
+  const m = b.metrics;
+  frag.className = 'metrics';
+
+  for (const [key, label, suffix] of METRICS) {
+    const row = document.createElement('div');
+    row.className = 'metric';
+    row.dataset.metric = key;
+    row.dataset.build = b.id;
+    row.innerHTML = `
+      <div class="top">
+        <span class="label">${label}</span>
+        <span><span class="v">${fmt(m[key])}</span><span class="d">${suffix}</span></span>
+      </div>
+      <div class="track"><i class="fill"></i></div>`;
+    frag.appendChild(row);
+  }
+
+  const p = m.profile;
+  const prof = document.createElement('div');
+  prof.innerHTML = `
+    <div class="profile">
+      <i style="width:${(p.physical * 100).toFixed(1)}%;background:var(--phys)"></i>
+      <i style="width:${(p.magic * 100).toFixed(1)}%;background:var(--mag)"></i>
+      <i style="width:${(p.true * 100).toFixed(1)}%;background:var(--true)"></i>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--phys)"></i>physical <b>${Math.round(p.physical * 100)}%</b></span>
+      <span><i class="sw" style="background:var(--mag)"></i>magic <b>${Math.round(p.magic * 100)}%</b></span>
+      <span><i class="sw" style="background:var(--true)"></i>true <b>${Math.round(p.true * 100)}%</b></span>
+    </div>`;
+  frag.appendChild(prof);
+
+  const s = m.stats;
+  const stat = document.createElement('div');
+  stat.className = 'statline';
+  stat.innerHTML = `
+    <span>AD <b>${fmt(s.attackDamage)}</b></span>
+    <span>AP <b>${fmt(s.abilityPower)}</b></span>
+    <span>AS <b>${s.attackSpeed.toFixed(2)}</b></span>
+    <span>crit <b>${Math.round(s.critChance * 100)}%</b></span>
+    <span>haste <b>${fmt(s.abilityHaste)}</b></span>
+    <span>uptime <b>${Math.round(m.uptime * 100)}%</b></span>`;
+  frag.appendChild(stat);
+
+  const det = document.createElement('details');
+  const sum = document.createElement('summary');
+  sum.textContent = 'where the potential comes from';
+  det.appendChild(sum);
+  const tbl = document.createElement('table');
+  tbl.innerHTML = '<thead><tr><th>source</th><th class="n">damage</th><th class="n">targets</th></tr></thead>';
+  const tb = document.createElement('tbody');
+  for (const r of m.breakdown) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${r.source} <span class="tag">${r.type}</span></td>
+      <td class="n">${fmt(r.total)}</td>
+      <td class="n">${r.targets > 1 ? '×' + r.targets.toFixed(2) : '—'}</td>`;
+    tb.appendChild(tr);
+  }
+  tbl.appendChild(tb);
+  det.appendChild(tbl);
+  frag.appendChild(det);
+
+  return frag;
+}
+
+/** Bars are scaled across every build, so the columns read as one chart. */
+function refreshBars() {
+  for (const [key] of METRICS) {
+    const vals = builds.map((b) => b.metrics?.[key] ?? 0);
+    const max = Math.max(...vals, 0);
+    const best = Math.max(...vals);
+    for (const b of builds) {
+      const row = document.querySelector(`.metric[data-metric="${key}"][data-build="${b.id}"]`);
+      if (!row) continue;
+      const v = b.metrics?.[key] ?? 0;
+      row.querySelector('.fill').style.width = max > 0 ? `${(v / max) * 100}%` : '0';
+      row.classList.toggle('is-best', builds.length > 1 && v > 0 && v === best);
+    }
+  }
+}
+
+function renderKeystonePicker() {
+  const sel = $('#ks-build');
+  const keep = sel.value;
+  sel.textContent = '';
+  for (const b of builds) {
+    const o = document.createElement('option');
+    o.value = b.id; o.textContent = b.label;
+    sel.appendChild(o);
+  }
+  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+}
+
+/* ── actions ──────────────────────────────────────────────── */
+const timers = new Map();
+async function evaluateOne(b, debounce = false) {
+  if (debounce) {
+    clearTimeout(timers.get(b.id));
+    timers.set(b.id, setTimeout(() => evaluateOne(b), 220));
+    return;
+  }
+  b.busy = true;
+  try {
+    b.metrics = await call('evaluate', {
+      scenario: { champion: b.champion, items: b.items, runes: runeIds(b) },
+      ctx: ctx(),
+    });
+    setStatus(`patch ${META.patch} · ${builds.length} build${builds.length === 1 ? '' : 's'} · every figure computed by the simulator, live`);
+  } catch (e) {
+    setStatus(e.message, true);
+  } finally {
+    b.busy = false;
+  }
+  const out = $(`#out-${b.id}`);
+  if (out) { out.textContent = ''; out.appendChild(renderMetrics(b)); }
+  refreshBars();
+}
+
+const evaluateAll = () => Promise.all(builds.map((b) => evaluateOne(b)));
+
+async function optimiseRunes(b, objective, btn) {
+  btn.disabled = true;
+  const was = btn.textContent;
+  btn.textContent = 'working...';
+  try {
+    const { layout } = await call('optimizeRunes', {
+      scenario: { champion: b.champion, items: b.items, runes: [] },
+      ctx: ctx(), objective,
+    });
+    applyLayout(b, layout);
+    render();
+    await evaluateOne(b);
+  } catch (e) {
+    setStatus(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = was;
+  }
+}
+
+/** The optimiser returns placements; map them back onto the page controls. */
+function applyLayout(b, layout) {
+  b.minors = [null, null, null];
+  b.secondaryPicks = [null, null, null];
+  b.shards = [null, null, null];
+  for (const r of layout) {
+    if (r.kind === 'keystone') {
+      b.keystone = r.id;
+      const t = META.trees.find((x) => x.name === r.tree);
+      if (t) b.primary = t.id;
+    } else if (r.kind === 'shard') {
+      const slot = [4, 5, 6].indexOf(r.row);
+      if (slot >= 0) b.shards[slot] = r.id;
+    } else if (r.side === 'primary') {
+      const slot = [1, 2, 3].indexOf(r.row);
+      if (slot >= 0) b.minors[slot] = r.id;
+    } else {
+      const t = META.trees.find((x) => x.name === r.tree);
+      if (t) b.secondary = t.id;
+      const slot = [1, 2, 3].indexOf(r.row);
+      if (slot >= 0) b.secondaryPicks[slot] = r.id;
+    }
+  }
+}
+
+async function optimiseBuild(b, objective, style, btn) {
+  btn.disabled = true;
+  const was = btn.textContent;
+  btn.textContent = 'searching...';
+  setStatus('searching build paths — the controls stay live while it runs');
+  try {
+    const res = await call('optimizeBuild', {
+      scenario: { champion: b.champion, items: b.items, runes: runeIds(b) },
+      ctx: ctx(), objective, style,
+    });
+    b.items = [...res.items, ...Array(6).fill(null)].slice(0, 6);
+    render();
+    await evaluateOne(b);
+  } catch (e) {
+    setStatus(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = was;
+  }
+}
+
+$('#ks-run').onclick = async () => {
+  const b = builds.find((x) => String(x.id) === $('#ks-build').value);
+  if (!b) return;
+  const btn = $('#ks-run');
+  btn.disabled = true;
+  btn.textContent = 'working...';
+  try {
+    const { rows, none, key } = await call('keystones', {
+      scenario: { champion: b.champion, items: b.items, runes: [] },
+      ctx: ctx(), objective: $('#ks-obj').value,
+    });
+    renderKeystones(rows, none, key, b);
+  } catch (e) {
+    setStatus(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Run';
+  }
+};
+
+function renderKeystones(rows, none, key, b) {
+  const out = $('#ks-out');
+  out.textContent = '';
+  const tbl = document.createElement('table');
+  tbl.innerHTML = `<thead><tr>
+    <th>keystone</th><th>tree</th>
+    <th class="n">potential</th><th class="n">burst</th><th class="n">realised</th>
+    <th class="n">vs none</th></tr></thead>`;
+  const tb = document.createElement('tbody');
+  rows.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    if (i === 0) tr.className = 'is-top';
+    const pct = r.gain * 100;
+    const cls = pct >= 0.05 ? 'pos' : 'zero';
+    tr.innerHTML = `
+      <td><span class="ks-name"><i class="tree-dot" style="--tree:var(${TREE_VAR[r.tree] ?? '--faint'})"></i>${r.name}</span></td>
+      <td style="color:var(${TREE_VAR[r.tree] ?? '--muted'})">${r.tree}</td>
+      <td class="n">${fmt(r.potential)}</td>
+      <td class="n">${fmt(r.burst)}</td>
+      <td class="n">${fmt(r.realised)}</td>
+      <td class="n"><span class="gain ${cls}">${pct >= 0.05 ? '+' + pct.toFixed(1) + '%' : '—'}</span></td>`;
+    tb.appendChild(tr);
+  });
+  const base = document.createElement('tr');
+  base.className = 'is-none';
+  base.innerHTML = `<td>no keystone</td><td>—</td>
+    <td class="n">${fmt(none.potential)}</td>
+    <td class="n">${fmt(none.burst)}</td>
+    <td class="n">${fmt(none.realised)}</td><td class="n">—</td>`;
+  tb.appendChild(base);
+  tbl.appendChild(tb);
+  out.appendChild(tbl);
+
+  const cap = document.createElement('p');
+  cap.className = 'note';
+  cap.style.marginTop = '8px';
+  cap.textContent = `${b.label} · sorted by ${key}. A keystone can read exactly `
+    + '0% because attack counts are whole attacks: a small attack-speed gain that '
+    + 'does not buy another attack inside the window changes nothing at all.';
+  out.appendChild(cap);
+}
+
+for (const id of ['#level', '#duration', '#hp', '#armor', '#mr']) {
+  $(id).onchange = () => evaluateAll();
+}
+$('#add').onclick = () => {
+  const b = makeBuild({ label: `Build ${builds.length + 1}`, champion: builds[0]?.champion ?? 'yunara' });
+  builds.push(b);
+  render();
+  evaluateOne(b);
+};
+
+/* ── boot ─────────────────────────────────────────────────── */
+const byName = (n) => itemByName.get(n.toLowerCase())?.id ?? null;
+const runeNamed = (n) => runeById.get(n.toLowerCase()) ?? null;
+
+async function start() {
+  META = await call('meta');
+  $('#patch').textContent = `patch ${META.patch}`;
+
+  const dl = $('#itemlist');
+  for (const i of META.items) {
+    itemByName.set(i.name.toLowerCase(), i);
+    itemById.set(i.id, i);
+    const o = document.createElement('option');
+    o.value = i.name;
+    dl.appendChild(o);
+  }
+  for (const t of META.trees) {
+    for (const row of Object.values(t.rows)) {
+      for (const r of row) runeById.set(r.name.toLowerCase(), r.id);
+    }
+  }
+
+  /*
+   * Opens on the comparison that prompted this page: the crit build the
+   * optimiser lands on against the ability-power build with Runaan's and
+   * Terminus, which is the one people expect to win and does not.
+   */
+  const crit = makeBuild({
+    label: 'Crit optimum',
+    champion: 'yunara',
+    items: ['Blade of The Ruined King', "Runaan's Hurricane", "Lord Dominik's Regards",
+      'Yun Tal Wildarrows', 'Infinity Edge', 'Gunmetal Greaves'].map(byName),
+  });
+  const ap = makeBuild({
+    label: 'AP + Runaan + Terminus',
+    champion: 'yunara',
+    items: ["Runaan's Hurricane", 'Terminus', "Nashor's Tooth", 'Shadowflame',
+      "Rabadon's Deathcap", "Spellslinger's Shoes"].map(byName),
+  });
+  for (const b of [crit, ap]) {
+    b.primary = 8000;
+    b.secondary = 8200;
+    b.keystone = runeNamed('Lethal Tempo');
+    b.minors = [runeNamed('Absorb Life'), runeNamed('Legend: Alacrity'), runeNamed('Last Stand')];
+    b.secondaryPicks = [null, runeNamed('Absolute Focus'), runeNamed('Gathering Storm')];
+    b.shards = [runeNamed('Adaptive Force'), runeNamed('Adaptive Force'), runeNamed('Health')];
+  }
+  builds = [crit, ap];
+
+  render();
+  await evaluateAll();
+}
+
+start().catch((e) => setStatus(`could not start: ${e.message}`, true));
+</script>

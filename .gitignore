@@ -3,3 +3,5 @@ data/cache/
 data/patch/
 *.log
 .scratch/
+
+dist/
