@@ -7,7 +7,7 @@
  * game makes the mapping unambiguous.
  */
 import { fetchAllBins } from './fetch-all-bins.js';
-import { isMain } from '../src/data/util.js';
+import { isMain } from '../src/data/is-main.js';
 
 const walk = (node, visit) => {
   if (!node || typeof node !== 'object') return;

@@ -18,7 +18,7 @@
  *   node tools/scaffold.js progress
  */
 import { createEngine } from '../src/index.js';
-import { isMain } from '../src/data/util.js';
+import { isMain } from '../src/data/is-main.js';
 import { itemsWithPassive } from '../src/data/items-view.js';
 
 const clean = (s = '') => s

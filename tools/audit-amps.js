@@ -14,7 +14,7 @@
  *   node tools/audit-amps.js
  */
 import { createEngine } from '../src/index.js';
-import { isMain } from '../src/data/util.js';
+import { isMain } from '../src/data/is-main.js';
 
 const TYPES = ['physical', 'magic', 'true'];
 // An ultimate source is needed or Axiom Arcanist, which amplifies only

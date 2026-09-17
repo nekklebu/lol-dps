@@ -1,6 +1,6 @@
 /** Show which champion/spell/DataValue uses a given mStat, to identify the enum value. */
 import { fetchAllBins } from './fetch-all-bins.js';
-import { isMain } from '../src/data/util.js';
+import { isMain } from '../src/data/is-main.js';
 
 const targets = new Set(process.argv.slice(3).map(Number));
 const { bins } = await fetchAllBins(process.argv[2] === '-' ? undefined : process.argv[2]);

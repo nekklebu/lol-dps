@@ -1,9 +1,3 @@
-import { pathToFileURL } from 'node:url';
-
-/** True when `moduleUrl` is the entry point Node was invoked with. */
-export const isMain = (moduleUrl) =>
-  !!process.argv[1] && moduleUrl === pathToFileURL(process.argv[1]).href;
-
 export const round = (n, d = 2) => {
   const f = 10 ** d;
   return Math.round(n * f) / f;

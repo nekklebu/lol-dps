@@ -1,7 +1,7 @@
 /** Download + cache every champion's raw game bin for the resolved patch. */
 import { resolvePatch, getJSON, tryJSON, pool } from '../src/data/fetch.js';
 import { cdragon } from '../src/data/sources.js';
-import { isMain } from '../src/data/util.js';
+import { isMain } from '../src/data/is-main.js';
 
 export async function fetchAllBins(patchArg) {
   const patch = await resolvePatch(patchArg);

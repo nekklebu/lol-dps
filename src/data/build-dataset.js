@@ -6,7 +6,7 @@ import { extractChampion } from './extract.js';
 import { extractItems } from './extract-items.js';
 import { extractRunes } from './extract-runes.js';
 import { extractConstants, gameplayConstants } from './extract-constants.js';
-import { isMain } from './util.js';
+import { isMain } from './is-main.js';
 
 const OUT = new URL('../../data/patch/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const EXCLUDED = new URL('../../data/excluded-items.json', import.meta.url).pathname

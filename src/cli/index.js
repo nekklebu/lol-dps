@@ -2,7 +2,7 @@
 import { createEngine, loadDataset } from '../index.js';
 import { buildDataset } from '../data/build-dataset.js';
 import { verify } from '../../tools/verify.js';
-import { isMain } from '../data/util.js';
+import { isMain } from '../data/is-main.js';
 import { ENGINE_ASSUMPTIONS } from '../engine/constants.js';
 import { printAudit } from './audit.js';
 import { inactiveConditions, exclusiveConflicts } from './conditions.js';

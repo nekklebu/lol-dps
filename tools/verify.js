@@ -20,7 +20,7 @@ import { Registry } from '../src/content/registry.js';
 import { Stats } from '../src/engine/stats.js';
 import { evalCalculation, UnsupportedNode } from '../src/data/calc.js';
 import { Target } from '../src/engine/target.js';
-import { isMain } from '../src/data/util.js';
+import { isMain } from '../src/data/is-main.js';
 
 const REQUIRED_STATS = [
   'hp', 'hpPerLevel', 'ad', 'adPerLevel', 'armor', 'armorPerLevel',
