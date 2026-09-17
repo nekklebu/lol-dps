@@ -69,7 +69,6 @@ export const ABILITY_VARIANTS = {
   taliyah: { q: { RockDamage: ['BigRockDamage'] } },
   talon: { q: { LeapDamage: ['CriticalDamage'] } },
   twistedfate: { w: { GoldDamage: ['BlueDamage', 'RedDamage'] } },
-  shyvana: { q: { Calc_Max_Health_Damage: ['Calc_Damage', 'Calc_Dragon_Form_Damage'] } },
   reksai: { e: { BaseDamageCalculation: ['EmpoweredDamageCalculation'] } },
   thresh: { e: { TotalDamage: ['PAttackDamageMin', 'PAttackDamageMax'] } },
   shen: { q: { BaseFlatDamage: ['BasePercentHealth', 'EmpPercentHealth'] } },
@@ -93,6 +92,23 @@ export const ABILITY_VARIANTS = {
   camille: { w: { OuterEdgeTooltip: ['BaseDamageTotal'] } },
   lillia: { w: { FlatDamageSweetSpot: ['FlatDamage'] } },
   gangplank: { r: { OneWaveDamage: ['DeathsDaughterDamage'] } },
+
+  /*
+   * Dragon form, the inner half of a swing, an unimpacted snowball, a critical
+   * wave and an isolated target: each the same cast resolving differently.
+   * Varus's W and Mel's stacking ultimate scale with stacks, whose maxima
+   * belong to the ceiling.
+   */
+  shyvana: {
+    q: { Calc_Max_Health_Damage: ['Calc_Damage', 'Calc_Dragon_Form_Damage'] },
+    e: { Damage: ['Calc_Dragon_Damage', 'Calc_Max_Health_Damage', 'Calc_Max_Health_Dragon_Damage'] },
+  },
+  darius: { q: { BladeDamage: ['HandleDamage'] } },
+  nunu: { w: { MaximumSnowballDamage: ['NoImpactSnowballDamage'] } },
+  missfortune: { r: { PhysicalDamagePerWave: ['CritDamagePerWave'] } },
+  karthus: { q: { QSingleTargetDamage: ['QDamage'] } },
+  varus: { w: { OnHitDamage: ['MaxPercentHPPerStack', 'MaxQEmpowerPercentHP'] } },
+  mel: { r: { PassiveStackDamage: ['UltStackDamage', 'UltFlatDamage', 'PassiveFlatDamage'] } },
 };
 
 /**
@@ -146,4 +162,8 @@ export const ABILITY_EXTRA_HITS = {
   },
   blitzcrank: { r: [{ calc: 'PassiveDamage', type: 'magic' }] },
   viktor: { e: [{ calc: 'AftershockDamage', type: 'magic' }] },
+  /* A return trip and two on-cast actives, all landing alongside the first. */
+  ekko: { q: [{ calc: 'RecallDamage', type: 'magic' }] },
+  kassadin: { w: [{ calc: 'ActiveDamage', type: 'magic' }] },
+  fizz: { w: [{ calc: 'ActiveDamage', type: 'magic' }] },
 };
