@@ -622,3 +622,30 @@ test('enemy penetration lowers what a point of resistance is worth', () => {
     'the same champion survives less against penetration',
   );
 });
+
+test('form variants are limited to champions that actually have two forms', () => {
+  /*
+   * The alternate-form merge matched any bin entry whose icon shared the
+   * champion's alias, which caught Ashe's per-rank Volley entries and Dr.
+   * Mundo's recast. Since variants are evaluated as a maximum, that made her W
+   * report rank 5 damage at every rank -- 319 instead of 200 at level 18, and
+   * 84 at rank zero. Only slots Riot names for two forms are merged.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const spec = engine.registry.abilitySpec('ashe', 'w');
+  const unit = engine.build({ champion: 'ashe', level: 18, items: [] });
+  const hit = spec.hits[0];
+  const withAlts = unit.abilityDamage('w', hit.calc, { target, alternatives: hit.alternatives });
+  const base = unit.abilityDamage('w', hit.calc, { target });
+  assert.equal(withAlts, base, 'Ashe has one form, so no variant may inflate her W');
+
+  // Gnar does have two, and the higher form is the one that counts.
+  const gnar = engine.build({ champion: 'gnar', level: 18, items: [] });
+  const gq = engine.registry.abilitySpec('gnar', 'q').hits[0];
+  assert.ok((gq.alternatives ?? []).length, 'Gnar Q carries its mega form');
+  assert.ok(
+    gnar.abilityDamage('q', gq.calc, { target, alternatives: gq.alternatives })
+      > gnar.abilityDamage('q', gq.calc, { target }),
+    'the mega form is the larger and should be taken',
+  );
+});

@@ -159,7 +159,29 @@ export class Registry {
   abilitySpec(alias, slot) {
     const spec = this.abilities.get(alias);
     const hand = spec?.abilities?.[slot];
-    if (hand) return { ...hand, confidence: CONFIDENCE.MODELED };
+    if (hand) {
+      /*
+       * Hand specs name the base calculation; its empowered or alternate-form
+       * twin is attached here so the same spec covers both without every one
+       * having to list them. They are alternatives, so the evaluator takes the
+       * higher rather than adding them.
+       */
+      const champSpell = slot === 'p'
+        ? this.dataset.champions[alias]?.passive
+        : this.dataset.champions[alias]?.spells?.find((sp) => sp.slot === slot);
+      const variants = champSpell?.damageCalcs?.filter((c) => c.formVariantOf) ?? [];
+      if (variants.length && hand.hits?.length) {
+        return {
+          ...hand,
+          confidence: CONFIDENCE.MODELED,
+          hits: hand.hits.map((h) => {
+            const alt = variants.filter((v) => v.formVariantOf === h.calc).map((v) => v.name);
+            return alt.length ? { ...h, alternatives: [...(h.alternatives ?? []), ...alt] } : h;
+          }),
+        };
+      }
+      return { ...hand, confidence: CONFIDENCE.MODELED };
+    }
 
     // Fall back to the auto-derived formula data: every calculation the tooltip
     // marks as damage fires once, cannot crit, and applies no on-hit effects.

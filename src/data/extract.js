@@ -280,19 +280,34 @@ export function extractSpell(binSpell, ddSpell, cdSpell, slot) {
    * pairing is only applied when a sibling with the identical remainder is
    * already typed, so nothing is classified on the strength of its name alone.
    */
-  const FORM_PREFIXES = [['Mini', 'Mega'], ['Human', 'Spider'], ['Human', 'Cougar']];
+  const FORM_PREFIXES = [
+    ['Mini', 'Mega'], ['Human', 'Spider'], ['Human', 'Cougar'],
+    /*
+     * Empowered variants are alternatives in the same way a second form is: a
+     * cast is either empowered or it is not. Renekton's fury, Rumble's heat and
+     * Pantheon's held Q all publish theirs as a prefixed twin of the base
+     * calculation, and 60 of them across 42 champions were classified and then
+     * never used by anything.
+     */
+    ['', 'Emp'], ['', 'Empowered'],
+  ];
   const formPartner = (name) => {
     for (const [a, b] of FORM_PREFIXES) {
-      if (name.startsWith(a)) return b + name.slice(a.length);
-      if (name.startsWith(b)) return a + name.slice(b.length);
+      // An empty prefix pairs "Damage" with "EmpDamage"; only the prefixed
+      // direction is inferred, so a bare name never claims a twin it lacks.
+      if (b && name.startsWith(b) && name.length > b.length) return a + name.slice(b.length);
+      if (a && name.startsWith(a)) return b + name.slice(a.length);
     }
     return null;
   };
-  for (const name of Object.keys(calcs)) {
-    if (roles[name]) continue;
-    const partner = formPartner(name);
-    if (partner && roles[partner]?.kind === 'damage') {
-      roles[name] = { ...roles[partner], formVariantOf: partner };
+  const twoForms = / \/ /.test(ddSpell?.name ?? cdSpell?.name ?? '');
+  if (twoForms) {
+    for (const name of Object.keys(calcs)) {
+      if (roles[name]) continue;
+      const partner = formPartner(name);
+      if (partner && roles[partner]?.kind === 'damage') {
+        roles[name] = { ...roles[partner], formVariantOf: partner };
+      }
     }
   }
 
@@ -393,6 +408,15 @@ function mergeAlternateForms(alias, bin, binSpells, dd, spells) {
 
     const target = spells.find((sp) => sp.slot === slot);
     if (!target) continue;
+    /*
+     * Only slots Riot names for two forms. Champions carry all sorts of extra
+     * bin entries whose icons share their alias -- Ashe has one per rank of
+     * Volley, Dr. Mundo one for the recast -- and merging those as alternatives
+     * made the evaluator take the highest rank's damage at every rank. The
+     * compound name ("Neurotoxin / Venomous Bite") is the signal that a slot
+     * genuinely has two forms.
+     */
+    if (!/ \/ /.test(target.name ?? '')) continue;
 
     for (const [calcName, calc] of Object.entries(calcs)) {
       const merged = target.calcs[calcName] ? `${name}_${calcName}` : calcName;
