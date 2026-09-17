@@ -471,7 +471,13 @@ async function cmdThreat(args) {
   if (!vs.length) throw new Error('threat needs enemies: lol-dps threat darius,ahri,leesin');
   const aliases = vs.map((v) => resolveChampion(engine.dataset, v));
   const threat = analyseThreat(engine.dataset, engine.registry, aliases, {
-    level: num(args.flags.level, 13),
+    /*
+     * Level 18 to match every other command. This defaulted to 13 while
+     * `recommend --vs` ran the same analysis at 18, so the two disagreed about
+     * the same enemy team and neither said which level it meant.
+     */
+    level: num(args.flags.level, num(args.flags['target-level'], 18)),
+    items: list(args.flags['vs-items']).map((t) => resolveItem(engine.dataset, t.trim())),
   });
   if (args.flags.json) { console.log(JSON.stringify(threat, null, 2)); return; }
   printThreat(threat);
