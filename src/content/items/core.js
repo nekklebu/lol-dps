@@ -1,4 +1,4 @@
-import { defineItem, damage, isRanged, atCeiling, CONFIDENCE } from '../schema.js';
+import { defineItem, damage, isRanged, atCeiling, conditionOn, CONFIDENCE } from '../schema.js';
 
 /**
  * Item behaviour specs.
@@ -79,16 +79,45 @@ add({
 add({
   id: 3748,
   name: 'Titanic Hydra',
-  requires: ['PrimaryTargetHPRatio', 'RangedEffectiveness'],
-  assertText: ['Cleave'],
+  requires: ['PrimaryTargetHPRatio', 'SplashHPRatio', 'Cooldown'],
+  assertText: ['Cleave', 'Titanic Crescent'],
   build(unit, dv) {
-    const eff = isRanged(unit) ? dv.RangedEffectiveness : 1;
     return {
-      onHit: ({ unit: u }) => [damage({
-        amount: u.stats.totalOf('maxHealth') * dv.PrimaryTargetHPRatio * eff,
-        type: 'physical',
-        source: 'Cleave',
-      })],
+      /*
+       * Cleave is two damage instances, not one: the target takes
+       * `OnHitDamageCalc` and everyone behind them takes `ConeDamageCalc`,
+       * which is three times larger. Only the primary hit was modelled, so the
+       * item was valued at a quarter of its output and never read as the
+       * area-damage buy it is.
+       *
+       * Titanic Crescent empowers the next Cleave on a ten second cooldown,
+       * for four and nine times the primary instead -- a further doubling that
+       * was missing entirely. All four magnitudes are Riot's own calculations;
+       * their ratios match the published HP ratios exactly.
+       */
+      extraTargets: 2,
+      onHit: ({ unit: u, time }) => {
+        const last = u.state.counters.get('titanicCrescent') ?? -Infinity;
+        const empowered = time - last >= dv.Cooldown;
+        if (empowered) u.state.counters.set('titanicCrescent', time);
+
+        const primary = u.itemDamage(3748, empowered ? 'CalcValueC' : 'OnHitDamageCalc');
+        const splash = u.itemDamage(3748, empowered ? 'CalcValueD' : 'ConeDamageCalc');
+        const out = [];
+        if (primary > 0) {
+          out.push(damage({
+            amount: primary, type: 'physical',
+            source: empowered ? 'Titanic Crescent' : 'Cleave',
+          }));
+        }
+        if (splash > 0) {
+          out.push(damage({
+            amount: splash, type: 'physical',
+            source: empowered ? 'Titanic Crescent (splash)' : 'Cleave (splash)',
+          }));
+        }
+        return out;
+      },
     };
   },
 });
@@ -403,7 +432,8 @@ add({
 add({
   id: 6699,
   name: 'Voltaic Cyclosword',
-  requires: ['PercentCurrentHPMelee', 'PercentCurrentHPRanged'],
+  requires: ['PercentCurrentHPMelee', 'PercentCurrentHPRanged',
+    'LethalityBonusModMelee', 'LethalityBonusModRanged'],
   assertText: ['Current Health'],
   build(unit, dv) {
     // Values are percent units (9 = 9%), per the item description.
@@ -423,6 +453,16 @@ add({
           source: 'Firmament',
         })];
       },
+      /*
+       * Firmament also grants bonus lethality for four seconds, which was not
+       * modelled -- on an item bought by assassins for penetration, half of
+       * what it does was missing. Applied as a standing bonus because the
+       * four second window renews on every Energized attack in a fight.
+       */
+      onBuild(u) {
+        const bonus = isRanged(u) ? dv.LethalityBonusModRanged : dv.LethalityBonusModMelee;
+        if (bonus > 0) u.stats.add('lethality', bonus);
+      },
     };
   },
 });
@@ -434,9 +474,15 @@ add({
   assertText: ['Attack Damage'],
   build(unit, dv) {
     return {
-      /** Eminence only applies after a takedown; off by default. */
+      /**
+       * Eminence applies after a takedown. That is a condition rather than a
+       * mechanical limit, so a ceiling build assumes it happened; defaulting it
+       * to zero meant the item's entire passive was absent from every number.
+       * One takedown is assumed, not a stacked snowball.
+       */
       onBuild(u) {
-        const kills = u.config?.hubrisStacks ?? 0;
+        const kills = u.config?.hubrisStacks
+          ?? (conditionOn(u, 'hubrisTakedown') ? 1 : 0);
         if (kills > 0) u.stats.add('attackDamage', dv.BaseADBonus + dv.ADPerStatue * kills);
       },
     };
@@ -521,8 +567,18 @@ add({
        * modelled explicitly rather than silently inflating single-target DPS.
        */
       extraTargets: 2,
-      boltDamageRatio: dv.BoltMinPercent / 100,
-      singleTargetContribution: 0,
+      /*
+       * The bolts' own damage, which `boltDamageRatio` recorded and nothing
+       * read. Each bolt deals a share of attack damage to one further enemy, so
+       * the item's contribution is that share times the number of bolts. It is
+       * emitted whole here rather than multiplied by the extra-target count,
+       * because the primary target is hit by the attack and not by a bolt.
+       */
+      onHit: ({ unit: u }) => {
+        const per = u.stats.totalOf('attackDamage') * (dv.BoltMinPercent / 100);
+        if (!(per > 0)) return [];
+        return [damage({ amount: per * 2, type: 'physical', source: 'Bolts' })];
+      },
     };
   },
 });

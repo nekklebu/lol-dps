@@ -366,3 +366,32 @@ test('mana limits how often a costed ability can be cast', () => {
   const rengar = engine.build({ champion: 'rengar', level: 18, items: [] });
   assert.equal(rengar.castsAffordable('q', { duration: 10 }), Infinity);
 });
+
+test("Runaan's carries other items' on-hit effects to extra targets", () => {
+  /*
+   * `extraTargets` was declared by four items and read by nothing, so an item
+   * whose entire purpose is hitting three enemies contributed nothing. It is a
+   * property of the build rather than of one effect: the bolts carry other
+   * items' on-hit effects, so Wit's End behind Runaan's must be worth more than
+   * Wit's End alone by more than Runaan's own statline.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const id = (n) => Object.values(engine.dataset.items).find((i) => i.name === n).id;
+  const measure = (items) => evaluateBuild(
+    engine.build({ champion: 'caitlyn', level: 18, items }),
+    target, { duration: 10, registry: engine.registry },
+  ).potentialDps;
+
+  const wits = measure([id("Wit's End")]);
+  const runaan = measure([id("Runaan's Hurricane")]);
+  const both = measure([id("Wit's End"), id("Runaan's Hurricane")]);
+  assert.ok(both > wits + (runaan - wits) * 0.5,
+    'on-hit damage must reach the extra targets');
+
+  // Titanic Hydra's cleave splash is three times its primary hit, so modelling
+  // only the primary valued the item at a quarter of its output.
+  const darius = engine.build({ champion: 'darius', level: 18, items: [id('Titanic Hydra')] });
+  const primary = darius.itemDamage(3748, 'OnHitDamageCalc');
+  const splash = darius.itemDamage(3748, 'ConeDamageCalc');
+  assert.ok(splash > primary * 2, 'splash is the larger half of Cleave');
+});

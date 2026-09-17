@@ -233,6 +233,8 @@ export function potentialDamage(unit, target, opts = {}) {
   }
 
   /* item and rune on-hit effects, at full uptime */
+  const buildExtraTargets = unit.effects
+    .reduce((n, e) => Math.max(n, e.extraTargets ?? 0), 0);
   for (const e of unit.effects) {
     if (!e.onHit) continue;
     // Keep each effect's damage under its real type: Guinsoo's on-hit is magic
@@ -251,13 +253,26 @@ export function potentialDamage(unit, target, opts = {}) {
         byKey.set(key, (byKey.get(key) ?? 0) + v);
       }
     }
+    /*
+     * Extra targets. `extraTargets` was declared by four items and read by
+     * nothing, so every one of them counted as single-target -- Runaan's, whose
+     * entire purpose is hitting three enemies, added nothing at all.
+     *
+     * It is a property of the build, not of one effect: Runaan's bolts carry
+     * *other* items' on-hit effects to the extra targets. The effect that
+     * declares it accounts for its own multi-target damage itself, so it is
+     * excluded from its own multiplier.
+     */
+    const hitTargets = e.extraTargets ? 1 : 1 + buildExtraTargets;
     for (const [key, sum] of byKey) {
       const [source, type] = key.split('|');
       singleTarget += sum;
-      total += sum;
+      total += sum * (aoe ? hitTargets : 1);
       rows.push({
         source, type, instances: attacks,
-        singleTarget: sum, total: sum, targets: 1, aoeKind: 'single',
+        singleTarget: sum, total: sum * (aoe ? hitTargets : 1),
+        targets: aoe ? hitTargets : 1,
+        aoeKind: hitTargets > 1 ? 'splash' : 'single',
       });
     }
   }
