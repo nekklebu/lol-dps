@@ -10,6 +10,12 @@ import { evalCalculation } from '../data/calc.js';
  * registry (src/content), which references Riot's own data values by name so
  * balance changes to those numbers flow through without a code edit.
  */
+/**
+ * Below this, a published cooldown is a cast lockout rather than a cooldown.
+ * The roster has a clean gap: 657 of 672 abilities sit at or above 1 second.
+ */
+const MIN_REAL_COOLDOWN = 1;
+
 export class Unit {
   constructor({
     dataset,
@@ -248,6 +254,70 @@ export class Unit {
    * damage -- win a three-second burst comparison on an assassin who cannot
    * stack it at all.
    */
+  /**
+   * How many times an ability's resource cost allows it to be cast in a window.
+   *
+   * Cooldowns are not the only limit on casting and for several champions they
+   * are not the binding one: Teemo's Noxious Trap and Rengar's abilities carry a
+   * published cooldown of 0.25s because the real gate is charges or ferocity,
+   * and treating that as the limit let them cast 41 times in ten seconds.
+   *
+   * A cost paid from mana is a limit the data does express, so it is applied.
+   * `Infinity` means unconstrained -- no cost, or a resource the model does not
+   * track, in which case the caller decides what to do.
+   */
+  /** A slot's charge system, or null when it has none. */
+  ammoOf(slot) {
+    const spell = this.spell(slot);
+    const rank = this.ranks?.[slot] ?? 1;
+    const at = (arr) => (Array.isArray(arr) && arr.length
+      ? arr[Math.min(arr.length >= 7 ? rank : rank - 1, arr.length - 1)] : 0);
+    const max = at(spell?.maxAmmo);
+    if (!(max > 0)) return null;
+    return { max, recharge: at(spell?.ammoRechargeTime) };
+  }
+
+  chargeLimitedCasts(slot, { duration = this.config.duration } = {}) {
+    const spell = this.spell(slot);
+    const rank = this.ranks?.[slot] ?? 1;
+    const at = (arr) => (Array.isArray(arr) && arr.length
+      ? arr[Math.min(arr.length >= 7 ? rank : rank - 1, arr.length - 1)] : 0);
+    const ammo = this.ammoOf(slot);
+    if (!ammo) return Infinity;
+    // Start full, then regain one per recharge period inside the window.
+    return ammo.max + (ammo.recharge > 0 ? Math.floor(duration / ammo.recharge) : 0);
+  }
+
+  castsAffordable(slot, { duration = this.config.duration } = {}) {
+    const spell = this.spell(slot);
+    const cost = spell?.cost?.length
+      ? spell.cost[Math.min(spell.cost.length - 1, this.ranks?.[slot] ?? 1)] ?? 0
+      : 0;
+    if (!(cost > 0)) return Infinity;
+    if ((this.champion.resource ?? '').toLowerCase() !== 'mana') return Infinity;
+    const pool = this.stats.totalOf('mana');
+    if (!(pool > 0)) return Infinity;
+    // Regeneration over the window is part of the budget.
+    const regen = this.stats.totalOf('manaRegen') * duration;
+    return Math.max(1, Math.floor((pool + regen) / cost));
+  }
+
+  /**
+   * True when an ability's published cooldown is not the thing that actually
+   * limits it. A sub-second cooldown with no cost is gated by a resource this
+   * model does not track -- Rengar's ferocity, Rumble's heat, Yasuo's flow, or
+   * a charge system. Fifteen of 672 abilities are in this state.
+   */
+  isResourceGated(slot) {
+    const spell = this.spell(slot);
+    const cds = (spell?.cooldown ?? []).filter((v) => v > 0);
+    if (!cds.length || Math.min(...cds) >= MIN_REAL_COOLDOWN) return false;
+    // Charges are published, so the real rate is known and this is not a gap.
+    if (Number.isFinite(this.chargeLimitedCasts(slot))) return false;
+    const cost = (spell?.cost ?? []).filter((v) => v > 0);
+    return cost.length === 0;
+  }
+
   reachableStacks(maxStacks, perEvent = 1, { duration = this.config.duration } = {}) {
     const attacks = Math.max(1, Math.floor(duration * this.stats.totalAttackSpeed()));
     return Math.max(0, Math.min(maxStacks, attacks * perEvent));

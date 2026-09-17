@@ -53,6 +53,23 @@ export class Simulation {
     const cooldowns = new Map();
     let total = 0;
     let attackIndex = 0;
+    const castsMade = new Map();
+    /** Current charges per slot, and when each next refills. */
+    const charges = new Map();
+    const nextRecharge = new Map();
+    /*
+     * Mana was not modelled at all: every ability was free, so a mage's damage
+     * was limited only by cooldowns. It regenerates across the window too.
+     */
+    const usesMana = (unit.champion.resource ?? '').toLowerCase() === 'mana';
+    let mana = usesMana ? unit.stats.totalOf('mana') : Infinity;
+    const manaRegen = usesMana ? unit.stats.totalOf('manaRegen') : 0;
+    const costOf = (slot) => {
+      if (!usesMana) return 0;
+      const sp = unit.spell(slot);
+      if (!sp?.cost?.length) return 0;
+      return sp.cost[Math.min(sp.cost.length - 1, unit.ranks?.[slot] ?? 1)] ?? 0;
+    };
     let time = 0;
     let nextAttack = 0;
 
@@ -130,6 +147,42 @@ export class Simulation {
       if (time < ready) return false;
 
       const spell = unit.spell(slot);
+
+      /*
+       * Resource limits, which the cooldown map does not express. An ability
+       * whose published cooldown is a cast lockout (Rengar, Teemo's traps) is
+       * gated by ferocity or charges this model does not track, so it is cast
+       * once; a costed ability is limited by the mana actually available.
+       */
+      /*
+       * Charges. Several abilities express their real rate as ammo rather than
+       * as a cooldown -- Rengar's are one charge recharging every 4.5 seconds
+       * while their published cooldown is 0.25 -- so reading the cooldown alone
+       * let them cast on every step.
+       */
+      const ammo = unit.ammoOf(slot);
+      if (ammo) {
+        const have = charges.get(slot) ?? ammo.max;
+        if (have < 1) return false;
+        charges.set(slot, have - 1);
+        // Start the recharge clock at the moment the charge is spent.
+        if (ammo.recharge > 0 && !nextRecharge.has(slot)) {
+          nextRecharge.set(slot, time + ammo.recharge);
+        }
+      }
+
+      if (unit.isResourceGated(slot)) {
+        if (castsMade.get(slot)) return false;
+        gaps.push(`${slot.toUpperCase()} is gated by a resource this model does not `
+          + `track (published cooldown ${unit.cooldownOf(slot).toFixed(2)}s); cast once`);
+      }
+      const cost = costOf(slot);
+      if (cost > 0) {
+        if (mana < cost) return false;
+        mana -= cost;
+      }
+      castsMade.set(slot, (castsMade.get(slot) ?? 0) + 1);
+
       const label = `${slot.toUpperCase()} ${spell?.name ?? ''}`.trim();
       let dealtThisCast = false;
       for (const hit of spec.hits) {
@@ -296,6 +349,21 @@ export class Simulation {
         const ticked = e.tick?.({ unit, target, time }, step);
         for (const d of ticked ?? []) deal({ ...d, source: d.source ?? e.name });
       }
+      // Refill ability charges as their recharge timers come due.
+      for (const slot of ['q', 'w', 'e', 'r']) {
+        const a = unit.ammoOf(slot);
+        if (!a || !(a.recharge > 0)) continue;
+        const have = charges.get(slot) ?? a.max;
+        if (have >= a.max) { nextRecharge.delete(slot); continue; }
+        const due = nextRecharge.get(slot);
+        if (due === undefined) { nextRecharge.set(slot, time + a.recharge); continue; }
+        if (time < due) continue;
+        const now = Math.min(a.max, have + 1);
+        charges.set(slot, now);
+        if (now < a.max) nextRecharge.set(slot, time + a.recharge);
+        else nextRecharge.delete(slot);
+      }
+      if (manaRegen > 0) mana += manaRegen * step;
       time += step;
     }
 

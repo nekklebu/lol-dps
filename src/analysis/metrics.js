@@ -97,9 +97,26 @@ export function potentialDamage(unit, target, opts = {}) {
     // Attack-driven abilities are counted with the auto-attack chain instead.
     const attackDriven = spec.everyNthAttack || spec.onHitWhileActive;
     const cd = unit.cooldownOf(slot);
+    /*
+     * How many casts fit. Three limits, and the cooldown is only one of them:
+     *
+     *  - the cooldown itself;
+     *  - the mana it costs, which was not modelled at all, so a mage's ceiling
+     *    ignored their mana pool entirely;
+     *  - whether the published cooldown is real. Rengar's abilities and Teemo's
+     *    Noxious Trap ship a 0.25s cooldown because ferocity and charges are the
+     *    actual gate, which let them cast 41 times in ten seconds and put them
+     *    at the top of the roster by a factor of three.
+     */
+    const byCooldown = Math.max(1, cd > 0 ? Math.floor(duration / cd) + 1 : 1);
     const casts = attackDriven
       ? 0
-      : Math.max(1, cd > 0 ? Math.floor(duration / cd) + 1 : 1);
+      : unit.isResourceGated(slot)
+        ? 1
+        : Math.max(1, Math.min(
+          byCooldown,
+          unit.chargeLimitedCasts(slot, { duration }),
+          unit.castsAffordable(slot, { duration })));
 
     const targets = aoe ? expectedTargets(spell.aoe, opts) : 1;
 
@@ -189,7 +206,15 @@ export function potentialDamage(unit, target, opts = {}) {
   }
 
   /* auto-attacks at full uptime */
-  const attacks = Math.floor(duration * unit.stats.totalAttackSpeed());
+  /*
+   * Attacks in the window, counting the one at t=0 -- the simulator opens with
+   * an attack, and casts are already counted as `floor(duration / cd) + 1` for
+   * the same reason. Dropping it here made the realised number exceed the
+   * ceiling for champions whose damage is mostly auto-attacks, which is
+   * structurally impossible and so a reliable signal that the two paths had
+   * drifted.
+   */
+  const attacks = Math.floor(duration * unit.stats.totalAttackSpeed()) + 1;
   for (const part of unit.autoAttackSplit()) {
     // Timed per attack for the same reason as abilities above.
     const as = unit.stats.totalAttackSpeed();
@@ -271,7 +296,15 @@ export function potentialDamage(unit, target, opts = {}) {
 }
 
 const attackCount = (unit, duration, spec) => {
-  const attacks = Math.floor(duration * unit.stats.totalAttackSpeed());
+  /*
+   * Attacks in the window, counting the one at t=0 -- the simulator opens with
+   * an attack, and casts are already counted as `floor(duration / cd) + 1` for
+   * the same reason. Dropping it here made the realised number exceed the
+   * ceiling for champions whose damage is mostly auto-attacks, which is
+   * structurally impossible and so a reliable signal that the two paths had
+   * drifted.
+   */
+  const attacks = Math.floor(duration * unit.stats.totalAttackSpeed()) + 1;
   return spec.everyNthAttack ? Math.floor(attacks / spec.everyNthAttack) : attacks;
 };
 

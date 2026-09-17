@@ -299,6 +299,13 @@ export function extractSpell(binSpell, ddSpell, cdSpell, slot) {
      * cast an ability every frame.
      */
     cooldown: pickCooldown(arrOf(m.cooldownTime), ddSpell),
+    /*
+     * Charge system. Abilities with charges publish a cast lockout as their
+     * cooldown (Teemo's Noxious Trap ships 0.25s) and gate the real rate here,
+     * so without this they read as castable forty times in ten seconds.
+     */
+    maxAmmo: arrOf(m.mMaxAmmo),
+    ammoRechargeTime: arrOf(m.mAmmoRechargeTime),
     cost: arrOf(m.mana),
     castTime: f32(m.spellCastTime ?? null),
     totalTime: f32(m.spellTotalTime ?? null),

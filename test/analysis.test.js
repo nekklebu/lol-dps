@@ -310,3 +310,59 @@ test('no item contributes an implausible amount of any stat', () => {
   }
   assert.deepEqual(problems, []);
 });
+
+test('no champion has realised damage above its own ceiling', () => {
+  /*
+   * Potential damage is defined as the ceiling, so realised exceeding it is
+   * structurally impossible and a reliable signal that the two paths have
+   * drifted apart. It caught an off-by-one in the attack count -- potential
+   * dropped the attack at t=0 while the simulator opened with one.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const bad = [];
+  for (const champion of Object.values(engine.dataset.champions)) {
+    const unit = engine.build({ champion: champion.alias, level: 18, items: [] });
+    const m = evaluateBuild(unit, target, { duration: 10, registry: engine.registry });
+    if (!Number.isFinite(m.potentialDps) || !Number.isFinite(m.realisedDps)) {
+      bad.push(`${champion.name}: non-finite metrics`);
+    } else if (m.realisedDps > m.potentialDps * 1.001) {
+      bad.push(`${champion.name}: realised ${m.realisedDps.toFixed(0)} > potential ${m.potentialDps.toFixed(0)}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('a published cooldown under a second is not treated as the real limit', () => {
+  /*
+   * Fifteen of 672 abilities ship a sub-second cooldown because the actual gate
+   * is charges, ferocity, heat or flow. Reading it as a cooldown let Rengar and
+   * Teemo cast forty times in ten seconds and put them at the top of the roster
+   * by a factor of three.
+   */
+  const unit = engine.build({ champion: 'rengar', level: 18, items: [] });
+  assert.ok(unit.cooldownOf('q') < 1, 'precondition: Rengar Q ships a lockout, not a cooldown');
+
+  // Riot publishes the real rate as ammo: one charge recharging every 4.5s.
+  const ammo = unit.ammoOf('q');
+  assert.ok(ammo, 'Rengar Q must expose its charge system');
+  assert.equal(ammo.max, 1);
+  assert.ok(ammo.recharge >= 3, 'recharge is the real cooldown');
+  assert.ok(unit.chargeLimitedCasts('q', { duration: 10 }) <= 4);
+
+  // Teemo's traps are charge-limited too, not castable once per 0.25s.
+  const teemo = engine.build({ champion: 'teemo', level: 18, items: [] });
+  assert.ok(teemo.chargeLimitedCasts('r', { duration: 10 }) <= 6);
+});
+
+test('mana limits how often a costed ability can be cast', () => {
+  // Mana was not modelled at all: every ability was free, so a mage's ceiling
+  // ignored their mana pool entirely.
+  const annie = engine.build({ champion: 'annie', level: 18, items: [] });
+  const casts = annie.castsAffordable('q', { duration: 10 });
+  assert.ok(Number.isFinite(casts) && casts > 0, 'a mana cost must bound casts');
+  assert.ok(casts < 40, 'a mana pool is not unlimited');
+
+  // A champion with no mana is unconstrained by it.
+  const rengar = engine.build({ champion: 'rengar', level: 18, items: [] });
+  assert.equal(rengar.castsAffordable('q', { duration: 10 }), Infinity);
+});
