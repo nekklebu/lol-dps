@@ -30,7 +30,6 @@ export const ABILITY_VARIANTS = {
   fizz: { r: { SmallSharkDamage: ['BigSharkDamage'] } },
   aatrox: { q: { QDamage: ['QEdgeDamage'] } },
   corki: { r: { RSmallMissileDamage: ['RBigMissileDamage'] } },
-  kayn: { r: { Damage: ['SlayerDamage'] } },
   vayne: { e: { TotalDamage: ['EmpoweredDamageTT'] } },
   rumble: {
     q: { FlatDamage: ['EmpoweredDamage', 'EmpoweredHealth'] },
@@ -68,7 +67,6 @@ export const ABILITY_VARIANTS = {
    * ceiling for the same reason an empowered strike does.
    */
   taliyah: { q: { RockDamage: ['BigRockDamage'] } },
-  ambessa: { w: { Calc_Damage_Low: ['Calc_Damage_High'] } },
   talon: { q: { LeapDamage: ['CriticalDamage'] } },
   twistedfate: { w: { GoldDamage: ['BlueDamage', 'RedDamage'] } },
   shyvana: { q: { Calc_Max_Health_Damage: ['Calc_Damage', 'Calc_Dragon_Form_Damage'] } },
@@ -77,6 +75,24 @@ export const ABILITY_VARIANTS = {
   shen: { q: { BaseFlatDamage: ['BasePercentHealth', 'EmpPercentHealth'] } },
   karma: { r: { RQImpactDamage: ['RQFieldDamage'] } },
   poppy: { r: { Damage: ['HalfDamage'] } },
+
+  /* Form, charge and sweet spot: one resolution per cast. */
+  kayn: {
+    r: { Damage: ['SlayerDamage'] },
+    q: { TotalDamage: ['DarkinPercentDamage', 'DarkinFlatDamage'] },
+  },
+  ambessa: {
+    w: { Calc_Damage_Low: ['Calc_Damage_High'] },
+    q: {
+      Calc_Damage_1_Max: [
+        'Calc_Damage_1_Percent_Max', 'Calc_Damage_2_Max', 'Calc_Damage_2_Percent_Max',
+      ],
+    },
+  },
+  nidalee: { q: { HumanMaximumDamage: ['HumanMinimumDamage'] } },
+  camille: { w: { OuterEdgeTooltip: ['BaseDamageTotal'] } },
+  lillia: { w: { FlatDamageSweetSpot: ['FlatDamage'] } },
+  gangplank: { r: { OneWaveDamage: ['DeathsDaughterDamage'] } },
 };
 
 /**
@@ -110,4 +126,24 @@ export const ABILITY_EXTRA_HITS = {
   irelia: { r: [{ calc: 'ZoneDamage', type: 'magic' }] },
   /* The trailing half of a split projectile, which lands as well as the first. */
   velkoz: { w: [{ calc: 'SecondaryDamage', type: 'magic' }] },
+
+  /*
+   * Later phases and follow-up strikes of one ability, all landing in addition
+   * to the first: Aurelion Sol's second ultimate phase and its shockwave, Jax's
+   * third-strike swing, Zaahen's follow-up, Blitzcrank's standing field and
+   * Viktor's aftershock.
+   */
+  aurelionsol: {
+    r: [
+      { calc: 'R2Damage', type: 'magic' },
+      { calc: 'ShockwaveDamage', type: 'magic' },
+    ],
+  },
+  jax: { r: [{ calc: 'SwingDamageTotal', type: 'magic' }] },
+  zaahen: {
+    q: [{ calc: 'SecondHitDamage', type: 'physical' }],
+    e: [{ calc: 'BonusDamageCalc', type: 'physical' }],
+  },
+  blitzcrank: { r: [{ calc: 'PassiveDamage', type: 'magic' }] },
+  viktor: { e: [{ calc: 'AftershockDamage', type: 'magic' }] },
 };
