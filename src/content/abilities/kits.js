@@ -141,4 +141,32 @@ add('mordekaiser', {
   },
 });
 
+add('rammus', {
+  p: {
+    hits: [],
+    /**
+     * Spiked Shell: bonus attack damage scaling with armour and magic
+     * resistance -- 15% of each, straight from the passive's own `TotalDamage`.
+     *
+     * This inverts his itemisation. Every one of his abilities deals magic
+     * damage, so the candidate filter opened the AP shop and the search built
+     * him Rabadon's and Void Staff; without the passive, resistances bought him
+     * nothing but survivability and could never compete. Armour is his damage
+     * stat, and the conversion has to exist for that to be visible.
+     *
+     * Evaluated in `onBuild` so the attack damage is present before anything
+     * reads it, and re-read rather than hardcoded so a ratio change follows the
+     * patch.
+     */
+    effect(unit) {
+      return {
+        onBuild(u) {
+          const bonusAd = u.abilityDamage('p', 'TotalDamage', { target: null }) ?? 0;
+          if (bonusAd > 0) u.stats.add('attackDamage', bonusAd);
+        },
+      };
+    },
+  },
+});
+
 export const KIT_SPECS = SPECS;

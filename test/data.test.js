@@ -101,3 +101,30 @@ test('no champion is missing base stats', () => {
 test('all hand-written specs still match the live patch', () => {
   assert.deepEqual(engine.registry.warnings, []);
 });
+
+test('every champion has its passive extracted', () => {
+  /*
+   * There is no naming convention for the passive spell in the bin: Rammus's
+   * is `RammusP`, Malphite's `MalphiteShield`, Darius's `DariusHemoMarker`.
+   * Matching on a name ending in "passive" silently dropped 42 of 173
+   * champions, whose kits then read as having no passive at all. The character
+   * record names it outright, so follow that instead.
+   */
+  const missing = Object.values(engine.dataset.champions)
+    .filter((c) => !c.passive)
+    .map((c) => c.name);
+  assert.deepEqual(missing, []);
+});
+
+test("Rammus's passive converts resistances into attack damage", () => {
+  // Spiked Shell is 15% of armour and 15% of magic resistance. Without it,
+  // resistances buy him nothing but survivability and the search builds him
+  // as a mage, because every one of his abilities deals magic damage.
+  const at = (armor) => engine.build({
+    champion: 'rammus', level: 18, items: [], config: { extraStats: { armor } },
+  }).stats.totalOf('attackDamage');
+
+  const base = at(0);
+  assert.ok(at(300) > base, 'armour must raise attack damage');
+  assert.ok(Math.abs((at(300) - base) - 45) < 1, '15% of 300 armour is 45 AD');
+});

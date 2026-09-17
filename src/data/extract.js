@@ -340,8 +340,25 @@ export function extractChampion({ alias, bin, dd, cd }) {
     spells.push(extractSpell(bs, s, cdS, SLOTS[i]));
   });
 
-  // Passive: no ddragon spell entry, matched by naming convention in the bin.
-  const passiveKey = [...binSpells.keys()].find((k) => /passive$/.test(k));
+  /*
+   * Passive: no ddragon spell entry, so it has to be found in the bin.
+   *
+   * There is no naming convention to rely on. Rammus's passive spell is
+   * `RammusP`, Malphite's is `MalphiteShield`, Darius's is `DariusHemoMarker`,
+   * Twitch's is `TwitchDeadlyVenom`. Matching on a name ending in "passive"
+   * found 131 of 173 champions and silently dropped the other 42, Rammus and
+   * Malphite among them -- their kits then read as having no passive at all.
+   *
+   * The character record names it outright in `mCharacterPassiveSpell`, so
+   * follow that pointer and keep the old guess only as a fallback.
+   */
+  const passivePath = rec.mCharacterPassiveSpell
+    ?? rec.mCharacterPassiveBuffs?.[0]?.mParentPassiveBuff;
+  const pointed = typeof passivePath === 'string'
+    ? passivePath.split('/').pop().toLowerCase() : null;
+  const passiveKey = (pointed && binSpells.has(pointed))
+    ? pointed
+    : [...binSpells.keys()].find((k) => /passive$/.test(k));
   const passive = passiveKey
     ? extractSpell(binSpells.get(passiveKey), null, { name: dd?.passive?.name, dynamicDescription: cd?.passive?.description ?? '' }, 'p')
     : null;
