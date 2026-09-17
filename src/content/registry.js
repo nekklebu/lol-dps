@@ -2,6 +2,13 @@ import { CONFIDENCE } from './schema.js';
 import { ITEM_SPECS } from './items/index.js';
 import { RUNE_SPECS, UNMODELABLE_RUNES } from './runes/index.js';
 import { ABILITY_SPECS } from './abilities/index.js';
+const BEHAVIOUR_KEYS = [
+  'onHit', 'amps', 'tick', 'onBuild', 'onAbilityHit', 'onAbilityCast', 'onDamage',
+  'onHitMultiplier', 'extraTargets', 'attackSpeedBonusPct', 'onHitHealing',
+  'incomingAttackReduction', 'incomingCritReduction', 'incomingAttackFlatBlock',
+  'enemyAttackSpeedReduction', 'cooldownReductionOnHit',
+];
+
 import { canonicalItems, itemsWithPassive } from '../data/items-view.js';
 
 /**
@@ -173,12 +180,53 @@ export class Registry {
    * What is and is not modelled, so a user can see exactly how much of a result
    * rests on hand-written behaviour versus raw stats.
    */
+  /**
+   * Whether an item's spec actually does something, as opposed to registering a
+   * note explaining that it does not.
+   */
+  itemHasBehaviour(id) {
+    const spec = this.items.get(id);
+    if (!spec?.build) return false;
+    let built;
+    try { built = spec.build(this.#probeUnit(), this.dataset.items[id]?.dataValues ?? {}, this.dataset.items[id]); }
+    catch { return true; }  // it needed a real unit, so it has behaviour
+    if (!built) return false;
+    return BEHAVIOUR_KEYS.some((k) => built[k] !== undefined);
+  }
+
+  #probeUnit() {
+    // A minimal stand-in: specs that read it meaningfully will throw, which is
+    // itself evidence of behaviour.
+    return {
+      champion: { stats: { attackRange: 550 } },
+      stats: { totalOf: () => 0, bonusOf: () => 0, add: () => {}, base: {} },
+      config: {}, state: { buffs: new Map(), counters: new Map() },
+    };
+  }
+
   coverage() {
     // Canonical Summoner's Rift items only: see src/data/items-view.js for why
     // the map flags alone are not enough to exclude mode variants.
     const items = canonicalItems(this.dataset);
     const needsSpec = itemsWithPassive(this.dataset);
     const modeled = needsSpec.filter((i) => this.items.has(i.id));
+
+    /*
+     * A spec that only carries a `notes` string is a documented stub: it is
+     * registered, it counts as modelled, and it contributes nothing to any
+     * number. Reporting those together with real behaviour put item coverage at
+     * 162/162 while 85 of them did nothing -- the report was measuring whether
+     * a file mentioned the item, not whether the item worked.
+     *
+     * Worse, 44 of those stubs carry a note saying the magnitude is not
+     * published while the item ships formula calculations that give it, which
+     * is a claim the data disproves.
+     */
+    const withBehaviour = modeled.filter((i) => this.itemHasBehaviour(i.id));
+    const stubs = modeled.filter((i) => !this.itemHasBehaviour(i.id));
+    const stubsWithCalcs = stubs
+      .filter((i) => Object.keys(this.dataset.items[i.id]?.calcs ?? {}).length > 0)
+      .map((i) => i.name);
     const champions = Object.values(this.dataset.champions);
     const modeledChamps = champions.filter((c) => this.abilities.has(c.alias));
     // Exclude runes Riot ships with literal zero values: they cannot be
@@ -194,6 +242,9 @@ export class Registry {
         total: items.length,
         withPassive: needsSpec.length,
         modeled: modeled.length,
+        withBehaviour: withBehaviour.length,
+        stubs: stubs.map((i) => i.name),
+        stubsWithCalcs,
         unmodeled: needsSpec.filter((i) => !this.items.has(i.id)).map((i) => i.name),
       },
       champions: {

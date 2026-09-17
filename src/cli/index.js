@@ -312,8 +312,14 @@ async function cmdCoverage(args) {
   console.log('Hand-written behaviour (semantics Riot does not publish):');
   console.log(`  champions with ability specs  ${c.champions.modeled}/${c.champions.total}` +
     ` (${pct(c.champions.modeled, c.champions.total)}%)`);
-  console.log(`  items with passives modelled  ${c.items.modeled}/${c.items.withPassive}` +
-    ` (${pct(c.items.modeled, c.items.withPassive)}%)`);
+  console.log(`  items with real behaviour     ${c.items.withBehaviour}/${c.items.withPassive}` +
+    ` (${pct(c.items.withBehaviour, c.items.withPassive)}%)`);
+  console.log(`  items registered as stubs     ${c.items.stubs.length}` +
+    ` -- documented as not modelled, contributing nothing`);
+  if (c.items.stubsWithCalcs.length) {
+    console.log(`    of which ${c.items.stubsWithCalcs.length} ship formula calculations,` +
+      ` so the note claiming the magnitude is unpublished is wrong`);
+  }
   console.log(`  runes modelled                ${c.runes.modeled}/${c.runes.total}` +
     ` (${pct(c.runes.modeled, c.runes.total)}%)\n`);
 
