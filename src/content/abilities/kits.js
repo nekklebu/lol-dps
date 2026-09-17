@@ -74,6 +74,8 @@ add('yunara', {
       { calc: 'Calc_Damage', type: 'magic' },
     ],
     onHitWhileActive: true,
+    /** Cultivation of Spirit is on-hit magic damage, passive and active alike. */
+    propagatesOnHit: true,
     effect(unit) {
       const q = unit.spell('q');
       const rank = unit.rankOf('q');

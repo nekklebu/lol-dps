@@ -72,6 +72,13 @@ export function potentialDamage(unit, target, opts = {}) {
   const critChance = unit.stats.totalOf('critChance');
 
   /*
+   * Extra targets granted by the build, needed before the ability loop because
+   * attack-driven abilities are on-hit effects and reach them too.
+   */
+  const buildExtraTargets = unit.effects
+    .reduce((n, e) => Math.max(n, e.extraTargets ?? 0), 0);
+
+  /*
    * Amplifiers are resolved per damage instance rather than once up front:
    * several are scoped by damage type or source (Shadowflame is magic-only,
    * Spear of Shojin excludes attacks) and several ramp with time in combat
@@ -151,7 +158,22 @@ export function potentialDamage(unit, target, opts = {}) {
       for (const at of castTimes) {
         st += deal(value, hit.type, hit.canCrit, label, at) * (hit.instances ?? 1);
       }
-      const full = st * (attackDriven ? 1 : targets);
+      /*
+       * Runaan's bolts "apply on-hit effects", so a kit's own on-hit damage
+       * reaches the extra targets exactly as Nashor's does. This was pinned at
+       * one target, which undercounted every true on-hit kit holding the item:
+       * Yunara's Q was reporting single-target damage beside a Nashor's proc
+       * from the same attack that was correctly credited across three.
+       *
+       * It only holds for abilities that really are on-hit effects. An attack
+       * *modifier* -- Ashe's Ranger's Focus, Sivir's Ricochet, Draven's axe --
+       * changes the attack itself and never rides a bolt, so `propagatesOnHit`
+       * is recorded per ability rather than inferred from `onHitWhileActive`.
+       */
+      const hitTargets = attackDriven
+        ? (aoe && spec.propagatesOnHit ? 1 + buildExtraTargets : 1)
+        : targets;
+      const full = st * hitTargets;
       singleTarget += st;
       total += full;
       rows.push({
@@ -161,8 +183,8 @@ export function potentialDamage(unit, target, opts = {}) {
         instances,
         singleTarget: st,
         total: full,
-        targets: attackDriven ? 1 : targets,
-        aoeKind: spell.aoe?.kind ?? 'single',
+        targets: hitTargets,
+        aoeKind: attackDriven && hitTargets > 1 ? 'on-hit' : (spell.aoe?.kind ?? 'single'),
       });
     }
 
@@ -233,8 +255,6 @@ export function potentialDamage(unit, target, opts = {}) {
   }
 
   /* item and rune on-hit effects, at full uptime */
-  const buildExtraTargets = unit.effects
-    .reduce((n, e) => Math.max(n, e.extraTargets ?? 0), 0);
   /*
    * What share of the attack reaches those extra targets. Runaan's bolts carry
    * 65% of attack damage, so an effect sized by the attack -- Yunara's passive

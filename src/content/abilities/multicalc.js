@@ -43,6 +43,8 @@ add('briar', {
   w: {
     hits: [{ calc: 'TotalAttackBonusDamage', type: 'physical' }],
     onHitWhileActive: true,
+    /** UNCONFIRMED: Crimson Curse bleeds what Briar damages; whether a bolt applies it is unverified. */
+    propagatesOnHit: false,
     notes: 'TotalAoEDamage hits enemies around the target; ' +
            'TotalAttackPercentMissingHealth is the execute component.',
   },
@@ -172,6 +174,8 @@ add('ivern', {
   w: {
     hits: [{ calc: 'TotalDamage', type: 'magic' }],
     onHitWhileActive: true,
+    /** Friend of the Forest does not add damage to attacks. */
+    propagatesOnHit: false,
     notes: 'TotalAllyDamage is the version granted to nearby allies.',
   },
 });
@@ -205,6 +209,8 @@ add('kassadin', {
   w: {
     hits: [{ calc: 'OnHitDamage', type: 'magic' }],
     onHitWhileActive: true,
+    /** Void Stone adds flat magic damage on-hit. */
+    propagatesOnHit: true,
     notes: 'ActiveDamage is the charged attack; OnHitDamage is the standing passive.',
   },
   r: {

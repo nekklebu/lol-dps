@@ -21,6 +21,14 @@ import { defineAbilities } from '../schema.js';
  *   everyNthAttack    fires on every Nth basic attack
  *   onHitWhileActive  fires on every basic attack while the ability is up
  *   empowersNextAttack  bonus damage folded into the next basic attack
+ *   propagatesOnHit   the damage is a true *on-hit effect*, so Runaan's bolts
+ *                     carry it to their own targets the way they carry
+ *                     Nashor's. Required on every attack-driven ability and
+ *                     never inferred: an attack *modifier* (Ranger's Focus,
+ *                     Ricochet, Spinning Axe) rewrites the attack itself and
+ *                     never rides a bolt, and guessing wrong would hand a
+ *                     champion who should never buy Runaan's a reason to.
+ *                     `test/spec-guards.test.js` fails if one is missing.
  */
 
 const SPECS = [];
@@ -83,6 +91,8 @@ add({
       /** Ranger's Focus empowers basic attacks for its duration. */
       hits: [{ calc: 'EmpoweredDamage', type: 'physical', appliesOnHit: true }],
       onHitWhileActive: true,
+      /** Ranger's Focus rewrites the attack into a flurry: an attack modifier, not an on-hit effect. */
+      propagatesOnHit: false,
     },
     w: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
     r: { hits: [{ calc: 'RMainDamage', type: 'magic' }] },
@@ -110,6 +120,8 @@ add({
       /** Ricochet bounces apply on-hit effects at reduced damage. */
       hits: [{ calc: 'BounceDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
       onHitWhileActive: true,
+      /** Ricochet replaces the attack with its own bounce chain. */
+      propagatesOnHit: false,
       notes: 'Bounces hit additional targets; single-target value is the primary hit.',
     },
   },
@@ -123,6 +135,8 @@ add({
       hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
       empowersNextAttack: true,
       onHitWhileActive: true,
+      /** Spinning Axe is folded into the one attack that catches it. */
+      propagatesOnHit: false,
     },
     e: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
     r: { hits: [{ calc: 'RCalculatedDamage', type: 'physical', instances: 2 }] },
@@ -200,6 +214,8 @@ add({
       /** Bio-Arcane Barrage adds % max health magic damage on-hit. */
       hits: [{ calc: 'TotalHealthDamage', type: 'magic' }],
       onHitWhileActive: true,
+      /** Bio-Arcane Barrage is a listed on-hit effect. */
+      propagatesOnHit: true,
     },
     q: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
     e: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
@@ -214,6 +230,8 @@ add({
       /** Blighted Quiver adds flat magic damage on every attack. */
       hits: [{ calc: 'OnHitDamage', type: 'magic' }],
       onHitWhileActive: true,
+      /** Blighted Quiver is a listed on-hit effect. */
+      propagatesOnHit: true,
       notes: 'PercentHPPerStack applies when Q or R detonates Blight stacks.',
     },
     q: { hits: [{ calc: 'TotalDamageMax', type: 'physical' }] },
@@ -238,6 +256,8 @@ add({
       /** Wuju Style adds true damage to every attack while active. */
       hits: [{ calc: 'TotalDamage', type: 'true' }],
       onHitWhileActive: true,
+      /** Wuju Style is a listed on-hit effect. */
+      propagatesOnHit: true,
     },
     r: { hits: [], notes: 'Highlander grants attack and move speed only.' },
   },
@@ -266,6 +286,8 @@ add({
     q: {
       hits: [{ calc: 'RocketDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
       onHitWhileActive: true,
+      /** Switcheroo swaps the weapon; each form is an attack modifier. */
+      propagatesOnHit: false,
       notes: 'Rockets replace basic attacks rather than adding a separate instance.',
     },
     w: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },

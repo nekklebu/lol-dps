@@ -349,3 +349,65 @@ test("Wit's End contributes on-hit magic damage in a simulation", () => {
   assert.ok(fray && fray.damage > 0, "Wit's End on-hit damage must appear in the breakdown");
   assert.equal(fray.type, 'magic');
 });
+
+test("every continuous on-hit ability records whether Runaan bolts carry it", () => {
+  /*
+   * Runaan's bolts "apply on-hit effects", so a kit's own on-hit damage reaches
+   * the bolt targets. An attack *modifier* -- Ranger's Focus, Ricochet,
+   * Spinning Axe -- rewrites the attack instead and never rides a bolt.
+   *
+   * Inferring one from the other is what this guards against: defaulting to
+   * "propagates" would triple Ashe's Q on a Runaan's build and hand the
+   * optimizer a reason to buy the item for champions who should never hold it,
+   * while defaulting to "does not" silently undercounts the real on-hit kits.
+   * So the decision is recorded per ability and this test fails when one is
+   * missing, rather than letting a new champion pick up a default.
+   *
+   * `everyNthAttack` needs no such flag: those counters advance on the
+   * champion's own attack, not once per bolt.
+   */
+  const missing = [];
+  for (const alias of Object.keys(engine.dataset.champions)) {
+    for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+      const spec = engine.registry.abilitySpec(alias, slot);
+      if (!spec?.onHitWhileActive) continue;
+      if (typeof spec.propagatesOnHit !== 'boolean') missing.push(`${alias} ${slot}`);
+    }
+  }
+  assert.deepEqual(missing, [],
+    `on-hit abilities with no recorded Runaan's propagation: ${missing.join(', ')}`);
+});
+
+test("Runaan's carries a kit's on-hit damage but not an attack modifier", () => {
+  /*
+   * Yunara's Q is on-hit magic damage, so a bolt carries it and her Q total
+   * should scale with the extra targets exactly as Nashor's does. Ashe's Q is
+   * an attack modifier, so hers must not move at all.
+   *
+   * This was reported single-target for both: her Q showed x1.00 in the
+   * potential breakdown beside a Nashor's proc from the very same attack that
+   * was correctly credited across three targets.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const runaan = Object.values(engine.dataset.items)
+    .filter((i) => i.name === "Runaan's Hurricane" && i.id < 100000)
+    .sort((a, b) => a.id - b.id)[0].id;
+
+  const qTotal = (champion, items) => {
+    const m = evaluateBuild(engine.build({ champion, level: 18, items }), target,
+      { duration: 10, registry: engine.registry });
+    return m.potentialBreakdown
+      .filter((r) => r.source.startsWith('Q '))
+      .reduce((n, r) => n + r.total, 0);
+  };
+
+  const yunaraAlone = qTotal('yunara', [3031]);
+  const yunaraBolts = qTotal('yunara', [3031, runaan]);
+  assert.ok(yunaraBolts > yunaraAlone * 2.5,
+    `Yunara Q should reach the bolt targets: ${yunaraAlone.toFixed(0)} -> ${yunaraBolts.toFixed(0)}`);
+
+  const asheAlone = qTotal('ashe', [3031]);
+  const asheBolts = qTotal('ashe', [3031, runaan]);
+  assert.ok(asheBolts < asheAlone * 1.35,
+    `Ranger's Focus is an attack modifier and must not triple: ${asheAlone.toFixed(0)} -> ${asheBolts.toFixed(0)}`);
+});
