@@ -17,7 +17,9 @@ import { createEngine } from '../src/index.js';
 import { isMain } from '../src/data/util.js';
 
 const TYPES = ['physical', 'magic', 'true'];
-const SOURCES = ['Auto Attack', 'Q Test Ability'];
+// An ultimate source is needed or Axiom Arcanist, which amplifies only
+// ultimate damage, reads as an amplifier that never fires.
+const SOURCES = ['Auto Attack', 'Q Test Ability', 'R Test Ultimate'];
 
 export async function auditAmps() {
   const engine = await createEngine();
@@ -34,13 +36,31 @@ export async function auditAmps() {
             // target's (Immortal Path, Last Stand), so vary that too.
             for (const selfHp of [1.0, 0.25]) {
               target.currentHealth = target.maxHealth * hpPct;
+              /*
+               * Vary the target's bonus health too. Giant Slayer scales on it
+               * and on nothing else, so holding it fixed made Lord Dominik's
+               * Regards read as an amplifier that responds to nothing -- the
+               * audit's own blind spot rather than a fault in the item.
+               */
+              target.bonus = target.bonus ?? {};
+              target.bonus.health = hpPct > 0.5 ? 1500 : 0;
+              target.bonusHealth = () => (hpPct > 0.5 ? 1500 : 0);
               unit.config = { ...(unit.config ?? {}), selfHealthPct: selfHp };
-              let out = [];
-              try {
-                out = effect.amps({ unit, target, time, type, source }) ?? [];
-              } catch { /* spec threw; reported elsewhere */ }
-              const total = out.reduce((a, b) => a + b, 0);
-              seen.set(`${type}|${source}|${hpPct}|${time}|${selfHp}`, total);
+              /*
+               * Probe both with and without the ceiling flag. Conditional
+               * amplifiers take their maximum at the ceiling, and one whose
+               * only other path needs live combat state -- Bloodsong needs its
+               * own mark on the target -- read as never firing when the probe
+               * could not set that state.
+               */
+              for (const ceiling of [false, true]) {
+                let out = [];
+                try {
+                  out = effect.amps({ unit, target, time, type, source, ceiling }) ?? [];
+                } catch { /* spec threw; reported elsewhere */ }
+                const total = out.reduce((a, b) => a + b, 0);
+                seen.set(`${type}|${source}|${hpPct}|${time}|${selfHp}|${ceiling}`, total);
+              }
             }
           }
         }
@@ -49,9 +69,18 @@ export async function auditAmps() {
     return seen;
   };
 
+  /*
+   * Dimension responses are measured on the non-ceiling probes only. At the
+   * ceiling a conditional amplifier returns its maximum whatever the target is
+   * doing, which would mask the very responsiveness being measured -- it made
+   * Shadowflame read as indifferent to target health, which is the one thing it
+   * is not. The ceiling probes are kept for the separate question of whether an
+   * amplifier can fire at all.
+   */
   const varies = (seen, keyIndex) => {
     const groups = new Map();
     for (const [k, v] of seen) {
+      if (k.endsWith('|true')) continue;
       const part = k.split('|')[keyIndex];
       if (!groups.has(part)) groups.set(part, new Set());
       groups.get(part).add(v.toFixed(4));
@@ -60,14 +89,30 @@ export async function auditAmps() {
     return new Set(perGroup).size > 1;
   };
 
-  for (const spec of registry.items.values()) {
-    const item = dataset.items[spec.id];
+  /*
+   * Runes are audited alongside items. Their conditions are assumed met by
+   * design, so most read as unconditional -- what matters for them is *scope*:
+   * Axiom Arcanist amplifies ultimate damage and nothing else, and an amplifier
+   * that responds to no dimension at all would be raising every instance in the
+   * game.
+   */
+  const subjects = [
+    ...[...registry.items.values()].map((sp) => ({ sp, kind: 'item' })),
+    ...[...registry.runes.values()].map((sp) => ({ sp, kind: 'rune' })),
+  ];
+
+  for (const { sp: spec, kind } of subjects) {
+    const item = kind === 'item' ? dataset.items[spec.id] : dataset.runes.perks[spec.id];
     if (!item) continue;
     let unit;
     try {
-      unit = engine.build({ champion: 'kaisa', level: 18, items: [spec.id] });
+      unit = engine.build({
+        champion: 'kaisa', level: 18,
+        items: kind === 'item' ? [spec.id] : [],
+        runes: kind === 'rune' ? [spec.id] : [],
+      });
     } catch { continue; }
-    const effect = unit.effects.find((e) => e.source === `item:${spec.id}`);
+    const effect = unit.effects.find((e) => e.source === `${kind}:${spec.id}`);
     if (!effect?.amps) continue;
 
     // A target carrying bonus health, so effects scaling on it can fire.
@@ -81,7 +126,7 @@ export async function auditAmps() {
 
     rows.push({
       id: spec.id,
-      name: item.name,
+      name: (kind === 'rune' ? '(rune) ' : '') + item.name,
       alwaysZero,
       unconditional: alwaysSame && !alwaysZero,
       byType: varies(seen, 0),
@@ -89,7 +134,7 @@ export async function auditAmps() {
       byHealth: varies(seen, 2),
       byTime: varies(seen, 3),
       bySelfHealth: varies(seen, 4),
-      description: item.description.replace(/\n/g, ' | '),
+      description: String(item.description ?? item.longDesc ?? item.shortDesc ?? '').replace(/[\n]/g, ' | '),
     });
   }
   return rows;

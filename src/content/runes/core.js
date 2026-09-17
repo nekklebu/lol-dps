@@ -1,4 +1,4 @@
-import { defineRune, damage, isRanged, runeActive } from '../schema.js';
+import { defineRune, damage, isRanged, runeActive, atCeiling } from '../schema.js';
 import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
@@ -82,7 +82,18 @@ add({
         u.state.buffs.set('pta', { amp });
         return [damage({ amount: hit, type: adaptiveType(u), source: 'Press the Attack' })];
       },
-      amps: ({ unit: u }) => (u.state.buffs.has('pta') ? [amp] : []),
+      /*
+       * The amplification lasts until you leave combat, so it has no expiry --
+       * but it only exists once three attacks have landed, and potential damage
+       * deals every ability before the first attack is counted. That ordering
+       * left the ceiling with no amplification on ability damage at all, on the
+       * keystone most builds here recommend. At the ceiling the three attacks
+       * are assumed, as the rune's condition is; the simulator still earns it.
+       */
+      amps: (ctx) => {
+        if (atCeiling(ctx)) return [amp];
+        return ctx.unit.state.buffs.has('pta') ? [amp] : [];
+      },
     };
   },
 });

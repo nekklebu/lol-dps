@@ -1,4 +1,4 @@
-import { defineItem, damage, isRanged, conditionOn } from '../schema.js';
+import { defineItem, damage, isRanged, conditionOn, atCeiling } from '../schema.js';
 import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
@@ -450,7 +450,7 @@ add({
 add({
   id: 3877,
   name: 'Bloodsong',
-  requires: ['SpellbladeCooldown', 'MeleeDamageAmp', 'RangedDamageAmp'],
+  requires: ['SpellbladeCooldown', 'MeleeDamageAmp', 'RangedDamageAmp', 'DebuffDuration'],
   assertText: ['Spellblade'],
   build(unit, dv) {
     const amp = isRanged(unit) ? dv.RangedDamageAmp : dv.MeleeDamageAmp;
@@ -463,14 +463,28 @@ add({
         const armed = u.state.buffs.get('bloodsong');
         if (!armed || time < armed.readyAt) return [];
         u.state.buffs.delete('bloodsong');
+        u.state.counters.set('bloodsongMark', time);
         const v = u.itemDamage(3877, 'SpellbladeDamage');
         return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Spellblade' })] : [];
       },
       onAbilityCast({ unit: u, time }) {
         u.state.buffs.set('bloodsong', { readyAt: time });
       },
-      /** The mark makes the champion take more damage from every source. */
-      amps: () => (amp > 0 ? [amp] : []),
+      /*
+       * The amplifier applies only to a champion Spellblade has marked, for
+       * four seconds. Declared unconditionally it raised every damage instance
+       * in the game, which an amplifier audit catches precisely because an amp
+       * that responds to nothing is almost always wrong.
+       */
+      amps: (ctx) => {
+        if (!(amp > 0)) return [];
+        // A ceiling assumes the mark is on the target, as it does for every
+        // other conditional amplifier.
+        if (atCeiling(ctx)) return [amp];
+        const marked = ctx.unit.state.counters.get('bloodsongMark');
+        if (marked === undefined || ctx.time - marked > dv.DebuffDuration) return [];
+        return [amp];
+      },
     };
   },
 });
