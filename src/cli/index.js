@@ -226,28 +226,48 @@ async function cmdCompare(args) {
       unit, target, duration: num(args.flags.duration, 10), rotation,
       useAutoAttacks: args.flags['no-auto'] !== true,
     });
+    /*
+     * The full metric set, not just simulated DPS. Comparing two builds on
+     * DPS alone hides the two things that usually decide between them: what
+     * each could reach at its ceiling, and what each survives.
+     */
+    const metrics = evaluateBuild(unit, target, {
+      duration: num(args.flags.duration, 10), rotation, registry: engine.registry,
+      ...(target.threat ? {
+        physicalShare: target.threat.incoming.physical,
+        magicShare: target.threat.incoming.magic,
+      } : {}),
+    });
     return {
       label: unit.items.map((i) => i.name).join(', '),
       dps: res.dps,
       total: res.totalDamage,
       gold: unit.items.reduce((a, i) => a + i.gold.total, 0),
+      metrics,
       res,
     };
   });
 
-  rows.sort((a, b) => b.dps - a.dps);
+  rows.sort((a, b) => b.metrics.realisedDps - a.metrics.realisedDps);
   const best = rows[0].dps;
   console.log(`\n${dataset.champions[alias].name}  level ${level}  |  patch ${dataset.patch}`);
   console.log(`vs ${rows[0].res.target.name}: ${fmt(rows[0].res.target.maxHealth, 0)} HP, ` +
     `${fmt(rows[0].res.target.armor, 0)} armor, ${fmt(rows[0].res.target.magicResist, 0)} MR\n`);
-  console.log(`${pad('build', 46)}${rpad('DPS', 9)}${rpad('vs best', 9)}${rpad('gold', 8)}${rpad('DPS/1kg', 9)}`);
-  console.log('-'.repeat(81));
+  console.log(pad('build', 54) + rpad('potential', 11) + rpad('realised', 10)
+    + rpad('burst', 9) + rpad('eHP', 9) + rpad('gold', 8) + rpad('vs best', 9));
+  console.log('-'.repeat(110));
   for (const r of rows) {
-    console.log(pad(r.label.slice(0, 44), 46) + rpad(fmt(r.dps), 9) +
-      rpad(((r.dps / best - 1) * 100).toFixed(1) + '%', 9) +
-      rpad(fmt(r.gold, 0), 8) +
-      rpad(fmt((r.dps / r.gold) * 1000), 9));
+    const m = r.metrics;
+    console.log(pad(r.label.slice(0, 52), 54)
+      + rpad(fmt(m.potentialDps, 0), 11)
+      + rpad(fmt(m.realisedDps, 0), 10)
+      + rpad(fmt(m.burstDamage, 0), 9)
+      + rpad(fmt(m.survivability.effectiveDamageAbsorbed, 0), 9)
+      + rpad(fmt(r.gold, 0), 8)
+      + rpad(((r.dps / best - 1) * 100).toFixed(1) + '%', 9));
   }
+  console.log(`\n  sorted by realised DPS; `
+    + `"vs best" compares that column.`);
   console.log();
 }
 
