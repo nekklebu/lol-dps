@@ -117,7 +117,14 @@ export const ABILITY_VARIANTS = {
   /* Poisoned or not, critical or not, spread or focused. */
   cassiopeia: { e: { BonusPoisonedDamage: ['BasicDamage'] } },
   akshan: { r: { MaxDamagePerBullet: ['DamagePerBulletWithCrit'] } },
-  yunara: { q: { Calc_Damage: ['Calc_Damage_Spread'] } },
+  /*
+   * Yunara is deliberately absent. Calc_Damage_Spread looked like a spread-shot
+   * alternative and is not: her own spec records it as the attack spreading to
+   * nearby enemies during the active, so it adds nothing against one target.
+   * Declared as an alternative it did harm -- at rank 1 the spread evaluates to
+   * 17 against Calc_Damage's 5, so the ceiling took the larger and reported
+   * multi-target damage as single-target.
+   */
 
   /*
    * Kai'Sa's evolutions are published as their own totals rather than as a
