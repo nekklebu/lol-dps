@@ -657,3 +657,33 @@ test('form variants are limited to champions that actually have two forms', () =
     'but not in the simulation, where he is not always mega',
   );
 });
+
+test('declared variants raise only the ceiling; extra hits raise both', () => {
+  /*
+   * The two tables express different mechanics and must not be confused. An
+   * alternative is one casting resolving differently -- a Fury-empowered
+   * Renekton strike -- so it belongs to potential damage and not to the
+   * simulation, where he is not empowered on every cast. An extra hit is a
+   * second cast that genuinely lands, so it belongs to both.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const renekton = engine.build({ champion: 'renekton', level: 18, items: [] });
+  const q = engine.registry.abilitySpec('renekton', 'q').hits[0];
+
+  assert.deepEqual(q.alternatives, ['EmpDamage'], 'the empowered strike is declared');
+  assert.ok(
+    renekton.abilityDamage('q', q.calc, { target, alternatives: q.alternatives, ceiling: true })
+      > renekton.abilityDamage('q', q.calc, { target }),
+    'the ceiling takes the empowered value',
+  );
+  assert.equal(
+    renekton.abilityDamage('q', q.calc, { target, alternatives: q.alternatives }),
+    renekton.abilityDamage('q', q.calc, { target }),
+    'the simulation does not',
+  );
+
+  // Akali's recast shuriken is a second cast, so it is a hit of its own.
+  const akaliE = engine.registry.abilitySpec('akali', 'e');
+  assert.equal(akaliE.hits.length, 2, 'both casts are counted');
+  assert.ok(akaliE.hits.some((h) => h.calc === 'E2DamageCalc'));
+});

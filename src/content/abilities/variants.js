@@ -113,6 +113,11 @@ export const ABILITY_VARIANTS = {
   khazix: { q: { IsoDamage: ['BaseDamage'] } },
   qiyana: { r: { Damage: ['MissingHealthDamageRock'] }, q: { VanillaDamage: ['TremorDamage'] } },
   shaco: { w: { AoEDamage: ['STDamage'] } },
+
+  /* Poisoned or not, critical or not, spread or focused. */
+  cassiopeia: { e: { BonusPoisonedDamage: ['BasicDamage'] } },
+  akshan: { r: { MaxDamagePerBullet: ['DamagePerBulletWithCrit'] } },
+  yunara: { q: { Calc_Damage: ['Calc_Damage_Spread'] } },
 };
 
 /**
@@ -185,4 +190,16 @@ export const ABILITY_EXTRA_HITS = {
   taliyah: { e: [{ calc: 'DetonationDamage', type: 'magic' }] },
   lulu: { q: [{ calc: 'BonusMissileDamage', type: 'magic' }] },
   tristana: { e: [{ calc: 'PassiveDamage', type: 'magic' }] },
+
+  /* Later phases, chained targets and lingering damage on one cast. */
+  udyr: {
+    r: [
+      { calc: 'StormDamage', type: 'magic' },
+      { calc: 'PulseDamage', type: 'magic' },
+    ],
+  },
+  viego: { q: [{ calc: 'SecondAttackDamage', type: 'physical' }] },
+  naafiri: { r: [{ calc: 'PackmateDamage', type: 'physical' }] },
+  zeri: { r: [{ calc: 'ChainPhysicalDamage', type: 'physical' }] },
+  hwei: { r: [{ calc: 'DamageOverTime', type: 'magic' }] },
 };
