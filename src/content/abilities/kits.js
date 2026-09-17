@@ -243,4 +243,52 @@ add('olaf', {
   },
 });
 
+add('orianna', {
+  p: {
+    hits: [],
+    /**
+     * Clockwork Windup: bonus magic damage on every attack, rising the more she
+     * attacks the same target. `StackMult` is the increase per stack and
+     * `StackCount` the cap, so the third attack onward lands at the maximum.
+     */
+    effect(unit) {
+      const spell = unit.spell('p');
+      const perStack = dvAt(spell, 'StackMult', 1);
+      const maxStacks = dvAt(spell, 'StackCount', 1);
+      return {
+        onHit: ({ unit: u, attackIndex }) => {
+          const base = u.abilityDamage('p', 'TotalDamage', { target: null }) ?? 0;
+          if (!(base > 0)) return [];
+          const stacks = Math.min(maxStacks, Math.max(0, attackIndex - 1));
+          return [damage({
+            amount: base * (1 + perStack * stacks),
+            type: 'magic',
+            source: 'Clockwork Windup',
+          })];
+        },
+      };
+    },
+  },
+});
+
+add('rell', {
+  p: {
+    hits: [],
+    /**
+     * Break the Mold: bonus magic damage on hit, and steals resistances. Only
+     * the damage is modelled; the steal lowers the target's armour and magic
+     * resistance, which the engine expresses as a target debuff rather than
+     * something an effect can reach from here.
+     */
+    effect(unit) {
+      return {
+        onHit: ({ unit: u }) => {
+          const v = u.abilityDamage('p', 'OnHitDamage', { target: null }) ?? 0;
+          return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Break the Mold' })] : [];
+        },
+      };
+    },
+  },
+});
+
 export const KIT_SPECS = SPECS;
