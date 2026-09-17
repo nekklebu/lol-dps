@@ -635,17 +635,25 @@ test('form variants are limited to champions that actually have two forms', () =
   const spec = engine.registry.abilitySpec('ashe', 'w');
   const unit = engine.build({ champion: 'ashe', level: 18, items: [] });
   const hit = spec.hits[0];
-  const withAlts = unit.abilityDamage('w', hit.calc, { target, alternatives: hit.alternatives });
+  const withAlts = unit.abilityDamage('w', hit.calc, {
+    target, alternatives: hit.alternatives, ceiling: true,
+  });
   const base = unit.abilityDamage('w', hit.calc, { target });
   assert.equal(withAlts, base, 'Ashe has one form, so no variant may inflate her W');
 
-  // Gnar does have two, and the higher form is the one that counts.
+  // Gnar does have two, and at the ceiling the higher form is the one that counts.
   const gnar = engine.build({ champion: 'gnar', level: 18, items: [] });
   const gq = engine.registry.abilitySpec('gnar', 'q').hits[0];
   assert.ok((gq.alternatives ?? []).length, 'Gnar Q carries its mega form');
+  const gnarBase = gnar.abilityDamage('q', gq.calc, { target });
   assert.ok(
-    gnar.abilityDamage('q', gq.calc, { target, alternatives: gq.alternatives })
-      > gnar.abilityDamage('q', gq.calc, { target }),
-    'the mega form is the larger and should be taken',
+    gnar.abilityDamage('q', gq.calc, { target, alternatives: gq.alternatives, ceiling: true })
+      > gnarBase,
+    'the mega form is the larger and should be taken at the ceiling',
+  );
+  assert.equal(
+    gnar.abilityDamage('q', gq.calc, { target, alternatives: gq.alternatives }),
+    gnarBase,
+    'but not in the simulation, where he is not always mega',
   );
 });

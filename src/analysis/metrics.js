@@ -142,7 +142,7 @@ export function potentialDamage(unit, target, opts = {}) {
     let slotDealt = false;
 
     for (const hit of spec.hits) {
-      const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives });
+      const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true });
       if (!value) continue;
       slotDealt = true;
       const instances = (hit.instances ?? 1) * castTimes.length;

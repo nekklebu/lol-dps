@@ -210,14 +210,17 @@ export class Unit {
    */
   abilityDamage(slot, calcName, {
     target = null, onGap = null, percentOf = null, maxCalc = null, lerpBy = null,
-    alternatives = [],
+    alternatives = [], ceiling = false,
   } = {}) {
     /*
-     * Form variants are alternatives, not additions: a transforming champion is
-     * in one form at a time. Potential damage is the most a kit can produce, so
-     * the higher form is the one that counts.
+     * Alternatives are mutually exclusive castings of the same ability: a form,
+     * a Fury-empowered strike, a card colour. Only the ceiling takes the higher
+     * of them, because `potential damage` is defined as the most a kit can
+     * produce. The simulator keeps the base, since a champion is not empowered
+     * on every cast, and the gap between the two numbers is exactly how much of
+     * the build depends on being empowered.
      */
-    if (alternatives.length) {
+    if (ceiling && alternatives.length) {
       const options = [calcName, ...alternatives]
         .map((n) => this.abilityDamage(slot, n, { target, onGap, percentOf, maxCalc, lerpBy }))
         .filter((v) => Number.isFinite(v));
