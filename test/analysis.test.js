@@ -471,3 +471,34 @@ test('content declares no field the engine never reads', () => {
 
   assert.deepEqual(dead, [], `content fields no engine path reads: ${dead.join(', ')}`);
 });
+
+test('ability ranks follow the level', () => {
+  /*
+   * Every champion previously had rank 5 abilities at level 1, so any
+   * evaluation below 18 -- every lane matchup, every comparison at a power
+   * spike -- used damage the champion could not yet deal.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const qAt = (level) => {
+    const unit = engine.build({ champion: 'annie', level, items: [] });
+    return { ranks: unit.ranks, q: unit.abilityDamage('q', 'TotalDamage', { target }) };
+  };
+
+  const one = qAt(1);
+  assert.equal(one.ranks.q, 1, 'one point at level one');
+  assert.equal(one.ranks.r, 0, 'no ultimate before level six');
+
+  assert.equal(qAt(6).ranks.r, 1, 'ultimate unlocks at six');
+  assert.equal(qAt(11).ranks.r, 2);
+  assert.equal(qAt(16).ranks.r, 3);
+
+  const full = qAt(18);
+  assert.deepEqual(full.ranks, { q: 5, w: 5, e: 5, r: 3 }, 'all points spent at eighteen');
+  assert.ok(full.q > one.q * 2, 'a maxed ability outdamages a single point');
+
+  // Explicit ranks still win, for callers who know the max order.
+  const forced = engine.build({
+    champion: 'annie', level: 1, items: [], ranks: { q: 5, w: 5, e: 5, r: 3 },
+  });
+  assert.equal(forced.ranks.q, 5);
+});

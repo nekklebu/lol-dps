@@ -1,3 +1,4 @@
+import { ENGINE_ASSUMPTIONS } from './constants.js';
 import { Stats } from './stats.js';
 import { evalCalculation } from '../data/calc.js';
 
@@ -21,7 +22,7 @@ export class Unit {
     dataset,
     champion,
     level = 18,
-    ranks = { q: 5, w: 5, e: 5, r: 3 },
+    ranks = null,
     items = [],
     runes = [],
     shards = [],
@@ -32,7 +33,13 @@ export class Unit {
     this.champion = typeof champion === 'string' ? dataset.champions[champion] : champion;
     if (!this.champion) throw new Error(`Unknown champion: ${champion}`);
     this.level = level;
-    this.ranks = ranks;
+    /*
+     * Ranks follow the level unless given. A level 1 champion previously had
+     * rank 5 abilities, so every evaluation below 18 -- every lane matchup, every
+     * comparison at a power spike -- used damage the champion could not yet
+     * deal.
+     */
+    this.ranks = ranks ?? ENGINE_ASSUMPTIONS.ranksAtLevel(level);
     this.registry = registry;
     this.constants = dataset.constants ?? {};
     /**

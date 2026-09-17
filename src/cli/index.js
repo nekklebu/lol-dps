@@ -78,10 +78,14 @@ function buildUnitFromFlags(engine, args) {
   const items = list(args.flags.items).map((t) => resolveItem(dataset, t));
   const runes = list(args.flags.runes).map((t) => resolveRune(dataset, t));
   const level = num(args.flags.level, 18);
-  const ranks = { q: 5, w: 5, e: 5, r: 3 };
+  /*
+   * Left null so the engine derives ranks from the level. Passing 5/5/5/3
+   * unconditionally, as this did, gave a level 1 champion rank 5 abilities.
+   */
+  let ranks = null;
   if (args.flags.ranks) {
     const [q, w, e, r] = String(args.flags.ranks).split('/').map(Number);
-    Object.assign(ranks, { q, w, e, r });
+    ranks = { q, w, e, r };
   }
   const config = { duration: num(args.flags.duration, 10) };
   if (args.flags['attack-uptime'] !== undefined) {

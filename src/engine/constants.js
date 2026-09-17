@@ -48,6 +48,33 @@ export const ENGINE_ASSUMPTIONS = {
    */
   energizedAttacks: 6,
 
+  /**
+   * Ability ranks available at a given level.
+   *
+   * One point per level, the ultimate at 6, 11 and 16, and five points maximum
+   * in a basic ability. Which basic ability a player maxes first is a
+   * per-champion choice Riot does not publish and this engine will not invent,
+   * so the remaining points are spread as evenly as the rules allow. That
+   * understates a maxed ability and overstates the other two; pass explicit
+   * ranks when the order matters.
+   *
+   * Before this, every champion had rank 5 abilities at level 1.
+   */
+  ranksAtLevel: (level) => {
+    const lvl = Math.max(1, Math.min(18, level));
+    const r = [16, 11, 6].filter((n) => lvl >= n).length;
+    let points = lvl - r;
+    const basics = { q: 0, w: 0, e: 0, r };
+    const order = ['q', 'w', 'e'];
+    let i = 0;
+    while (points > 0 && basics.q + basics.w + basics.e < 15) {
+      const slot = order[i % order.length];
+      if (basics[slot] < 5) { basics[slot] += 1; points -= 1; }
+      i += 1;
+    }
+    return basics;
+  },
+
   /** Resistance -> damage multiplier, including the negative-resistance branch. */
   resistMultiplier: (r) => (r >= 0 ? 100 / (100 + r) : 2 - 100 / (100 - r)),
 };
