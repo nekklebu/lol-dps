@@ -451,19 +451,30 @@ test('a champion casts one ability at a time', () => {
 test('no potential ceiling needs more casting time than the window holds', () => {
   /*
    * Potential assumes every ability connects, but not that a champion can cast
-   * more than one at a time. Bel'Veth failed this outright: Void Surge is six
-   * independent directional cooldowns published as `PerSideCooldown`, while the
-   * cooldown field holds only the 1s lockout between dashes, so reading it
-   * literally gave eleven 1-second casts inside a ten-second window.
+   * more than one at a time. Bel'Veth's Endless Banquet failed this outright:
+   * it ships a flat 1-second cooldown that is really a cast lockout, so reading
+   * it literally gave eleven casts of a 1-second ability inside a ten-second
+   * window.
    *
-   * The check is a physical impossibility rather than a balance opinion, which
-   * is what makes it a safe invariant across the whole roster.
+   * Read the scope honestly: this measures *published cast time*, so it can
+   * only speak for the 450 of 692 abilities that publish one. Void Surge is not
+   * among them -- its `castTime` is null, so it contributes zero here however
+   * many casts are credited to it, and the test that guards its rate is the
+   * charge-count one below, not this. The invariant is still worth having: it
+   * is a physical impossibility rather than a balance opinion, which is what
+   * makes it safe to assert across the whole roster.
+   *
+   * The cast count comes from `Unit.castsInWindow`, the same call the ceiling
+   * makes. A local copy of that formula would keep passing after the real one
+   * changed, which is the failure mode a roster-wide invariant can least afford.
    */
   const over = [];
+  const skipped = [];
+  let measured = 0;
   for (const alias of Object.keys(engine.dataset.champions)) {
     let unit;
     try { unit = engine.build({ champion: alias, level: 18, items: [3031, 3089] }); }
-    catch { continue; }
+    catch (e) { skipped.push(`${alias}: ${e.message}`); continue; }
 
     for (const duration of [3, 10]) {
       let casting = 0;
@@ -473,35 +484,43 @@ test('no potential ceiling needs more casting time than the window holds', () =>
         if (spec.everyNthAttack || spec.onHitWhileActive) continue;
         const spell = unit.spell(slot);
         if (!spell) continue;
-        const cd = unit.cooldownOf(slot);
-        const byCooldown = Math.max(1, cd > 0 ? Math.floor(duration / cd) + 1 : 1);
-        const casts = unit.isResourceGated(slot) ? 1 : Math.max(1, Math.min(
-          byCooldown,
-          unit.chargeLimitedCasts(slot, { duration }),
-          unit.castsAffordable(slot, { duration }),
-        ));
-        casting += casts * (spell.castTime ?? 0);
+        if (spell.castTime > 0) measured += 1;
+        casting += unit.castsInWindow(slot, { duration }) * (spell.castTime ?? 0);
       }
       if (casting > duration) over.push(`${alias} needs ${casting.toFixed(1)}s of casting in ${duration}s`);
     }
   }
+  // A champion that stops building drops silently out of a roster-wide sweep
+  // and takes its coverage with it, so the sweep says so rather than shrinking.
+  assert.deepEqual(skipped, [], `champions that failed to build:\n${skipped.join('\n')}`);
+  assert.ok(measured > 500, `only ${measured} abilities published a cast time; the invariant has gone vacuous`);
   assert.deepEqual(over, [], over.join('; '));
 });
 
 test('a spec that declares mechanics but no hits keeps its derived damage', () => {
   /*
    * A hand spec makes the derived path unreachable, so declaring Bel'Veth's
-   * charges with no `hits` key silently deleted her Q damage entirely. An
-   * omitted `hits` now merges; `hits: []` still means "deals no damage".
+   * charges silently deleted her Q damage entirely. A spec marked
+   * `derivesDamage` now merges with the derived hits; anything else, including
+   * an effect-only spec with no `hits` at all, keeps its own meaning.
    */
   const q = engine.registry.abilitySpec('belveth', 'q');
   assert.equal(q.charges?.max, 6, 'the declared mechanics survive');
   assert.ok(q.hits?.length > 0, 'and the derived damage is still there');
 
   const unit = engine.build({ champion: 'belveth', level: 18, items: [3031, 3089] });
+  /*
+   * Assert the recharge rate, not just the charge count. At a ten-second window
+   * six charges recharging every twelve seconds and six charges that never
+   * recharge at all both come to exactly six, so the obvious assertion cannot
+   * tell a correctly-read `PerSideCooldown` from one that has been renamed out
+   * of the data. A window longer than the recharge period can.
+   */
   assert.equal(unit.ammoOf('q')?.max, 6);
-  assert.equal(unit.chargeLimitedCasts('q', { duration: 10 }), 6,
-    'six sides, each recharging on the published per-side cooldown');
+  assert.equal(unit.ammoOf('q')?.recharge, 12, 'the published per-side cooldown at rank 5');
+  assert.equal(unit.chargeLimitedCasts('q', { duration: 10 }), 6, 'six sides, none recharged yet');
+  assert.equal(unit.chargeLimitedCasts('q', { duration: 30 }), 8,
+    'six sides plus two recharges, which a recharge of zero could not produce');
 
   const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
   const rows = evaluateBuild(unit, target, { duration: 10, registry: engine.registry })
@@ -510,4 +529,97 @@ test('a spec that declares mechanics but no hits keeps its derived damage', () =
 
   // A champion that explicitly deals no damage keeps that meaning.
   assert.deepEqual(engine.registry.abilitySpec('belveth', 'p').hits, []);
+});
+
+test('the recommended rune page is actually the best one scored', async () => {
+  /*
+   * The page scorer reached for the caller's argument object from a scope that
+   * did not have it, so every call threw a ReferenceError into its own catch
+   * and every rune scored -Infinity. No candidate ever beat another, so the
+   * picker took whichever rune came first in each row and the objective made
+   * no difference at all -- `damage` and `burst` returned the same page.
+   *
+   * Nothing failed, because an inert optimiser still returns a legal page. So
+   * the test is optimality, not legality: no single-keystone swap may beat what
+   * the optimiser chose.
+   */
+  const { optimizeRunePage, validateRunePage } = await import('../src/analysis/runes.js');
+  const { OBJECTIVES } = await import('../src/analysis/objectives.js');
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const items = [3031, 3089];
+
+  for (const objective of ['damage', 'burst']) {
+    const page = optimizeRunePage({
+      engine, champion: 'yunara', target, objective, items, level: 18, duration: 10,
+    });
+    const obj = OBJECTIVES[objective];
+    const chosenScore = obj.score(page.best, page.baseline);
+    assert.ok(Number.isFinite(chosenScore) && chosenScore > 0,
+      `${objective}: the chosen page scored ${chosenScore}, so nothing was really evaluated`);
+
+    const keystone = page.layout.find((r) => r.kind === 'keystone');
+    const rivals = page.layout.filter((r) => r.kind !== 'keystone').map((r) => r.id);
+    for (const id of Object.keys(engine.dataset.runes.perks).map(Number)) {
+      if (id === keystone.id || rivals.includes(id)) continue;
+      const swapped = [id, ...rivals];
+      /*
+       * Only pages a player could equip count as rivals. A keystone from
+       * another tree beside these minors is not a better page, it is an
+       * illegal one -- the optimiser reaches those combinations by searching
+       * tree pairings, which rebuilds the whole page.
+       */
+      if (validateRunePage(engine.dataset, swapped).length) continue;
+      let score;
+      try {
+        score = obj.score(evaluateBuild(
+          engine.build({ champion: 'yunara', level: 18, items, runes: swapped }),
+          target, { duration: 10, registry: engine.registry }), page.baseline);
+      } catch { continue; }
+      if (!Number.isFinite(score)) continue;
+      assert.ok(score <= chosenScore + 1e-6,
+        `${objective}: ${engine.dataset.runes.perks[id].name} scores ${score.toFixed(1)} `
+        + `against the chosen ${engine.dataset.runes.perks[keystone.id].name} at ${chosenScore.toFixed(1)}`);
+    }
+  }
+});
+
+test('a ramping buff is worth its average over the window, not its endpoint', () => {
+  /*
+   * Lethal Tempo gains one stack per attack and the buff is live for the whole
+   * fight, but the stack count was taken at the end of the window and applied
+   * as a flat stat from the first attack. In a three-second window that handed
+   * it six stacks of attack speed on the opening auto -- the exact ramp the
+   * rune is built around, modelled as instant -- and it won burst comparisons
+   * against Press the Attack, which is the keystone actually built for a short
+   * trade.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const runeId = (name) => Number(Object.entries(engine.dataset.runes.perks)
+    .find(([, r]) => r.name === name)[0]);
+  const items = [3031, 3089];
+
+  const lethal = runeId('Lethal Tempo');
+  const short = engine.build({
+    champion: 'yunara', level: 18, items, runes: [lethal],
+    config: { duration: 3, ceiling: true },
+  });
+  const long = engine.build({
+    champion: 'yunara', level: 18, items, runes: [lethal],
+    config: { duration: 10, ceiling: true },
+  });
+  assert.ok(short.stats.totalAttackSpeed() < long.stats.totalAttackSpeed() - 1e-9,
+    'a three-second window must not reach the same ramp as a ten-second one');
+
+  // The average trails the endpoint, and converges on it as the fight runs long.
+  const probe = engine.build({ champion: 'yunara', level: 18, items, config: { duration: 3 } });
+  assert.ok(probe.averageStacks(6, 1, { duration: 3 }) < probe.reachableStacks(6, 1, { duration: 3 }));
+  assert.ok(probe.averageStacks(6, 1, { duration: 60 }) > 5.5,
+    'over a long fight the average should sit close to the maximum');
+
+  // Press the Attack is built for the short trade and should win it.
+  const burstOf = (keystone) => evaluateBuild(
+    engine.build({ champion: 'yunara', level: 18, items, runes: [runeId(keystone)] }),
+    target, { duration: 10, registry: engine.registry }).burstDamage;
+  assert.ok(burstOf('Press the Attack') > burstOf('Lethal Tempo'),
+    'Press the Attack should out-burst a rune that has not finished ramping');
 });

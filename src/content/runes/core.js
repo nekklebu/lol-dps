@@ -117,9 +117,10 @@ add({
 
     return {
       onBuild(u) {
-        // Lethal Tempo gains one stack per attack, so a short fight reaches
-        // fewer than the maximum.
-        u.stats.add('attackSpeedPct', perStack * u.reachableStacks(maxStacks, 1));
+        // Lethal Tempo gains one stack per attack and the buff is live for the
+        // whole fight, so what matters is the average across it, not the count
+        // standing at the end.
+        u.stats.add('attackSpeedPct', perStack * u.averageStacks(maxStacks, 1));
       },
       /**
        * At max stacks, every attack deals bonus adaptive damage, increased by
@@ -240,7 +241,7 @@ add({
          */
         const perEvent = isRanged(u) ? 1 : 2;
         const stacks = u.config?.conquerorStacks
-          ?? u.reachableStacks(maxStacks, perEvent);
+          ?? u.averageStacks(maxStacks, perEvent);
         const force = perStack * stacks;
         if (adaptiveType(u) === 'physical') u.stats.add('attackDamage', force);
         else u.stats.add('abilityPower', force * ADAPTIVE_AP_PER_AD);

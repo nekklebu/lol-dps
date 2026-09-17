@@ -157,8 +157,26 @@ export class Registry {
     return out;
   }
 
-  /** Ability semantics for a slot, or a derived default when unmodelled. */
+  /**
+   * Ability semantics for a slot, or a derived default when unmodelled.
+   *
+   * Memoised because it is read on hot paths rather than at setup: `ammoOf`
+   * consults it for every slot on every simulation step, so a 10-second
+   * simulation was deriving 2410 specs -- re-running the variant filters and
+   * rebuilding the hit arrays each time -- to read a `charges` key that one
+   * champion in the dataset declares.
+   */
   abilitySpec(alias, slot) {
+    const key = `${alias}:${slot}`;
+    if (this.#specCache.has(key)) return this.#specCache.get(key);
+    const built = this.#buildAbilitySpec(alias, slot);
+    this.#specCache.set(key, built);
+    return built;
+  }
+
+  #specCache = new Map();
+
+  #buildAbilitySpec(alias, slot) {
     const spec = this.abilities.get(alias);
     /*
      * Follow-up hits apply to hand-specced slots as well as derived ones. Jax's
@@ -176,17 +194,24 @@ export class Registry {
 
     let hand = spec?.abilities?.[slot];
     /*
-     * A spec that declares mechanics but no `hits` key is a *partial*: it
-     * describes how the ability is gated or triggered and leaves the damage to
-     * the derived path. Without this, declaring Bel'Veth's six directional
-     * charges silently deleted her Q damage, because a hand spec makes the
-     * derived path unreachable and `hand.hits` was simply undefined.
+     * A spec marked `derivesDamage` is a *partial*: it describes how the
+     * ability is gated or triggered and leaves the damage to the derived path.
+     * Without it, declaring Bel'Veth's six directional charges silently
+     * deleted her Q damage, because a hand spec makes the derived path
+     * unreachable and `hand.hits` was simply undefined.
      *
-     * `hits: []` is a different statement -- an explicit "this deals no
-     * damage" -- so only an omitted key falls through.
+     * The marker is explicit rather than inferred from a missing `hits` key.
+     * An effect-only spec has no `hits` either -- Mordekaiser's Darkness Rise
+     * and Yunara's crit magic damage are both written that way -- and treating
+     * those as partials would hang auto-derived damage off a slot that already
+     * contributes through its `effect` hook, counting the same damage twice
+     * with nothing in the output to say so.
      */
-    const partial = hand && hand.hits === undefined ? hand : null;
-    if (partial) hand = null;
+    const partial = hand?.derivesDamage ? hand : null;
+    if (partial) {
+      hand = null;
+      this.#checkCharges(alias, slot, partial);
+    }
 
     if (hand) {
       /*
@@ -224,9 +249,19 @@ export class Registry {
     // Correct for a large share of abilities and explicitly low-confidence.
     const champ = this.dataset.champions[alias];
     const spell = slot === 'p' ? champ?.passive : champ?.spells?.find((s) => s.slot === slot);
-    if (!spell) return null;
-    const primary = spell.damageCalcs[0];
-    if (!primary) return null;
+    const primary = spell?.damageCalcs?.[0];
+    /*
+     * A partial still has to survive a slot the derived path cannot fill. 140
+     * of the 692 spell slots in the dataset publish no damage calculations at
+     * all, and returning null for those threw the declared mechanics away --
+     * so an ability whose charges had been spelled out by hand went straight
+     * back to being rate-limited by the lockout cooldown those charges exist
+     * to correct, silently and only on the slots nobody was looking at.
+     */
+    if (!spell || !primary) {
+      if (!partial) return null;
+      return { ...partial, hits: extraHits, confidence: CONFIDENCE.DERIVED };
+    }
 
     /*
      * Second casts the derived path would otherwise drop: it takes only the
@@ -266,6 +301,32 @@ export class Registry {
       confidence: CONFIDENCE.DERIVED,
       derivedFrom: spell.damageCalcs.map((c) => c.name),
     };
+  }
+
+  /**
+   * A partial that names a data value for its recharge has to be able to find
+   * it.
+   *
+   * Read raw, a renamed or dropped data value yields a recharge of zero --
+   * charges that never come back, for the rest of that fight and every fight
+   * after it, with nothing said. `dv()` in src/content/schema.js exists to turn
+   * exactly that into a loud error; this applies the same rule to the one such
+   * lookup that happens outside a spec's own `build`. It runs once per slot
+   * because `abilitySpec` is memoised.
+   */
+  #checkCharges(alias, slot, partial) {
+    const from = partial.charges?.rechargeFrom;
+    if (!from) return;
+    const champ = this.dataset.champions[alias];
+    const spell = slot === 'p' ? champ?.passive : champ?.spells?.find((s) => s.slot === slot);
+    const arr = spell?.dataValues?.[from];
+    if (Array.isArray(arr) && arr.length) return;
+    this.warnings.push({
+      kind: 'abilities',
+      id: `${alias}.${slot}`,
+      issue: `Data value "${from}" not present this patch, so the charge recharge `
+        + 'rate is unknown and the ability will never regain a charge',
+    });
   }
 
   /**

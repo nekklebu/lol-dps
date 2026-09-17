@@ -34,6 +34,30 @@ import { defineAbilities } from '../schema.js';
 const SPECS = [];
 const add = (spec) => { SPECS.push(defineAbilities(spec)); };
 
+/* ══════════════════════════════════════════════════ charge-gated abilities */
+
+add({
+  champion: 'belveth',
+  abilities: {
+    /*
+     * Void Surge dashes once per side, six sides, each on its own cooldown.
+     * Riot publishes that as `PerSideCooldown` and leaves the cooldown field
+     * holding only the 1s lockout between dashes, so reading the cooldown
+     * alone gave her eleven casts in ten seconds. Six charges recharging on
+     * the published per-side timer is the real rate.
+     *
+     * `derivesDamage` because this spec declares only the gate: the damage
+     * itself is auto-derived like any unspecced slot. Without the marker a
+     * hand spec makes the derived path unreachable and the Q deals nothing.
+     *
+     * `PerSideCDAttackSpeedMultiplier` shortens that recharge with bonus
+     * attack speed and is deliberately not applied: it would only add casts,
+     * and the conservative rate is the one to hold until it can be measured.
+     */
+    q: { derivesDamage: true, charges: { max: 6, rechargeFrom: 'PerSideCooldown' } },
+  },
+});
+
 /* ═══════════════════════════════════════════════════════ crit marksmen */
 
 add({

@@ -50,9 +50,11 @@ add({
     return {
       onBuild(u) {
         // Seething Strike gains one stack per attack, so how much of the bonus
-        // is realised depends on how long the fight runs.
+        // is realised depends on how long the fight runs -- and the buff is
+        // live throughout it, so the average across the window is the honest
+        // figure rather than the count standing at the end.
         u.stats.add('attackSpeedPct',
-          dv.AttackSpeedPerStack * u.reachableStacks(dv.MaxStacks, 1));
+          dv.AttackSpeedPerStack * u.averageStacks(dv.MaxStacks, 1));
       },
       onHit: () => [damage({ amount: dv.OnHitDamage, type: 'magic', source: 'Wrath' })],
       /** Fully stacked, every third attack applies on-hit effects twice. */

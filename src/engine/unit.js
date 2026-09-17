@@ -13,16 +13,22 @@ import { evalCalculation } from '../data/calc.js';
  */
 /**
  * At or below this, a published cooldown is a cast lockout rather than a rate.
- * The roster has a clean gap: 657 of 672 abilities sit above 1 second.
+ * The roster has a clean gap: of the 672 abilities that publish a cooldown at
+ * all, 651 sit above 1 second, 6 sit at exactly 1.0 and 15 sit below it.
  *
  * The boundary is inclusive because exactly 1.0 is where Riot parks a lockout
  * it does not otherwise express. Bel'Veth is the whole of the difference: Void
  * Surge has six directional cooldowns and Endless Banquet needs a Void Coral,
- * and neither is published, so both shipped as a flat 1.0 and were read as
- * eleven casts in ten seconds -- more casting than the window holds. The four
- * other abilities sitting at exactly 1.0 are gated by mana or charges, which
- * are published, so they are unaffected: Kog'Maw's Living Artillery really is
- * castable every second and stays that way.
+ * and neither is published. Endless Banquet ships as a flat 1.0; Void Surge
+ * ships [4, 4, 3.25, 2.5, 1.75, 1, 1] and reaches the lockout only at rank 5.
+ * Read literally, both gave eleven casts in ten seconds -- more casting than
+ * the window holds. The four other abilities sitting at exactly 1.0 are gated
+ * by mana or charges, which are published, so they are unaffected: Kog'Maw's
+ * Living Artillery really is castable every second and stays that way.
+ *
+ * Because the lockout can be a property of one *rank* rather than the whole
+ * ability, `isResourceGated` tests the cooldown at the rank being evaluated
+ * rather than the minimum across the array.
  */
 const MIN_REAL_COOLDOWN = 1;
 
@@ -302,12 +308,31 @@ export class Unit {
    * `Infinity` means unconstrained -- no cost, or a resource the model does not
    * track, in which case the caller decides what to do.
    */
+  /**
+   * Read a per-rank array at this slot's rank.
+   *
+   * Riot ships two shapes and every rank lookup has to pick the right one: a
+   * 7-entry array indexed by rank directly (index 0 unused), and a 6-entry
+   * array indexed by `rank - 1`. Every one of the 568 cost arrays in the
+   * dataset is the 6-entry shape, and `castsAffordable` indexed them by rank --
+   * so it charged every costed ability the *next* rank's mana, at every rank,
+   * and understated the cast budget for the entire roster.
+   *
+   * Clamping at zero matters because a slot legitimately sits at rank 0:
+   * `ranksAtLevel` leaves R unlearned until level 6, and a bare `rank - 1`
+   * indexed off the front of the array.
+   */
+  atRank(arr, slot) {
+    if (!Array.isArray(arr) || !arr.length) return 0;
+    const rank = this.rankOf(slot);
+    const i = arr.length >= 7 ? rank : rank - 1;
+    return arr[Math.max(0, Math.min(i, arr.length - 1))] ?? 0;
+  }
+
   /** A slot's charge system, or null when it has none. */
   ammoOf(slot) {
     const spell = this.spell(slot);
-    const rank = this.ranks?.[slot] ?? 1;
-    const at = (arr) => (Array.isArray(arr) && arr.length
-      ? arr[Math.min(arr.length >= 7 ? rank : rank - 1, arr.length - 1)] : 0);
+    const at = (arr) => this.atRank(arr, slot);
     let max = at(spell?.maxAmmo);
     let recharge = at(spell?.ammoRechargeTime);
     /*
@@ -323,6 +348,13 @@ export class Unit {
       const charges = this.registry?.abilitySpec(this.champion.alias, slot)?.charges;
       if (charges?.max > 0) {
         max = charges.max;
+        /*
+         * A named data value that has gone away is patch drift, not a recharge
+         * of zero. `Registry.abilitySpec` records that as a warning when it
+         * resolves the spec, so it surfaces instead of silently pinning the
+         * ability at its starting charges for the rest of the fight; the
+         * fallback here stays conservative rather than inventing a rate.
+         */
         recharge = charges.rechargeFrom
           ? at(spell?.dataValues?.[charges.rechargeFrom]) : 0;
       }
@@ -332,10 +364,6 @@ export class Unit {
   }
 
   chargeLimitedCasts(slot, { duration = this.config.duration } = {}) {
-    const spell = this.spell(slot);
-    const rank = this.ranks?.[slot] ?? 1;
-    const at = (arr) => (Array.isArray(arr) && arr.length
-      ? arr[Math.min(arr.length >= 7 ? rank : rank - 1, arr.length - 1)] : 0);
     const ammo = this.ammoOf(slot);
     if (!ammo) return Infinity;
     // Start full, then regain one per recharge period inside the window.
@@ -344,9 +372,7 @@ export class Unit {
 
   castsAffordable(slot, { duration = this.config.duration } = {}) {
     const spell = this.spell(slot);
-    const cost = spell?.cost?.length
-      ? spell.cost[Math.min(spell.cost.length - 1, this.ranks?.[slot] ?? 1)] ?? 0
-      : 0;
+    const cost = this.atRank(spell?.cost, slot);
     if (!(cost > 0)) return Infinity;
     if ((this.champion.resource ?? '').toLowerCase() !== 'mana') return Infinity;
     const pool = this.stats.totalOf('mana');
@@ -364,17 +390,75 @@ export class Unit {
    */
   isResourceGated(slot) {
     const spell = this.spell(slot);
-    const cds = (spell?.cooldown ?? []).filter((v) => v > 0);
-    if (!cds.length || Math.min(...cds) > MIN_REAL_COOLDOWN) return false;
+    /*
+     * The cooldown at the rank being evaluated, not the minimum across the
+     * whole array. Void Surge ships a genuine 4-second cooldown at rank 1 and
+     * only reaches the 1-second lockout at rank 5, so taking the minimum
+     * declared it lockout-gated at every rank -- clamping a rank-1 cast budget
+     * the data expresses perfectly well, in exactly the sub-18 evaluations
+     * (lane matchups, power spikes) that `ranksAtLevel` exists to get right.
+     */
+    const published = this.atRank(spell?.cooldown, slot);
+    if (!(published > 0) || published > MIN_REAL_COOLDOWN) return false;
     // Charges are published, so the real rate is known and this is not a gap.
     if (Number.isFinite(this.chargeLimitedCasts(slot))) return false;
     const cost = (spell?.cost ?? []).filter((v) => v > 0);
     return cost.length === 0;
   }
 
+  /**
+   * How many casts of a slot fit in a window.
+   *
+   * Three limits, and the cooldown is only one of them:
+   *
+   *  - the cooldown itself;
+   *  - the mana it costs, which was not modelled at all, so a mage's ceiling
+   *    ignored their mana pool entirely;
+   *  - whether the published cooldown is real. Rengar's abilities and Teemo's
+   *    Noxious Trap ship a 0.25s cooldown because ferocity and charges are the
+   *    actual gate, which let them cast 41 times in ten seconds and put them at
+   *    the top of the roster by a factor of three.
+   *
+   * It lives here rather than inline in the ceiling because the ceiling is not
+   * the only caller: a regression test asserts an invariant over it for the
+   * whole roster, and a copy of the formula there is a copy that can drift into
+   * silently guarding code that no longer runs.
+   */
+  castsInWindow(slot, { duration = this.config.duration } = {}) {
+    if (this.isResourceGated(slot)) return 1;
+    const cd = this.cooldownOf(slot);
+    const byCooldown = Math.max(1, cd > 0 ? Math.floor(duration / cd) + 1 : 1);
+    return Math.max(1, Math.min(
+      byCooldown,
+      this.chargeLimitedCasts(slot, { duration }),
+      this.castsAffordable(slot, { duration })));
+  }
+
   reachableStacks(maxStacks, perEvent = 1, { duration = this.config.duration } = {}) {
     const attacks = Math.max(1, Math.floor(duration * this.stats.totalAttackSpeed()));
     return Math.max(0, Math.min(maxStacks, attacks * perEvent));
+  }
+
+  /**
+   * Stacks averaged across the window, for a ramping buff applied as a static
+   * stat.
+   *
+   * `reachableStacks` answers "how many by the end", which is the right
+   * question for a cap and the wrong one for a buff that is live for the whole
+   * fight. Applying the endpoint from the first attack gave Lethal Tempo six
+   * stacks of attack speed on the opening auto of a three-second window -- the
+   * exact ramp the rune is built around, modelled as instant, which let it win
+   * burst comparisons it should lose badly.
+   *
+   * A stack is gained per attack, so attack `i` is worth `min(i * perEvent,
+   * maxStacks)`. Over a long fight this converges on the maximum, which is why
+   * it barely moves sustained damage and moves burst a lot.
+   */
+  averageStacks(maxStacks, perEvent = 1, { duration = this.config.duration } = {}) {
+    const attacks = Math.max(1, Math.floor(duration * this.stats.totalAttackSpeed()));
+    let sum = 0;
+    for (let i = 1; i <= attacks; i++) sum += Math.min(i * perEvent, maxStacks);
+    return Math.max(0, sum / attacks);
   }
 
   /**

@@ -79,24 +79,47 @@ export function placementOf(placement, id, preferRow = null) {
  * pool search illegal is exactly what makes a per-slot choice correct here.
  */
 function bestPageForPair(ctx, primary, secondary) {
-  const { engine, champion, target, items, level, duration, rotation, obj, baseline, modelled } = ctx;
+  const {
+    engine, champion, target, items, level, duration, rotation, obj, baseline,
+    modelled, config,
+  } = ctx;
   const { byTree } = ctx.index;
   const canUse = (id) => modelled.has(id);
 
   const make = (runes) => new Unit({
-    dataset: engine.dataset, registry: engine.registry, champion, level, items, runes,
-    config: { ...(p.config ?? {}), duration },
+    dataset: engine.dataset, registry: engine.registry, champion, level, items, runes, config,
   });
+  /*
+   * `-Infinity` is reserved for a rune that genuinely cannot be evaluated --
+   * a modelling gap in the content layer, which is a real answer about that
+   * rune. A ReferenceError or a TypeError is not that: it is a bug in this
+   * file, and swallowing it makes the two indistinguishable.
+   *
+   * That is how the previous defect survived. `make` read `p.config` from a
+   * scope with no `p`, so every call threw into this catch and every rune
+   * scored -Infinity. No candidate ever beat another, `pickBest` took whichever
+   * came first in each row, and the optimiser returned a legal-looking page it
+   * had never actually scored -- with the objective making no difference to the
+   * result. Letting programmer errors through means the next one fails loudly
+   * on the first call instead of hiding behind a plausible page.
+   */
+  const evaluated = new Map();
   const score = (runes) => {
+    const key = [...runes].sort((a, b) => a - b).join(',');
+    if (evaluated.has(key)) return evaluated.get(key);
+    let value;
     try {
-      return obj.score(
+      value = obj.score(
         evaluateBuild(make(runes), target, {
           duration, rotation, registry: engine.registry,
         }),
         baseline);
-    } catch {
-      return -Infinity;
+    } catch (e) {
+      if (e instanceof ReferenceError || e instanceof TypeError || e instanceof SyntaxError) throw e;
+      value = -Infinity;
     }
+    evaluated.set(key, value);
+    return value;
   };
 
   const chosen = [];
@@ -111,7 +134,18 @@ function bestPageForPair(ctx, primary, secondary) {
    * shard instead of three -- pages no player could equip, and which understated
    * the build by whatever those slots were worth.
    */
-  const pickBest = (candidates, { mustPick = true } = {}) => {
+  /**
+   * The pool behind each chosen slot, so a slot can be re-picked later, and
+   * the row each slot currently occupies.
+   *
+   * A secondary slot stores `null` for its pool: it ranges over all three
+   * minor rows rather than the one it happens to hold, because *which* two
+   * rows the secondary uses is itself a greedy choice and has to be revisable.
+   */
+  const slotPools = [];
+  const slotRows = [];
+  const secondarySlots = [];
+  const pickBest = (candidates, { mustPick = true, row = null } = {}) => {
     let best = null;
     for (const id of candidates) {
       if (!canUse(id) || chosen.includes(id)) continue;
@@ -121,14 +155,16 @@ function bestPageForPair(ctx, primary, secondary) {
     if (!best) return null;
     if (mustPick || best.score > score(chosen)) {
       chosen.push(best.id);
+      slotPools.push(candidates);
+      slotRows.push(row);
       return best.id;
     }
     return null;
   };
 
   // Primary: keystone, then one rune from each minor row.
-  pickBest(byTree.get(primary).rows.get(KEYSTONE_ROW) ?? []);
-  for (const row of MINOR_ROWS) pickBest(byTree.get(primary).rows.get(row) ?? []);
+  pickBest(byTree.get(primary).rows.get(KEYSTONE_ROW) ?? [], { row: KEYSTONE_ROW });
+  for (const row of MINOR_ROWS) pickBest(byTree.get(primary).rows.get(row) ?? [], { row });
 
   // Secondary: two runes from two different minor rows, never a keystone.
   const secondaryRows = MINOR_ROWS.map((row) => ({
@@ -146,7 +182,10 @@ function bestPageForPair(ctx, primary, secondary) {
       }
     }
     if (best) {
+      secondarySlots.push(chosen.length);
       chosen.push(best.id);
+      slotPools.push(null);
+      slotRows.push(best.row);
       usedSecondaryRows.add(best.row);
     }
   }
@@ -158,6 +197,14 @@ function bestPageForPair(ctx, primary, secondary) {
    * are allowed, unlike the unique rune slots above.
    */
   const shards = [];
+  const shardPools = [];
+  /*
+   * The row each chosen shard actually came from, rather than its position in
+   * the list. A row with no usable candidate shifts every later shard down one
+   * place, and reporting `SHARD_ROWS[i]` then labelled them with rows they do
+   * not occupy.
+   */
+  const shardRows = [];
   for (const row of SHARD_ROWS) {
     const candidates = byTree.get(primary).rows.get(row) ?? [];
     let best = null;
@@ -166,11 +213,87 @@ function bestPageForPair(ctx, primary, secondary) {
       const s = score([...chosen, ...shards, id]);
       if (!best || s > best.score) best = { id, row, score: s };
     }
-    if (best) shards.push(best.id);
+    if (best) { shards.push(best.id); shardPools.push(candidates); shardRows.push(row); }
   }
 
+  /*
+   * Coordinate ascent over the finished page.
+   *
+   * Each slot above is scored against a page that does not exist yet: the
+   * keystone is chosen before a single minor rune supports it, so a keystone
+   * that is strongest alone wins over one that is strongest in company. That
+   * picked Press the Attack over Hail of Blades on a build whose finished page
+   * prefers Hail of Blades by a clear margin.
+   *
+   * Re-picking every slot against the complete page, until nothing moves,
+   * removes the ordering bias. A swap is only taken on a strict improvement,
+   * so the page score rises monotonically and the pass cannot cycle; the cap
+   * bounds the work rather than guarding against a loop.
+   */
+  const refineOnce = () => {
+    let moved = false;
+    /*
+     * The page only changes when a swap is accepted, so the incumbent score is
+     * carried rather than recomputed for each slot in turn. Re-deriving it nine
+     * times a pass was 41% of the optimiser's evaluations, and each one is a
+     * fresh `Unit` and a full metrics pass.
+     */
+    let current = score([...chosen, ...shards]);
+    for (let i = 0; i < chosen.length; i++) {
+      /*
+       * A secondary slot ranges over all three minor rows, not merely the row
+       * it happens to hold. Which two rows the secondary uses was decided
+       * greedily against a half-built page -- the very bias this pass exists to
+       * remove -- so leaving the row fixed would only half-correct it. The
+       * other secondary slot's row stays off limits, because no page may take
+       * two runes from one row.
+       */
+      const isSecondary = secondarySlots.includes(i);
+      const blocked = isSecondary
+        ? slotRows[secondarySlots.find((j) => j !== i)] : null;
+      const pool = isSecondary
+        ? secondaryRows.flatMap(({ row, ids }) => (
+          row === blocked ? [] : ids.map((id) => ({ id, row }))))
+        : (slotPools[i] ?? []).map((id) => ({ id, row: slotRows[i] }));
+
+      let best = { id: chosen[i], row: slotRows[i], score: current };
+      for (const { id, row } of pool) {
+        if (!canUse(id)) continue;
+        if (chosen.some((c, j) => j !== i && c === id)) continue;
+        const trial = [...chosen];
+        trial[i] = id;
+        const s = score([...trial, ...shards]);
+        if (s > best.score) best = { id, row, score: s };
+      }
+      if (best.id !== chosen[i]) {
+        chosen[i] = best.id;
+        slotRows[i] = best.row;
+        current = best.score;
+        moved = true;
+      }
+    }
+    for (let i = 0; i < shards.length; i++) {
+      const pool = shardPools[i] ?? [];
+      let best = { id: shards[i], score: current };
+      for (const id of pool) {
+        if (!canUse(id)) continue;
+        const trial = [...shards];
+        trial[i] = id;
+        const s = score([...chosen, ...trial]);
+        if (s > best.score) best = { id, score: s };
+      }
+      if (best.id !== shards[i]) {
+        shards[i] = best.id;
+        current = best.score;
+        moved = true;
+      }
+    }
+    return moved;
+  };
+  for (let pass = 0; pass < 4 && refineOnce(); pass++) { /* until stable */ }
+
   const runes = [...chosen, ...shards];
-  return { runes, shardRows: shards.map((id, i) => SHARD_ROWS[i]), score: score(runes), primary, secondary };
+  return { runes, shardRows, score: score(runes), primary, secondary };
 }
 
 /**
@@ -190,13 +313,22 @@ export function optimizeRunePage(p) {
   const index = buildRuneIndex(dataset);
   const modelled = new Set(selectableRunes(dataset, registry));
 
-  const baseline = evaluateBuild(
-    new Unit({ dataset, registry, champion, level, items, runes: [], config: { ...(p.config ?? {}), duration } }),
-    target, { duration, rotation, registry });
+  /*
+   * Situational context, named once. It has to reach the scorer as well as the
+   * baseline and the final build: the scorer reads it to construct every
+   * candidate unit, and reaching for the caller's argument object from that
+   * scope threw on every single call. Three hand-written copies of
+   * `{ ...(p.config ?? {}), duration }` are what let the three drift apart in
+   * the first place.
+   */
+  const config = { ...(p.config ?? {}), duration };
+  const build = (runes) => new Unit({ dataset, registry, champion, level, items, runes, config });
+
+  const baseline = evaluateBuild(build([]), target, { duration, rotation, registry });
 
   const ctx = {
     engine, champion, target, items, level, duration, rotation,
-    obj, baseline, modelled, index,
+    obj, baseline, modelled, index, config,
   };
 
   const trees = [...index.byTree.keys()];
@@ -209,10 +341,7 @@ export function optimizeRunePage(p) {
     }
   }
 
-  const finalUnit = new Unit({
-    dataset, registry, champion, level, items, runes: best.runes, config: { ...(p.config ?? {}), duration },
-  });
-  const metrics = evaluateBuild(finalUnit, target, { duration, rotation, registry });
+  const metrics = evaluateBuild(build(best.runes), target, { duration, rotation, registry });
 
   return {
     objective,
@@ -250,13 +379,25 @@ export function optimizeRunePage(p) {
   };
 }
 
-/** Validate that a page could actually be equipped. */
+/**
+ * Validate that a page could actually be equipped.
+ *
+ * Both halves of "equippable" are checked. The upper bounds -- two keystones,
+ * three trees, two runes from one row -- reject a page that takes too much; the
+ * counts below reject one that takes too little. Only the first half existed,
+ * so an empty array, a lone keystone, and six minors with no keystone and no
+ * shards all validated clean. That is not a theoretical gap: the module's own
+ * docstring names "no shards and missing rows" as a failure this is here to
+ * catch, and a caller using it to decide which pages are legal rivals was
+ * quietly admitting keystone-less pages as though a player could equip them.
+ */
 export function validateRunePage(dataset, runeIds) {
   const { placement } = buildRuneIndex(dataset);
   const problems = [];
   const trees = new Set();
   const keystones = [];
   const rowsByTree = new Map();
+  let shardCount = 0;
 
   for (const id of runeIds) {
     const place = placementOf(placement, id);
@@ -268,7 +409,7 @@ export function validateRunePage(dataset, runeIds) {
     if (place.row === KEYSTONE_ROW) keystones.push(id);
     // Shard rows are slots rather than exclusive choices, so they are not
     // subject to the one-per-row rule that governs keystone and minor rows.
-    if (SHARD_ROWS.includes(place.row)) continue;
+    if (SHARD_ROWS.includes(place.row)) { shardCount += 1; continue; }
     const key = `${place.style}:${place.row}`;
     rowsByTree.set(key, (rowsByTree.get(key) ?? 0) + 1);
   }
@@ -277,6 +418,16 @@ export function validateRunePage(dataset, runeIds) {
   if (trees.size > 2) problems.push(`${trees.size} trees used; only two are allowed`);
   for (const [key, count] of rowsByTree) {
     if (count > 1) problems.push(`${count} runes taken from row ${key}`);
+  }
+
+  // A page is keystone + three primary minors + two secondary minors + three
+  // shards. Anything short of that is a page no player could equip either.
+  const minors = [...rowsByTree.values()].reduce((a, b) => a + b, 0) - keystones.length;
+  if (keystones.length < 1) problems.push('no keystone; a page must take exactly one');
+  if (trees.size < 2) problems.push(`${trees.size} trees used; a page must take two`);
+  if (minors !== 5) problems.push(`${minors} minor runes; a page takes five (three primary, two secondary)`);
+  if (shardCount !== SHARD_ROWS.length) {
+    problems.push(`${shardCount} stat shards; a page takes ${SHARD_ROWS.length}, one per shard row`);
   }
   return problems;
 }

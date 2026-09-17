@@ -104,26 +104,9 @@ export function potentialDamage(unit, target, opts = {}) {
     // Attack-driven abilities are counted with the auto-attack chain instead.
     const attackDriven = spec.everyNthAttack || spec.onHitWhileActive;
     const cd = unit.cooldownOf(slot);
-    /*
-     * How many casts fit. Three limits, and the cooldown is only one of them:
-     *
-     *  - the cooldown itself;
-     *  - the mana it costs, which was not modelled at all, so a mage's ceiling
-     *    ignored their mana pool entirely;
-     *  - whether the published cooldown is real. Rengar's abilities and Teemo's
-     *    Noxious Trap ship a 0.25s cooldown because ferocity and charges are the
-     *    actual gate, which let them cast 41 times in ten seconds and put them
-     *    at the top of the roster by a factor of three.
-     */
-    const byCooldown = Math.max(1, cd > 0 ? Math.floor(duration / cd) + 1 : 1);
-    const casts = attackDriven
-      ? 0
-      : unit.isResourceGated(slot)
-        ? 1
-        : Math.max(1, Math.min(
-          byCooldown,
-          unit.chargeLimitedCasts(slot, { duration }),
-          unit.castsAffordable(slot, { duration })));
+    // How many casts fit: cooldown, mana and whether the published cooldown is
+    // real at all. See `Unit.castsInWindow` for why each limit is there.
+    const casts = attackDriven ? 0 : unit.castsInWindow(slot, { duration });
 
     const targets = aoe ? expectedTargets(spell.aoe, opts) : 1;
 
