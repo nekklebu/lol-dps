@@ -7,7 +7,7 @@
   :root {
     --ground:   #eff1f3;
     --surface:  #ffffff;
-    --raised:   #f7f8f9;
+    --raised:   #f6f7f9;
     --ink:      #161a20;
     --muted:    #5c6470;
     --faint:    #8d95a1;
@@ -16,7 +16,7 @@
     --accent:   #8a6d24;
     --accent-bg:#f3ecd9;
     --best:     #2f7d4f;
-    --best-bg:  #e3f1e8;
+    --best-bg:  #e6f2ea;
     --warn:     #a8512c;
 
     --t-precision:   #a8842f;
@@ -31,363 +31,296 @@
 
     --font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
     --font-body: 'IBM Plex Sans', system-ui, sans-serif;
-    --font-num: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-
-    --r: 4px;
+    --font-num: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+    --r: 5px;
   }
 
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --ground:   #0d1015;
-      --surface:  #14181f;
-      --raised:   #1a1f27;
-      --ink:      #e4e8ee;
-      --muted:    #8d96a4;
-      --faint:    #69717e;
-      --line:     #242a34;
-      --line-soft:#1d222a;
-      --accent:   #c9a961;
-      --accent-bg:#2a2415;
-      --best:     #4fa877;
-      --best-bg:  #16281f;
-      --warn:     #d1795a;
-
-      --t-precision:   #c9a961;
-      --t-domination:  #d6615c;
-      --t-sorcery:     #7e8ce0;
-      --t-resolve:     #5aa972;
-      --t-inspiration: #46a8bb;
-
-      --phys: #d68a5e;
-      --mag:  #7e8ce0;
-      --true: #9aa3b1;
+      --ground:#0d1015; --surface:#14181f; --raised:#1a1f27;
+      --ink:#e4e8ee; --muted:#8d96a4; --faint:#69717e;
+      --line:#242a34; --line-soft:#1d222a;
+      --accent:#c9a961; --accent-bg:#2a2415;
+      --best:#4fa877; --best-bg:#16281f; --warn:#d1795a;
+      --t-precision:#c9a961; --t-domination:#d6615c; --t-sorcery:#7e8ce0;
+      --t-resolve:#5aa972; --t-inspiration:#46a8bb;
+      --phys:#d68a5e; --mag:#7e8ce0; --true:#9aa3b1;
     }
   }
-
   :root[data-theme="dark"] {
-    --ground:   #0d1015;
-    --surface:  #14181f;
-    --raised:   #1a1f27;
-    --ink:      #e4e8ee;
-    --muted:    #8d96a4;
-    --faint:    #69717e;
-    --line:     #242a34;
-    --line-soft:#1d222a;
-    --accent:   #c9a961;
-    --accent-bg:#2a2415;
-    --best:     #4fa877;
-    --best-bg:  #16281f;
-    --warn:     #d1795a;
-
-    --t-precision:   #c9a961;
-    --t-domination:  #d6615c;
-    --t-sorcery:     #7e8ce0;
-    --t-resolve:     #5aa972;
-    --t-inspiration: #46a8bb;
-
-    --phys: #d68a5e;
-    --mag:  #7e8ce0;
-    --true: #9aa3b1;
+    --ground:#0d1015; --surface:#14181f; --raised:#1a1f27;
+    --ink:#e4e8ee; --muted:#8d96a4; --faint:#69717e;
+    --line:#242a34; --line-soft:#1d222a;
+    --accent:#c9a961; --accent-bg:#2a2415;
+    --best:#4fa877; --best-bg:#16281f; --warn:#d1795a;
+    --t-precision:#c9a961; --t-domination:#d6615c; --t-sorcery:#7e8ce0;
+    --t-resolve:#5aa972; --t-inspiration:#46a8bb;
+    --phys:#d68a5e; --mag:#7e8ce0; --true:#9aa3b1;
   }
 
   * { box-sizing: border-box; }
-
   body {
-    background: var(--ground);
-    color: var(--ink);
-    font-family: var(--font-body);
-    font-size: 13px;
-    line-height: 1.45;
-    margin: 0;
+    background: var(--ground); color: var(--ink);
+    font-family: var(--font-body); font-size: 13px; line-height: 1.5; margin: 0;
   }
+  .wrap { padding-inline: 16px; max-width: 1180px; margin-inline: auto; }
 
   .label {
-    font-family: var(--font-label);
-    text-transform: uppercase;
-    letter-spacing: .07em;
-    font-weight: 600;
-    color: var(--muted);
-    font-size: 12px;
+    font-family: var(--font-label); text-transform: uppercase;
+    letter-spacing: .07em; font-weight: 600; color: var(--muted); font-size: 12px;
   }
-
   .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 
-  /* ── top bar ─────────────────────────────────────────────── */
-  header {
-    position: sticky;
-    top: env(safe-area-inset-top, 0px);
-    z-index: 20;
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
-  }
-
-  .bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 14px;
-    padding-block: 10px;
-    padding-inline: 16px;
-  }
-
-  .brand { display: flex; align-items: baseline; gap: 9px; margin-right: auto; }
-  .brand h1 {
-    font-family: var(--font-label);
-    font-size: 21px;
-    font-weight: 700;
-    letter-spacing: .02em;
-    margin: 0;
-    text-transform: uppercase;
+  /* ── masthead ─────────────────────────────────────────── */
+  header { background: var(--surface); border-bottom: 1px solid var(--line); }
+  .masthead { padding-block: 14px 12px; }
+  .title-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  h1 {
+    font-family: var(--font-label); font-size: 24px; font-weight: 700;
+    letter-spacing: .02em; text-transform: uppercase; margin: 0;
   }
   .chip {
-    font-family: var(--font-num);
-    font-size: 11px;
-    color: var(--accent);
-    background: var(--accent-bg);
-    border-radius: var(--r);
-    padding: 2px 6px;
-    white-space: nowrap;
+    font-family: var(--font-num); font-size: 11px; color: var(--accent);
+    background: var(--accent-bg); border-radius: var(--r); padding: 2px 7px;
   }
+  .standfirst { color: var(--muted); margin: 5px 0 0; max-width: 66ch; }
 
+  .context {
+    display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center;
+    padding-block: 9px; border-top: 1px solid var(--line-soft); margin-top: 11px;
+  }
   .field { display: flex; align-items: center; gap: 6px; }
-  .field > .label { white-space: nowrap; }
+  .field .label { white-space: nowrap; }
+  .suffix { color: var(--faint); font-size: 11px; font-family: var(--font-num); }
 
   input, select, button {
-    font-family: var(--font-body);
-    font-size: 13px;
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r);
-    padding: 4px 6px;
+    font-family: var(--font-body); font-size: 13px; color: var(--ink);
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--r); padding: 4px 7px;
   }
-  input.num, select.num { font-family: var(--font-num); }
+  input[type=number] { font-family: var(--font-num); width: 62px; }
   input:focus-visible, select:focus-visible, button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    outline: 2px solid var(--accent); outline-offset: 1px;
   }
-  input[type=number] { width: 64px; }
-
-  button {
-    cursor: pointer;
-    font-weight: 500;
-    background: var(--raised);
-  }
+  button { cursor: pointer; font-weight: 500; background: var(--raised); }
   button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-  button:disabled { opacity: .5; cursor: progress; }
-  button.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--surface);
-  }
+  button:disabled { opacity: .55; cursor: progress; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   :root[data-theme="dark"] button.primary { color: #14181f; }
 
-  /* ── board ───────────────────────────────────────────────── */
-  .board {
-    display: flex;
-    gap: 14px;
-    align-items: flex-start;
-    overflow-x: auto;
-    padding-block: 14px 8px;
-    padding-inline: 16px;
+  h2 {
+    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .07em;
+    font-size: 14px; font-weight: 700; margin: 0; color: var(--ink);
+  }
+  .section-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin: 22px 0 9px;
+  }
+  .hint { color: var(--muted); font-size: 12px; max-width: 70ch; margin: 0; }
+
+  /* ── scoreboard ───────────────────────────────────────── */
+  .scoreboard {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--r); overflow-x: auto;
+  }
+  table.score { border-collapse: collapse; width: 100%; min-width: 520px; }
+  table.score th, table.score td {
+    padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line-soft);
+    vertical-align: top;
+  }
+  table.score tr:last-child th, table.score tr:last-child td { border-bottom: 0; }
+  table.score thead th {
+    position: sticky; top: 0; background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .colname {
+    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .05em;
+    font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 7px;
+  }
+  .seat { width: 9px; height: 9px; border-radius: 2px; background: var(--seat); flex: none; }
+  .colsub { font-family: var(--font-num); font-size: 11px; color: var(--faint); font-weight: 400; }
+
+  th.metric-name { width: 34%; min-width: 190px; }
+  .metric-title { font-weight: 600; }
+  .metric-def { color: var(--muted); font-size: 11.5px; line-height: 1.45; margin-top: 1px; }
+
+  td.val { width: 33%; }
+  .big { font-family: var(--font-num); font-size: 19px; font-weight: 600; letter-spacing: -.01em; }
+  .unit { font-family: var(--font-num); font-size: 11px; color: var(--faint); margin-left: 3px; }
+  .bar { height: 5px; background: var(--line-soft); border-radius: 3px; overflow: hidden; margin-top: 5px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--faint); transition: width .25s ease; }
+  td.is-best .big { color: var(--best); }
+  td.is-best .bar i { background: var(--best); }
+  .delta { font-family: var(--font-num); font-size: 11px; color: var(--faint); margin-left: 6px; }
+  .flag {
+    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em;
+    font-size: 10px; font-weight: 700; color: var(--best);
+    background: var(--best-bg); border-radius: 3px; padding: 1px 5px; margin-left: 6px;
   }
 
-  .col {
-    flex: 0 0 328px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r);
-    border-top: 3px solid var(--seat, var(--accent));
-  }
-
-  .col-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 11px;
-    border-bottom: 1px solid var(--line-soft);
-  }
-  .col-head input[type=text] {
-    flex: 1;
-    min-width: 0;
-    font-family: var(--font-label);
-    text-transform: uppercase;
-    letter-spacing: .05em;
-    font-weight: 600;
-    font-size: 14px;
-    border-color: transparent;
-    background: transparent;
-    padding: 2px 4px;
-  }
-  .col-head input[type=text]:hover { border-color: var(--line); }
-  .icon-btn {
-    padding: 2px 7px;
-    line-height: 1.3;
-    color: var(--faint);
-    background: transparent;
-    border-color: transparent;
-  }
-
-  section.pane { padding: 10px 11px; border-bottom: 1px solid var(--line-soft); }
-  .pane-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 7px;
-  }
-
-  .slots { display: grid; gap: 4px; }
-  .slot { display: flex; align-items: center; gap: 6px; }
-  .slot input { flex: 1; min-width: 0; }
-  .slot .g { font-family: var(--font-num); font-size: 11px; color: var(--faint); width: 44px; text-align: right; }
-
-  .runes { display: grid; gap: 4px; }
-  .runes select { width: 100%; }
-  .tree-row { display: flex; align-items: center; gap: 6px; }
-  .tree-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tree, var(--faint)); flex: none; }
-  .shards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
-
-  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-
-  /* ── metrics ─────────────────────────────────────────────── */
-  .metrics { display: grid; gap: 9px; }
-  .metric .top {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .metric .v { font-family: var(--font-num); font-size: 17px; font-weight: 600; }
-  .metric .d { font-family: var(--font-num); font-size: 11px; color: var(--faint); }
-  .metric.is-best .v { color: var(--best); }
-  .metric.is-best .d { color: var(--best); }
-  .track { height: 5px; background: var(--line-soft); border-radius: 3px; overflow: hidden; margin-top: 3px; }
-  .fill { height: 100%; width: 0; background: var(--faint); transition: width .22s ease; }
-  .metric.is-best .fill { background: var(--best); }
-
-  .profile { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 2px; }
+  .profile { display: flex; height: 6px; border-radius: 3px; overflow: hidden; }
   .profile i { display: block; }
-  .legend { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 5px; font-size: 11px; color: var(--muted); }
-  .legend b { font-family: var(--font-num); font-weight: 500; color: var(--ink); }
+  .legend { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 5px; font-size: 11px; color: var(--muted); }
   .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
-
-  .statline {
-    display: flex; flex-wrap: wrap; gap: 4px 12px;
+  .statgrid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(66px, 1fr)); gap: 3px 10px;
     font-family: var(--font-num); font-size: 11px; color: var(--muted);
   }
-  .statline b { color: var(--ink); font-weight: 500; }
+  .statgrid b { color: var(--ink); font-weight: 500; }
 
   details summary {
-    cursor: pointer;
-    list-style: none;
-    font-family: var(--font-label);
-    text-transform: uppercase;
-    letter-spacing: .07em;
-    font-weight: 600;
-    font-size: 12px;
-    color: var(--muted);
+    cursor: pointer; list-style: none; font-size: 12px; color: var(--accent); font-weight: 500;
   }
   details summary::-webkit-details-marker { display: none; }
-  details summary::before { content: 'B8\A0'; color: var(--faint); }
-  details[open] summary::before { content: 'BE\A0'; }
+  details summary::before { content: '\25B8\A0'; }
+  details[open] summary::before { content: '\25BE\A0'; }
+  table.inner { border-collapse: collapse; width: 100%; font-size: 11.5px; margin-top: 6px; }
+  table.inner td { padding: 2px 6px 2px 0; border-bottom: 1px solid var(--line-soft); }
+  table.inner td.n { text-align: right; font-family: var(--font-num); padding-right: 0; }
+  .tag { font-size: 10px; padding: 0 4px; border-radius: 2px; background: var(--raised); color: var(--faint); }
 
-  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 7px; }
-  th, td { text-align: left; padding: 3px 6px 3px 0; border-bottom: 1px solid var(--line-soft); }
-  th { font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 600; }
-  td.n, th.n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; padding-right: 0; }
-  .tag { font-size: 10px; padding: 0 4px; border-radius: 2px; background: var(--raised); color: var(--muted); }
-
-  /* ── keystone panel ──────────────────────────────────────── */
-  .panel {
-    margin: 6px 16px 22px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r);
+  /* ── build editors ────────────────────────────────────── */
+  .editors { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--r); border-top: 3px solid var(--seat);
   }
-  .panel > .pane-head { padding: 10px 12px 0; margin-bottom: 0; }
-  .panel .body { padding: 10px 12px 12px; }
+  .card-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line-soft); }
+  .card-head input[type=text] {
+    flex: 1; min-width: 0; font-family: var(--font-label); text-transform: uppercase;
+    letter-spacing: .05em; font-weight: 700; font-size: 14px;
+    border-color: transparent; background: transparent; padding: 2px 4px;
+  }
+  .card-head input[type=text]:hover { border-color: var(--line); }
+  .icon-btn { padding: 2px 8px; color: var(--faint); background: transparent; border-color: transparent; }
+
+  .group { padding: 11px 12px; border-bottom: 1px solid var(--line-soft); }
+  .group:last-child { border-bottom: 0; }
+  .group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+
+  .slots { display: grid; gap: 5px; }
+  .slot { display: flex; align-items: center; gap: 7px; }
+  .slot .n { width: 13px; color: var(--faint); font-family: var(--font-num); font-size: 11px; flex: none; }
+  .slot input { flex: 1; min-width: 0; }
+  .slot .g { font-family: var(--font-num); font-size: 11px; color: var(--faint); width: 42px; text-align: right; flex: none; }
+
+  .rune-grid { display: grid; grid-template-columns: 74px 1fr; gap: 5px 8px; align-items: center; }
+  .rune-grid > .label { font-size: 11px; letter-spacing: .05em; }
+  .rune-grid select { width: 100%; min-width: 0; }
+  .tree-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tree-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--tree, var(--faint)); flex: none; }
+  .tree-pick select { flex: 1; min-width: 0; }
+  .subhead {
+    grid-column: 1 / -1; font-family: var(--font-label); text-transform: uppercase;
+    letter-spacing: .07em; font-size: 11px; color: var(--faint); font-weight: 600;
+    border-top: 1px solid var(--line-soft); padding-top: 7px; margin-top: 2px;
+  }
+  .subhead:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+  .shard-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; grid-column: 1 / -1; }
+
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+  /* ── keystones ────────────────────────────────────────── */
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; }
   .scroll-x { overflow-x: auto; }
+  table.ks { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 520px; margin-top: 10px; }
+  table.ks th, table.ks td { padding: 4px 8px 4px 0; text-align: left; border-bottom: 1px solid var(--line-soft); }
+  table.ks th { font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 600; }
+  table.ks td.n, table.ks th.n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
   .ks-name { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
-  .gain { font-family: var(--font-num); font-size: 11px; }
-  .gain.pos { color: var(--best); }
-  .gain.zero { color: var(--faint); }
   tr.is-top td { background: var(--best-bg); }
-  tr.is-none td { color: var(--faint); font-style: italic; }
+  tr.is-base td { color: var(--faint); font-style: italic; }
+  .gain.pos { color: var(--best); font-family: var(--font-num); }
+  .gain.zero { color: var(--faint); font-family: var(--font-num); }
 
-  .note { color: var(--muted); font-size: 12px; max-width: 68ch; }
-  .note + .note { margin-top: 6px; }
-
-  .status {
-    font-family: var(--font-num);
-    font-size: 11px;
-    color: var(--faint);
-    padding: 0 16px 16px;
-  }
+  .status { font-family: var(--font-num); font-size: 11px; color: var(--faint); padding-block: 14px 26px; }
   .err { color: var(--warn); }
 
-  @media (max-width: 720px) {
-    .board { flex-direction: column; overflow-x: visible; }
-    .col { flex: 1 1 auto; width: 100%; }
-    .brand { width: 100%; }
+  @media (max-width: 640px) {
+    th.metric-name { width: auto; min-width: 150px; }
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    * { transition: none !important; }
-  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
 <header>
-  <div class="bar">
-    <div class="brand">
+  <div class="wrap masthead">
+    <div class="title-row">
       <h1>Rift Bench</h1>
       <span class="chip" id="patch">loading...</span>
     </div>
-    <div class="field">
-      <span class="label">Level</span>
-      <input type="number" class="num" id="level" min="1" max="18" value="18">
+    <p class="standfirst">
+      Put two builds next to each other and change one thing. Every figure below
+      is computed live by the simulator, not looked up &mdash; so the scoreboard
+      moves the moment you swap an item, a rune or the fight length.
+    </p>
+    <div class="context">
+      <span class="label">Both builds face</span>
+      <div class="field">
+        <input type="number" id="hp" value="2400" style="width:74px" aria-label="target health">
+        <span class="suffix">HP</span>
+      </div>
+      <div class="field">
+        <input type="number" id="armor" value="100" style="width:58px" aria-label="target armour">
+        <span class="suffix">armour</span>
+      </div>
+      <div class="field">
+        <input type="number" id="mr" value="50" style="width:58px" aria-label="target magic resist">
+        <span class="suffix">MR</span>
+      </div>
+      <div class="field">
+        <span class="label">at level</span>
+        <input type="number" id="level" min="1" max="18" value="18" style="width:52px" aria-label="champion level">
+      </div>
+      <div class="field">
+        <span class="label">over a</span>
+        <input type="number" id="duration" min="1" max="60" value="10" style="width:52px" aria-label="fight length in seconds">
+        <span class="suffix">second fight</span>
+      </div>
     </div>
-    <div class="field">
-      <span class="label">Window</span>
-      <input type="number" class="num" id="duration" min="1" max="60" value="10">
-      <span class="label">s</span>
-    </div>
-    <div class="field">
-      <span class="label">Target</span>
-      <input type="number" class="num" id="hp" value="2400" title="health" style="width:72px">
-      <input type="number" class="num" id="armor" value="100" title="armour" style="width:58px">
-      <input type="number" class="num" id="mr" value="50" title="magic resist" style="width:58px">
-    </div>
-    <button id="add">+ Build</button>
   </div>
 </header>
 
-<div class="board" id="board"></div>
-<div class="status" id="status">Booting the simulator...</div>
+<main class="wrap">
+  <div class="section-head">
+    <h2>Scoreboard</h2>
+    <p class="hint">Best in each row is marked. Bars are scaled across the builds.</p>
+  </div>
+  <div class="scoreboard" id="scoreboard"></div>
 
-<div class="panel">
-  <div class="pane-head">
-    <span class="label">Keystones, measured alone</span>
+  <div class="section-head">
+    <h2>The builds</h2>
+    <button id="add">+ Add a build</button>
+  </div>
+  <p class="hint" style="margin-bottom:10px">
+    Type to search items. <b>Duplicate</b> copies a build so you can change exactly
+    one thing and read the difference off the scoreboard.
+  </p>
+  <div class="editors" id="editors"></div>
+
+  <div class="section-head">
+    <h2>Keystones, one at a time</h2>
     <div class="field">
-      <select id="ks-build" class="label"></select>
-      <select id="ks-obj">
-        <option value="damage">potential</option>
-        <option value="burst">burst</option>
-        <option value="dps">realised DPS</option>
+      <select id="ks-build" aria-label="which build"></select>
+      <select id="ks-obj" aria-label="ranked by">
+        <option value="damage">by potential</option>
+        <option value="burst">by burst</option>
+        <option value="dps">by realised DPS</option>
       </select>
-      <button id="ks-run">Run</button>
+      <button id="ks-run">Compare all keystones</button>
     </div>
   </div>
-  <div class="body">
-    <p class="note">
-      Each row is that keystone and nothing else — no minors, no shards — on the
-      chosen build. Isolating it is also what keeps the comparison legal: a
-      keystone dropped into a page built around another tree is not a better
-      page, it is one nobody can equip.
+  <div class="panel">
+    <p class="hint">
+      Every keystone in the game, measured on one build with <em>nothing else</em>
+      &mdash; no minor runes, no shards. Isolating it is what keeps the comparison
+      honest: a keystone dropped into a page built around another tree is not a
+      better page, it is one nobody can equip.
     </p>
     <div id="ks-out" class="scroll-x"></div>
   </div>
-</div>
+
+  <div class="status" id="status">Starting the simulator...</div>
+</main>
 
 <datalist id="itemlist"></datalist>
 
@@ -396,14 +329,21 @@ const $ = (s, r = document) => r.querySelector(s);
 const fmt = (n, d = 0) => Number(n).toLocaleString(undefined, {
   minimumFractionDigits: d, maximumFractionDigits: d,
 });
+const el = (tag, cls, html) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (html != null) n.innerHTML = html;
+  return n;
+};
 
 const TREE_VAR = {
   Precision: '--t-precision', Domination: '--t-domination', Sorcery: '--t-sorcery',
   Resolve: '--t-resolve', Inspiration: '--t-inspiration',
 };
 const SEATS = ['--t-precision', '--t-sorcery', '--t-domination', '--t-resolve'];
+const seatVar = (i) => `var(${SEATS[i % SEATS.length]})`;
 
-/* ── worker plumbing ──────────────────────────────────────── */
+/* ── worker ───────────────────────────────────────────────── */
 const worker = new Worker('./worker.js', { type: 'module' });
 let seq = 0;
 const pending = new Map();
@@ -414,7 +354,7 @@ worker.onmessage = (e) => {
   pending.delete(id);
   ok ? p.resolve(result) : p.reject(new Error(error));
 };
-worker.onerror = (e) => setStatus(`worker failed: ${e.message}`, true);
+worker.onerror = (e) => setStatus(`simulator failed to start: ${e.message}`, true);
 const call = (cmd, payload) => new Promise((resolve, reject) => {
   const id = ++seq;
   pending.set(id, { resolve, reject });
@@ -422,16 +362,16 @@ const call = (cmd, payload) => new Promise((resolve, reject) => {
 });
 
 function setStatus(text, isError = false) {
-  const el = $('#status');
-  el.textContent = text;
-  el.classList.toggle('err', isError);
+  const s = $('#status');
+  s.textContent = text;
+  s.classList.toggle('err', isError);
 }
 
 /* ── state ────────────────────────────────────────────────── */
 let META = null;
-let itemByName = new Map();
-let itemById = new Map();
-let runeById = new Map();
+const itemByName = new Map();
+const itemById = new Map();
+const runeByName = new Map();
 let builds = [];
 let nextId = 1;
 
@@ -446,212 +386,305 @@ const ctx = () => ({
 });
 
 const treeOf = (id) => META.trees.find((t) => t.id === id);
-const rowOptions = (treeId, row) => (treeOf(treeId)?.rows?.[row] ?? []);
+const rowOptions = (treeId, row) => treeOf(treeId)?.rows?.[row] ?? [];
+const runeIds = (b) =>
+  [b.keystone, ...b.minors, ...b.secondaryPicks, ...b.shards].filter(Boolean);
+const goldOf = (b) => b.items.reduce((a, id) => a + (itemById.get(id)?.gold ?? 0), 0);
 
-/** Runes in page order: keystone, 3 primary minors, 2 secondary, 3 shards. */
-function runeIds(b) {
-  return [b.keystone, ...b.minors, ...b.secondaryPicks, ...b.shards].filter(Boolean);
-}
-
-function makeBuild({ label, champion, items = [], runes = {} }) {
+function makeBuild({ label, champion, items = [] }) {
   return {
-    id: nextId++,
-    label,
-    champion,
+    id: nextId++, label, champion,
     items: [...items, ...Array(6).fill(null)].slice(0, 6),
-    primary: runes.primary ?? 8000,
-    secondary: runes.secondary ?? 8200,
-    keystone: runes.keystone ?? null,
-    minors: runes.minors ?? [null, null, null],
-    secondaryPicks: runes.secondaryPicks ?? [null, null, null],
-    shards: runes.shards ?? [null, null, null],
-    metrics: null,
-    busy: false,
+    primary: 8000, secondary: 8200,
+    keystone: null, minors: [null, null, null],
+    secondaryPicks: [null, null, null], shards: [null, null, null],
+    metrics: null, busy: false,
   };
 }
 
-/* ── rendering ────────────────────────────────────────────── */
-function render() {
-  const board = $('#board');
-  board.textContent = '';
-  builds.forEach((b, i) => board.appendChild(renderBuild(b, i)));
-  refreshBars();
+/* ── the scoreboard: what the page is for ─────────────────── */
+const METRICS = [
+  ['potential', 'Potential damage', '/s',
+   'The ceiling. Every ability lands, nothing is wasted, AoE hits about 2.5 targets.'],
+  ['realised', 'Realised DPS', '/s',
+   'What the simulated rotation actually gets out, cooldowns and attack uptime included.'],
+  ['burst', 'Burst', '',
+   'Total damage to a single target in the first three seconds.'],
+  ['ehp', 'Survivability', ' eHP',
+   'Damage this build can absorb, resistances and sustain together.'],
+];
+
+function renderScoreboard() {
+  const host = $('#scoreboard');
+  host.textContent = '';
+  const table = el('table', 'score');
+
+  const thead = el('thead');
+  const hr = el('tr');
+  hr.appendChild(el('th', 'metric-name', '<span class="label">Measure</span>'));
+  builds.forEach((b, i) => {
+    const th = el('th');
+    th.style.setProperty('--seat', seatVar(i));
+    const champ = META?.champions.find((c) => c.alias === b.champion)?.name ?? b.champion;
+    th.innerHTML = `<div class="colname"><i class="seat"></i>${b.label}</div>
+      <div class="colsub">${champ} &middot; ${fmt(goldOf(b))}g</div>`;
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = el('tbody');
+  for (const [key, title, unit, def] of METRICS) {
+    const tr = el('tr');
+    tr.appendChild(el('th', 'metric-name',
+      `<div class="metric-title">${title}</div><div class="metric-def">${def}</div>`));
+
+    const vals = builds.map((b) => b.metrics?.[key] ?? 0);
+    const max = Math.max(...vals, 0);
+    const best = Math.max(...vals);
+
+    builds.forEach((b, i) => {
+      const td = el('td', 'val');
+      const v = b.metrics?.[key];
+      if (v == null) {
+        td.innerHTML = `<span class="label">${b.busy ? 'working...' : 'no result'}</span>`;
+      } else {
+        const isBest = builds.length > 1 && v > 0 && v === best;
+        if (isBest) td.classList.add('is-best');
+        // Against the leader, so a reader sees the size of the gap, not just the order.
+        const gap = best > 0 && !isBest ? ` <span class="delta">${((v / best - 1) * 100).toFixed(1)}%</span>` : '';
+        td.innerHTML = `<div><span class="big">${fmt(v)}</span><span class="unit">${unit}</span>${gap}` +
+          `${isBest && builds.length > 1 ? '<span class="flag">best</span>' : ''}</div>
+          <div class="bar"><i style="width:${max > 0 ? (v / max) * 100 : 0}%"></i></div>`;
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  }
+
+  /* damage type split */
+  const mix = el('tr');
+  mix.appendChild(el('th', 'metric-name',
+    '<div class="metric-title">Damage type</div><div class="metric-def">What the target needs to resist.</div>'));
+  builds.forEach((b) => {
+    const td = el('td', 'val');
+    const p = b.metrics?.profile;
+    td.innerHTML = p ? `
+      <div class="profile">
+        <i style="width:${(p.physical * 100).toFixed(1)}%;background:var(--phys)"></i>
+        <i style="width:${(p.magic * 100).toFixed(1)}%;background:var(--mag)"></i>
+        <i style="width:${(p.true * 100).toFixed(1)}%;background:var(--true)"></i>
+      </div>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--phys)"></i>physical ${Math.round(p.physical * 100)}%</span>
+        <span><i class="sw" style="background:var(--mag)"></i>magic ${Math.round(p.magic * 100)}%</span>
+      </div>` : '';
+    mix.appendChild(td);
+  });
+  tbody.appendChild(mix);
+
+  /* resulting stats */
+  const stats = el('tr');
+  stats.appendChild(el('th', 'metric-name',
+    '<div class="metric-title">Stats it buys</div><div class="metric-def">After items, runes and level.</div>'));
+  builds.forEach((b) => {
+    const td = el('td', 'val');
+    const s = b.metrics?.stats;
+    td.innerHTML = s ? `<div class="statgrid">
+      <span>AD <b>${fmt(s.attackDamage)}</b></span>
+      <span>AP <b>${fmt(s.abilityPower)}</b></span>
+      <span>AS <b>${s.attackSpeed.toFixed(2)}</b></span>
+      <span>crit <b>${Math.round(s.critChance * 100)}%</b></span>
+      <span>haste <b>${fmt(s.abilityHaste)}</b></span>
+    </div>` : '';
+    stats.appendChild(td);
+  });
+  tbody.appendChild(stats);
+
+  /* the rows behind the ceiling */
+  const detail = el('tr');
+  detail.appendChild(el('th', 'metric-name',
+    '<div class="metric-title">Where it comes from</div><div class="metric-def">Every source in the potential figure, biggest first.</div>'));
+  builds.forEach((b) => {
+    const td = el('td', 'val');
+    if (b.metrics?.breakdown?.length) {
+      const d = el('details');
+      d.appendChild(el('summary', null, 'show sources'));
+      const t = el('table', 'inner');
+      for (const r of b.metrics.breakdown) {
+        t.appendChild(el('tr', null,
+          `<td>${r.source} <span class="tag">${r.type}</span></td>
+           <td class="n">${fmt(r.total)}</td>
+           <td class="n">${r.targets > 1 ? '&times;' + r.targets.toFixed(2) : ''}</td>`));
+      }
+      d.appendChild(t);
+      td.appendChild(d);
+    }
+    detail.appendChild(td);
+  });
+  tbody.appendChild(detail);
+
+  table.appendChild(tbody);
+  host.appendChild(table);
+}
+
+/* ── build editors ────────────────────────────────────────── */
+function renderEditors() {
+  const host = $('#editors');
+  host.textContent = '';
+  builds.forEach((b, i) => host.appendChild(renderCard(b, i)));
   renderKeystonePicker();
 }
 
-function renderBuild(b, seat) {
-  const col = document.createElement('div');
-  col.className = 'col';
-  col.style.setProperty('--seat', `var(${SEATS[seat % SEATS.length]})`);
+function renderCard(b, seat) {
+  const card = el('div', 'card');
+  card.style.setProperty('--seat', seatVar(seat));
 
-  /* identity */
-  const head = document.createElement('div');
-  head.className = 'col-head';
-  const name = document.createElement('input');
+  const head = el('div', 'card-head');
+  const name = el('input');
   name.type = 'text';
-  name.id = `label-${b.id}`;
+  name.id = `name-${b.id}`;
   name.value = b.label;
   name.setAttribute('aria-label', 'build name');
-  name.oninput = () => { b.label = name.value; renderKeystonePicker(); };
-  const champ = document.createElement('select');
+  name.oninput = () => { b.label = name.value; renderScoreboard(); renderKeystonePicker(); };
+  const champ = el('select');
   champ.id = `champ-${b.id}`;
   champ.setAttribute('aria-label', 'champion');
   for (const c of META.champions) {
-    const o = document.createElement('option');
+    const o = el('option');
     o.value = c.alias; o.textContent = c.name;
     if (c.alias === b.champion) o.selected = true;
     champ.appendChild(o);
   }
   champ.onchange = () => { b.champion = champ.value; evaluateOne(b); };
-  const kill = document.createElement('button');
-  kill.className = 'icon-btn';
-  kill.innerHTML = '&times;';
+  const kill = el('button', 'icon-btn', '&times;');
   kill.title = 'remove this build';
-  kill.onclick = () => { builds = builds.filter((x) => x !== b); render(); };
+  kill.onclick = () => {
+    builds = builds.filter((x) => x !== b);
+    renderEditors(); renderScoreboard();
+  };
   head.append(name, champ, kill);
-  col.appendChild(head);
+  card.appendChild(head);
 
   /* items */
-  const items = document.createElement('section');
-  items.className = 'pane';
-  const ih = document.createElement('div');
-  ih.className = 'pane-head';
-  const goldTotal = b.items.reduce((a, id) => a + (itemById.get(id)?.gold ?? 0), 0);
-  ih.innerHTML = `<span class="label">Items</span><span class="num" style="font-size:11px;color:var(--muted)">${fmt(goldTotal)}g</span>`;
+  const items = el('div', 'group');
+  const ih = el('div', 'group-head');
+  ih.appendChild(el('span', 'label', 'Items'));
+  ih.appendChild(el('span', 'suffix', `${fmt(goldOf(b))}g`));
   items.appendChild(ih);
-
-  const slots = document.createElement('div');
-  slots.className = 'slots';
+  const slots = el('div', 'slots');
   b.items.forEach((id, idx) => {
-    const row = document.createElement('div');
-    row.className = 'slot';
-    const inp = document.createElement('input');
+    const row = el('div', 'slot');
+    row.appendChild(el('span', 'n', String(idx + 1)));
+    const inp = el('input');
     inp.setAttribute('list', 'itemlist');
     inp.id = `item-${b.id}-${idx}`;
-    inp.placeholder = `slot ${idx + 1}`;
-    inp.setAttribute('aria-label', `item slot ${idx + 1}`);
-    inp.value = id ? (itemById.get(id)?.name ?? '') : '';
+    inp.placeholder = 'search items';
+    inp.setAttribute('aria-label', `item ${idx + 1}`);
+    inp.value = id ? itemById.get(id)?.name ?? '' : '';
     inp.onchange = () => {
       const hit = itemByName.get(inp.value.trim().toLowerCase());
       b.items[idx] = hit ? hit.id : null;
       if (!hit) inp.value = '';
       evaluateOne(b, true);
     };
-    const g = document.createElement('span');
-    g.className = 'g';
-    g.textContent = id ? fmt(itemById.get(id)?.gold ?? 0) : '';
-    row.append(inp, g);
+    row.appendChild(inp);
+    row.appendChild(el('span', 'g', id ? fmt(itemById.get(id)?.gold ?? 0) : ''));
     slots.appendChild(row);
   });
   items.appendChild(slots);
-  col.appendChild(items);
+  card.appendChild(items);
 
-  /* runes */
-  const runes = document.createElement('section');
-  runes.className = 'pane';
-  const rh = document.createElement('div');
-  rh.className = 'pane-head';
-  rh.innerHTML = '<span class="label">Runes</span>';
-  const objSel = document.createElement('select');
-  objSel.id = `robj-${b.id}`;
-  objSel.setAttribute('aria-label', 'rune objective');
-  objSel.innerHTML = '<option value="damage">potential</option><option value="burst">burst</option><option value="dps">DPS</option>';
-  const optR = document.createElement('button');
-  optR.textContent = 'Optimise';
-  optR.onclick = () => optimiseRunes(b, objSel.value, optR);
-  const wrap = document.createElement('div');
-  wrap.className = 'field';
-  wrap.append(objSel, optR);
-  rh.appendChild(wrap);
+  /* runes, every slot named */
+  const runes = el('div', 'group');
+  const rh = el('div', 'group-head');
+  rh.appendChild(el('span', 'label', 'Runes'));
+  const robj = el('select');
+  robj.id = `robj-${b.id}`;
+  robj.setAttribute('aria-label', 'optimise runes for');
+  robj.innerHTML = '<option value="damage">for potential</option><option value="burst">for burst</option><option value="dps">for DPS</option>';
+  const ropt = el('button', null, 'Pick best');
+  ropt.onclick = () => optimiseRunes(b, robj.value, ropt);
+  const rf = el('div', 'field');
+  rf.append(robj, ropt);
+  rh.appendChild(rf);
   runes.appendChild(rh);
 
-  const grid = document.createElement('div');
-  grid.className = 'runes';
-
-  grid.appendChild(treePicker(b, 'primary', 'Primary'));
-  grid.appendChild(runeSelect(b, `ks-${b.id}`, rowOptions(b.primary, 0), b.keystone,
-    (v) => { b.keystone = v; }, 'keystone'));
+  const grid = el('div', 'rune-grid');
+  grid.appendChild(el('div', 'subhead', 'Main tree'));
+  grid.appendChild(el('span', 'label', 'Tree'));
+  grid.appendChild(treePicker(b, 'primary'));
+  grid.appendChild(el('span', 'label', 'Keystone'));
+  grid.appendChild(runeSelect(b, `ks-${b.id}`, rowOptions(b.primary, 0), b.keystone, (v) => { b.keystone = v; }, 'keystone'));
   [1, 2, 3].forEach((row, i) => {
+    grid.appendChild(el('span', 'label', `Slot ${row}`));
     grid.appendChild(runeSelect(b, `pm-${b.id}-${i}`, rowOptions(b.primary, row), b.minors[i],
-      (v) => { b.minors[i] = v; }, `primary row ${row}`));
+      (v) => { b.minors[i] = v; }, `main tree slot ${row}`));
   });
 
-  grid.appendChild(treePicker(b, 'secondary', 'Secondary'));
+  grid.appendChild(el('div', 'subhead', 'Second tree &mdash; pick any two'));
+  grid.appendChild(el('span', 'label', 'Tree'));
+  grid.appendChild(treePicker(b, 'secondary'));
   [1, 2, 3].forEach((row, i) => {
+    grid.appendChild(el('span', 'label', `Slot ${row}`));
     grid.appendChild(runeSelect(b, `sm-${b.id}-${i}`, rowOptions(b.secondary, row), b.secondaryPicks[i],
       (v) => {
         b.secondaryPicks[i] = v;
-        // Two of three rows, never three: drop the oldest other pick.
+        // Two of the three rows only, so drop whichever other one was set first.
         const taken = b.secondaryPicks.map((x, j) => (x ? j : -1)).filter((j) => j >= 0);
-        if (taken.length > 2) {
-          const drop = taken.find((j) => j !== i);
-          b.secondaryPicks[drop] = null;
-        }
-      }, `secondary row ${row}`, true));
+        if (taken.length > 2) b.secondaryPicks[taken.find((j) => j !== i)] = null;
+      }, `second tree slot ${row}`, true));
   });
 
-  const shards = document.createElement('div');
-  shards.className = 'shards';
+  grid.appendChild(el('div', 'subhead', 'Stat shards'));
+  const shards = el('div', 'shard-row');
   [4, 5, 6].forEach((row, i) => {
     shards.appendChild(runeSelect(b, `sh-${b.id}-${i}`, rowOptions(b.primary, row), b.shards[i],
-      (v) => { b.shards[i] = v; }, `shard row ${row - 3}`));
+      (v) => { b.shards[i] = v; }, `stat shard ${row - 3}`));
   });
   grid.appendChild(shards);
   runes.appendChild(grid);
-  col.appendChild(runes);
+  card.appendChild(runes);
 
-  /* build actions */
-  const acts = document.createElement('section');
-  acts.className = 'pane';
-  const ah = document.createElement('div');
-  ah.className = 'row-actions';
-  const bobj = document.createElement('select');
+  /* actions */
+  const acts = el('div', 'group');
+  const wrap = el('div', 'actions');
+  const bobj = el('select');
   bobj.id = `bobj-${b.id}`;
   bobj.setAttribute('aria-label', 'build objective');
-  bobj.innerHTML = '<option value="damage">potential</option><option value="burst">burst</option><option value="dps">DPS</option><option value="survivability">eHP</option>';
-  const bstyle = document.createElement('select');
+  bobj.innerHTML = '<option value="damage">potential</option><option value="burst">burst</option><option value="dps">DPS</option><option value="survivability">survivability</option>';
+  const bstyle = el('select');
   bstyle.id = `bstyle-${b.id}`;
   bstyle.setAttribute('aria-label', 'item pool');
-  bstyle.innerHTML = '<option value="auto">any items</option><option value="ad">AD</option><option value="ap">AP</option><option value="crit">crit</option><option value="hybrid">hybrid</option>';
-  const go = document.createElement('button');
-  go.className = 'primary';
-  go.textContent = 'Optimise build';
+  bstyle.innerHTML = '<option value="auto">any items</option><option value="ad">AD only</option><option value="ap">AP only</option><option value="crit">crit only</option><option value="hybrid">hybrid</option>';
+  const go = el('button', 'primary', 'Find best items');
   go.onclick = () => optimiseBuild(b, bobj.value, bstyle.value, go);
-  const dup = document.createElement('button');
-  dup.textContent = 'Duplicate';
-  dup.title = 'copy this build so you can change one lever';
+  const dup = el('button', null, 'Duplicate');
+  dup.title = 'copy this build, then change one thing';
   dup.onclick = () => {
-    const c = makeBuild({ label: `${b.label} (copy)`, champion: b.champion, items: [...b.items] });
-    c.primary = b.primary; c.secondary = b.secondary; c.keystone = b.keystone;
-    c.minors = [...b.minors]; c.secondaryPicks = [...b.secondaryPicks]; c.shards = [...b.shards];
+    const c = makeBuild({ label: `${b.label} copy`, champion: b.champion, items: [...b.items] });
+    Object.assign(c, {
+      primary: b.primary, secondary: b.secondary, keystone: b.keystone,
+      minors: [...b.minors], secondaryPicks: [...b.secondaryPicks], shards: [...b.shards],
+    });
     builds.splice(builds.indexOf(b) + 1, 0, c);
-    render();
-    evaluateOne(c);
+    renderEditors(); renderScoreboard(); evaluateOne(c);
   };
-  ah.append(bobj, bstyle, go, dup);
-  acts.appendChild(ah);
-  col.appendChild(acts);
+  wrap.append(go, bobj, bstyle, dup);
+  acts.appendChild(wrap);
+  card.appendChild(acts);
 
-  /* numbers */
-  const out = document.createElement('section');
-  out.className = 'pane';
-  out.id = `out-${b.id}`;
-  out.appendChild(renderMetrics(b));
-  col.appendChild(out);
-
-  return col;
+  return card;
 }
 
-function treePicker(b, key, labelText) {
-  const row = document.createElement('div');
-  row.className = 'tree-row';
-  const dot = document.createElement('span');
-  dot.className = 'tree-dot';
-  const sel = document.createElement('select');
+function treePicker(b, key) {
+  const box = el('div', 'tree-pick');
+  const dot = el('i', 'tree-dot');
+  const sel = el('select');
   sel.id = `${key}-${b.id}`;
-  sel.setAttribute('aria-label', `${labelText} tree`);
+  sel.setAttribute('aria-label', `${key} tree`);
   for (const t of META.trees) {
-    const o = document.createElement('option');
+    const o = el('option');
     o.value = t.id; o.textContent = t.name;
     if (t.id === b[key]) o.selected = true;
     sel.appendChild(o);
@@ -669,137 +702,29 @@ function treePicker(b, key, labelText) {
       const other = META.trees.find((t) => t.id !== b.primary);
       if (key === 'primary') b.secondary = other.id; else b.primary = other.id;
     }
-    render();
-    evaluateOne(b);
+    renderEditors(); evaluateOne(b);
   };
-  row.append(dot, sel);
-  return row;
+  box.append(dot, sel);
+  return box;
 }
 
-function runeSelect(b, id, options, value, set, aria, allowNone = false) {
-  const sel = document.createElement('select');
+function runeSelect(b, id, options, value, set, aria, optional = false) {
+  const sel = el('select');
   sel.id = id;
   sel.setAttribute('aria-label', aria);
-  const none = document.createElement('option');
+  const none = el('option');
   none.value = '';
-  none.textContent = allowNone ? '-- none --' : `-- ${aria} --`;
+  none.textContent = optional ? 'empty' : 'choose one';
   sel.appendChild(none);
   for (const o of options) {
-    const opt = document.createElement('option');
+    const opt = el('option');
     opt.value = o.id;
-    opt.textContent = o.modelled ? o.name : `${o.name} (no model)`;
+    opt.textContent = o.modelled ? o.name : `${o.name} (not modelled)`;
     if (o.id === value) opt.selected = true;
     sel.appendChild(opt);
   }
-  sel.onchange = () => { set(sel.value ? +sel.value : null); render(); evaluateOne(b); };
+  sel.onchange = () => { set(sel.value ? +sel.value : null); renderEditors(); evaluateOne(b); };
   return sel;
-}
-
-const METRICS = [
-  ['potential', 'potential', '/s'],
-  ['realised', 'realised', '/s'],
-  ['burst', 'burst', ' in 3s'],
-  ['ehp', 'survivability', ' eHP'],
-];
-
-function renderMetrics(b) {
-  const frag = document.createElement('div');
-  if (!b.metrics) {
-    frag.className = 'label';
-    frag.textContent = b.busy ? 'computing...' : 'no result yet';
-    return frag;
-  }
-  const m = b.metrics;
-  frag.className = 'metrics';
-
-  for (const [key, label, suffix] of METRICS) {
-    const row = document.createElement('div');
-    row.className = 'metric';
-    row.dataset.metric = key;
-    row.dataset.build = b.id;
-    row.innerHTML = `
-      <div class="top">
-        <span class="label">${label}</span>
-        <span><span class="v">${fmt(m[key])}</span><span class="d">${suffix}</span></span>
-      </div>
-      <div class="track"><i class="fill"></i></div>`;
-    frag.appendChild(row);
-  }
-
-  const p = m.profile;
-  const prof = document.createElement('div');
-  prof.innerHTML = `
-    <div class="profile">
-      <i style="width:${(p.physical * 100).toFixed(1)}%;background:var(--phys)"></i>
-      <i style="width:${(p.magic * 100).toFixed(1)}%;background:var(--mag)"></i>
-      <i style="width:${(p.true * 100).toFixed(1)}%;background:var(--true)"></i>
-    </div>
-    <div class="legend">
-      <span><i class="sw" style="background:var(--phys)"></i>physical <b>${Math.round(p.physical * 100)}%</b></span>
-      <span><i class="sw" style="background:var(--mag)"></i>magic <b>${Math.round(p.magic * 100)}%</b></span>
-      <span><i class="sw" style="background:var(--true)"></i>true <b>${Math.round(p.true * 100)}%</b></span>
-    </div>`;
-  frag.appendChild(prof);
-
-  const s = m.stats;
-  const stat = document.createElement('div');
-  stat.className = 'statline';
-  stat.innerHTML = `
-    <span>AD <b>${fmt(s.attackDamage)}</b></span>
-    <span>AP <b>${fmt(s.abilityPower)}</b></span>
-    <span>AS <b>${s.attackSpeed.toFixed(2)}</b></span>
-    <span>crit <b>${Math.round(s.critChance * 100)}%</b></span>
-    <span>haste <b>${fmt(s.abilityHaste)}</b></span>
-    <span>uptime <b>${Math.round(m.uptime * 100)}%</b></span>`;
-  frag.appendChild(stat);
-
-  const det = document.createElement('details');
-  const sum = document.createElement('summary');
-  sum.textContent = 'where the potential comes from';
-  det.appendChild(sum);
-  const tbl = document.createElement('table');
-  tbl.innerHTML = '<thead><tr><th>source</th><th class="n">damage</th><th class="n">targets</th></tr></thead>';
-  const tb = document.createElement('tbody');
-  for (const r of m.breakdown) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${r.source} <span class="tag">${r.type}</span></td>
-      <td class="n">${fmt(r.total)}</td>
-      <td class="n">${r.targets > 1 ? '×' + r.targets.toFixed(2) : '—'}</td>`;
-    tb.appendChild(tr);
-  }
-  tbl.appendChild(tb);
-  det.appendChild(tbl);
-  frag.appendChild(det);
-
-  return frag;
-}
-
-/** Bars are scaled across every build, so the columns read as one chart. */
-function refreshBars() {
-  for (const [key] of METRICS) {
-    const vals = builds.map((b) => b.metrics?.[key] ?? 0);
-    const max = Math.max(...vals, 0);
-    const best = Math.max(...vals);
-    for (const b of builds) {
-      const row = document.querySelector(`.metric[data-metric="${key}"][data-build="${b.id}"]`);
-      if (!row) continue;
-      const v = b.metrics?.[key] ?? 0;
-      row.querySelector('.fill').style.width = max > 0 ? `${(v / max) * 100}%` : '0';
-      row.classList.toggle('is-best', builds.length > 1 && v > 0 && v === best);
-    }
-  }
-}
-
-function renderKeystonePicker() {
-  const sel = $('#ks-build');
-  const keep = sel.value;
-  sel.textContent = '';
-  for (const b of builds) {
-    const o = document.createElement('option');
-    o.value = b.id; o.textContent = b.label;
-    sel.appendChild(o);
-  }
-  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
 }
 
 /* ── actions ──────────────────────────────────────────────── */
@@ -811,54 +736,48 @@ async function evaluateOne(b, debounce = false) {
     return;
   }
   b.busy = true;
+  renderScoreboard();
   try {
     b.metrics = await call('evaluate', {
       scenario: { champion: b.champion, items: b.items, runes: runeIds(b) },
       ctx: ctx(),
     });
-    setStatus(`patch ${META.patch} · ${builds.length} build${builds.length === 1 ? '' : 's'} · every figure computed by the simulator, live`);
+    setStatus(`patch ${META.patch} · every figure on this page was computed by the simulator just now`);
   } catch (e) {
     setStatus(e.message, true);
   } finally {
     b.busy = false;
   }
-  const out = $(`#out-${b.id}`);
-  if (out) { out.textContent = ''; out.appendChild(renderMetrics(b)); }
-  refreshBars();
+  renderScoreboard();
+  renderEditors();
 }
 
 const evaluateAll = () => Promise.all(builds.map((b) => evaluateOne(b)));
 
 async function optimiseRunes(b, objective, btn) {
-  btn.disabled = true;
   const was = btn.textContent;
-  btn.textContent = 'working...';
+  btn.disabled = true; btn.textContent = 'working...';
   try {
     const { layout } = await call('optimizeRunes', {
       scenario: { champion: b.champion, items: b.items, runes: [] },
       ctx: ctx(), objective,
     });
     applyLayout(b, layout);
-    render();
+    renderEditors();
     await evaluateOne(b);
-  } catch (e) {
-    setStatus(e.message, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = was;
-  }
+  } catch (e) { setStatus(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = was; }
 }
 
-/** The optimiser returns placements; map them back onto the page controls. */
 function applyLayout(b, layout) {
   b.minors = [null, null, null];
   b.secondaryPicks = [null, null, null];
   b.shards = [null, null, null];
   for (const r of layout) {
+    const tree = META.trees.find((x) => x.name === r.tree);
     if (r.kind === 'keystone') {
       b.keystone = r.id;
-      const t = META.trees.find((x) => x.name === r.tree);
-      if (t) b.primary = t.id;
+      if (tree) b.primary = tree.id;
     } else if (r.kind === 'shard') {
       const slot = [4, 5, 6].indexOf(r.row);
       if (slot >= 0) b.shards[slot] = r.id;
@@ -866,8 +785,7 @@ function applyLayout(b, layout) {
       const slot = [1, 2, 3].indexOf(r.row);
       if (slot >= 0) b.minors[slot] = r.id;
     } else {
-      const t = META.trees.find((x) => x.name === r.tree);
-      if (t) b.secondary = t.id;
+      if (tree) b.secondary = tree.id;
       const slot = [1, 2, 3].indexOf(r.row);
       if (slot >= 0) b.secondaryPicks[slot] = r.id;
     }
@@ -875,85 +793,80 @@ function applyLayout(b, layout) {
 }
 
 async function optimiseBuild(b, objective, style, btn) {
-  btn.disabled = true;
   const was = btn.textContent;
-  btn.textContent = 'searching...';
-  setStatus('searching build paths — the controls stay live while it runs');
+  btn.disabled = true; btn.textContent = 'searching...';
+  setStatus('searching build paths — this takes a few seconds, the page stays usable');
   try {
     const res = await call('optimizeBuild', {
       scenario: { champion: b.champion, items: b.items, runes: runeIds(b) },
       ctx: ctx(), objective, style,
     });
     b.items = [...res.items, ...Array(6).fill(null)].slice(0, 6);
-    render();
+    renderEditors();
     await evaluateOne(b);
-  } catch (e) {
-    setStatus(e.message, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = was;
+  } catch (e) { setStatus(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = was; }
+}
+
+function renderKeystonePicker() {
+  const sel = $('#ks-build');
+  const keep = sel.value;
+  sel.textContent = '';
+  for (const b of builds) {
+    const o = el('option');
+    o.value = b.id; o.textContent = b.label;
+    sel.appendChild(o);
   }
+  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
 }
 
 $('#ks-run').onclick = async () => {
   const b = builds.find((x) => String(x.id) === $('#ks-build').value);
   if (!b) return;
   const btn = $('#ks-run');
-  btn.disabled = true;
-  btn.textContent = 'working...';
+  btn.disabled = true; btn.textContent = 'working...';
   try {
     const { rows, none, key } = await call('keystones', {
       scenario: { champion: b.champion, items: b.items, runes: [] },
       ctx: ctx(), objective: $('#ks-obj').value,
     });
     renderKeystones(rows, none, key, b);
-  } catch (e) {
-    setStatus(e.message, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Run';
-  }
+  } catch (e) { setStatus(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = 'Compare all keystones'; }
 };
 
 function renderKeystones(rows, none, key, b) {
   const out = $('#ks-out');
   out.textContent = '';
-  const tbl = document.createElement('table');
-  tbl.innerHTML = `<thead><tr>
-    <th>keystone</th><th>tree</th>
-    <th class="n">potential</th><th class="n">burst</th><th class="n">realised</th>
-    <th class="n">vs none</th></tr></thead>`;
-  const tb = document.createElement('tbody');
+  const t = el('table', 'ks');
+  t.innerHTML = `<thead><tr><th>Keystone</th><th>Tree</th>
+    <th class="n">Potential</th><th class="n">Burst</th><th class="n">Realised</th>
+    <th class="n">Worth</th></tr></thead>`;
+  const tb = el('tbody');
   rows.forEach((r, i) => {
-    const tr = document.createElement('tr');
-    if (i === 0) tr.className = 'is-top';
+    const tr = el('tr', i === 0 ? 'is-top' : null);
     const pct = r.gain * 100;
-    const cls = pct >= 0.05 ? 'pos' : 'zero';
     tr.innerHTML = `
       <td><span class="ks-name"><i class="tree-dot" style="--tree:var(${TREE_VAR[r.tree] ?? '--faint'})"></i>${r.name}</span></td>
       <td style="color:var(${TREE_VAR[r.tree] ?? '--muted'})">${r.tree}</td>
       <td class="n">${fmt(r.potential)}</td>
       <td class="n">${fmt(r.burst)}</td>
       <td class="n">${fmt(r.realised)}</td>
-      <td class="n"><span class="gain ${cls}">${pct >= 0.05 ? '+' + pct.toFixed(1) + '%' : '—'}</span></td>`;
+      <td class="n"><span class="gain ${pct >= 0.05 ? 'pos' : 'zero'}">${pct >= 0.05 ? '+' + pct.toFixed(1) + '%' : 'nothing'}</span></td>`;
     tb.appendChild(tr);
   });
-  const base = document.createElement('tr');
-  base.className = 'is-none';
-  base.innerHTML = `<td>no keystone</td><td>—</td>
-    <td class="n">${fmt(none.potential)}</td>
-    <td class="n">${fmt(none.burst)}</td>
-    <td class="n">${fmt(none.realised)}</td><td class="n">—</td>`;
-  tb.appendChild(base);
-  tbl.appendChild(tb);
-  out.appendChild(tbl);
+  tb.appendChild(el('tr', 'is-base',
+    `<td>no keystone at all</td><td></td>
+     <td class="n">${fmt(none.potential)}</td><td class="n">${fmt(none.burst)}</td>
+     <td class="n">${fmt(none.realised)}</td><td class="n"></td>`));
+  t.appendChild(tb);
+  out.appendChild(t);
 
-  const cap = document.createElement('p');
-  cap.className = 'note';
-  cap.style.marginTop = '8px';
-  cap.textContent = `${b.label} · sorted by ${key}. A keystone can read exactly `
-    + '0% because attack counts are whole attacks: a small attack-speed gain that '
-    + 'does not buy another attack inside the window changes nothing at all.';
+  const cap = el('p', 'hint');
+  cap.style.marginTop = '9px';
+  cap.innerHTML = `<b>${b.label}</b>, ranked by ${key}. A keystone can be worth `
+    + 'literally nothing because attacks are whole attacks: an attack-speed gain '
+    + 'too small to buy one more swing inside the window changes no number at all.';
   out.appendChild(cap);
 }
 
@@ -963,13 +876,12 @@ for (const id of ['#level', '#duration', '#hp', '#armor', '#mr']) {
 $('#add').onclick = () => {
   const b = makeBuild({ label: `Build ${builds.length + 1}`, champion: builds[0]?.champion ?? 'yunara' });
   builds.push(b);
-  render();
-  evaluateOne(b);
+  renderEditors(); renderScoreboard(); evaluateOne(b);
 };
 
 /* ── boot ─────────────────────────────────────────────────── */
 const byName = (n) => itemByName.get(n.toLowerCase())?.id ?? null;
-const runeNamed = (n) => runeById.get(n.toLowerCase()) ?? null;
+const runeNamed = (n) => runeByName.get(n.toLowerCase()) ?? null;
 
 async function start() {
   META = await call('meta');
@@ -979,36 +891,32 @@ async function start() {
   for (const i of META.items) {
     itemByName.set(i.name.toLowerCase(), i);
     itemById.set(i.id, i);
-    const o = document.createElement('option');
+    const o = el('option');
     o.value = i.name;
     dl.appendChild(o);
   }
   for (const t of META.trees) {
     for (const row of Object.values(t.rows)) {
-      for (const r of row) runeById.set(r.name.toLowerCase(), r.id);
+      for (const r of row) runeByName.set(r.name.toLowerCase(), r.id);
     }
   }
 
   /*
-   * Opens on the comparison that prompted this page: the crit build the
-   * optimiser lands on against the ability-power build with Runaan's and
-   * Terminus, which is the one people expect to win and does not.
+   * Opens on the comparison that prompted the page: the crit build the
+   * optimiser lands on, against the ability-power build with Runaan's and
+   * Terminus that most people expect to beat it.
    */
   const crit = makeBuild({
-    label: 'Crit optimum',
-    champion: 'yunara',
+    label: 'Crit', champion: 'yunara',
     items: ['Blade of The Ruined King', "Runaan's Hurricane", "Lord Dominik's Regards",
       'Yun Tal Wildarrows', 'Infinity Edge', 'Gunmetal Greaves'].map(byName),
   });
   const ap = makeBuild({
-    label: 'AP + Runaan + Terminus',
-    champion: 'yunara',
+    label: 'AP on-hit', champion: 'yunara',
     items: ["Runaan's Hurricane", 'Terminus', "Nashor's Tooth", 'Shadowflame',
       "Rabadon's Deathcap", "Spellslinger's Shoes"].map(byName),
   });
   for (const b of [crit, ap]) {
-    b.primary = 8000;
-    b.secondary = 8200;
     b.keystone = runeNamed('Lethal Tempo');
     b.minors = [runeNamed('Absorb Life'), runeNamed('Legend: Alacrity'), runeNamed('Last Stand')];
     b.secondaryPicks = [null, runeNamed('Absolute Focus'), runeNamed('Gathering Storm')];
@@ -1016,7 +924,8 @@ async function start() {
   }
   builds = [crit, ap];
 
-  render();
+  renderEditors();
+  renderScoreboard();
   await evaluateAll();
 }
 
