@@ -2,6 +2,8 @@ import { CONFIDENCE } from './schema.js';
 import { ITEM_SPECS } from './items/index.js';
 import { RUNE_SPECS, UNMODELABLE_RUNES } from './runes/index.js';
 import { ABILITY_SPECS } from './abilities/index.js';
+import { ABILITY_VARIANTS } from './abilities/variants.js';
+
 const BEHAVIOUR_KEYS = [
   'onHit', 'amps', 'tick', 'onBuild', 'onAbilityHit', 'onAbilityCast', 'onDamage',
   'onHitMultiplier', 'extraTargets', 'attackSpeedBonusPct', 'onHitHealing',
@@ -169,7 +171,12 @@ export class Registry {
       const champSpell = slot === 'p'
         ? this.dataset.champions[alias]?.passive
         : this.dataset.champions[alias]?.spells?.find((sp) => sp.slot === slot);
-      const variants = champSpell?.damageCalcs?.filter((c) => c.formVariantOf) ?? [];
+      const declared = ABILITY_VARIANTS[alias]?.[slot] ?? {};
+      const variants = [
+        ...(champSpell?.damageCalcs?.filter((c) => c.formVariantOf) ?? []),
+        ...Object.entries(declared).flatMap(([base, alts]) =>
+          alts.map((name) => ({ name, formVariantOf: base }))),
+      ];
       if (variants.length && hand.hits?.length) {
         return {
           ...hand,
