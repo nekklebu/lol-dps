@@ -333,6 +333,10 @@ async function cmdCoverage(args) {
   console.log('Hand-written behaviour (semantics Riot does not publish):');
   console.log(`  champions with ability specs  ${c.champions.modeled}/${c.champions.total}` +
     ` (${pct(c.champions.modeled, c.champions.total)}%)`);
+  if (c.champions.noDamagePassive?.length) {
+    console.log(`    plus ${c.champions.noDamagePassive.length} whose passive deals no damage,`
+      + ` where a spec would be empty: ${c.champions.noDamagePassive.join(', ')}`);
+  }
   console.log(`  items with real behaviour     ${c.items.withBehaviour}/${c.items.withPassive}` +
     ` (${pct(c.items.withBehaviour, c.items.withPassive)}%)`);
   console.log(`  items registered as stubs     ${c.items.stubs.length}` +

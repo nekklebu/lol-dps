@@ -290,6 +290,21 @@ export class Registry {
         total: champions.length,
         modeled: modeledChamps.length,
         unmodeled: champions.filter((c) => !this.abilities.has(c.alias)).map((c) => c.name),
+        /*
+         * A champion with no spec is not necessarily a gap. Soraka's passive is
+         * a movement aura, Zilean's grants experience, Singed's and Jayce's are
+         * movement speed -- a spec for any of them would be an empty one, and
+         * counting them as missing understated coverage in the same way that
+         * counting stubs as modelled overstated it.
+         */
+        noDamagePassive: champions
+          .filter((c) => !this.abilities.has(c.alias))
+          .filter((c) => !(c.passive?.damageCalcs ?? []).length)
+          // A damage-named calculation the classifier did not type is still a
+          // gap: Zyra's PlantDamage is unclassified, not absent.
+          .filter((c) => !(c.passive?.unclassifiedCalcs ?? [])
+            .some((n) => /damage|dmg|burn/i.test(n)))
+          .map((c) => c.name),
       },
       runes: {
         total: runesNeeding.length,
