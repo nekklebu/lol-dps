@@ -193,6 +193,8 @@ export class Unit {
        */
       stat: (name, formula, fromTarget) => (
         fromTarget && targetStat ? targetStat(name, formula) : selfStat(name, formula)),
+      /** A data value on a different spell of the same champion. */
+      foreignDataValue: (source, key) => this.champion.foreignDataValues?.[source]?.[key],
     };
     return evalCalculation(calc, ctx);
   }

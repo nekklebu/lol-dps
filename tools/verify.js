@@ -94,10 +94,14 @@ export async function verify(patch) {
             buffStacks: () => 0,
             buffElapsed: () => 0,
             conditionMet: () => false,
-            stat: (n, f) =>
-              (['maxHealth', 'currentHealth', 'missingHealth'].includes(n)
-                ? targetAccessor(n, f)
-                : accessor(n, f)),
+            /*
+             * Mirrors the engine exactly. This carried the old heuristic --
+             * every health stat read from the target -- after the engine moved
+             * to honouring Riot's own flag, so the harness was verifying
+             * semantics the engine no longer used.
+             */
+            stat: (n, f, fromTarget) => (fromTarget ? targetAccessor(n, f) : accessor(n, f)),
+            foreignDataValue: (source, key) => c.foreignDataValues?.[source]?.[key],
           });
           if (!Number.isFinite(value)) {
             report.evalFailures.push({

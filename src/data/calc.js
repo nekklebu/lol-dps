@@ -76,6 +76,21 @@ function evalPart(node, ctx) {
       return atRank(row, ctx.rank);
     }
 
+    /*
+     * A data value belonging to a different spell object, referenced by path.
+     * Elise's ultimate reads `PBonusIncrease` from her spider E this way, and
+     * with no handler the whole calculation failed rather than losing one term.
+     */
+    case '{9e9e2e5c}': {
+      const source = String(node.SourceObject ?? '').split('/').pop();
+      const key = node['{137cf12a}'];
+      const value = ctx.foreignDataValue?.(source, key);
+      if (value === undefined || value === null) {
+        throw new UnsupportedNode('{9e9e2e5c}', `no data value "${key}" on ${source}`);
+      }
+      return atRank(value, ctx.rank);
+    }
+
     case 'StatByCoefficientCalculationPart':
       return statValue(node, ctx) * f32(node.mCoefficient ?? 0);
 

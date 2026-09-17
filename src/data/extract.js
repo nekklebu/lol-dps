@@ -434,6 +434,31 @@ function mergeAlternateForms(alias, bin, binSpells, dd, spells) {
   }
 }
 
+/**
+ * Data values belonging to spells that another spell's calculations reference
+ * by path. Keyed by the referenced spell's own name.
+ */
+function collectForeignDataValues(bin, spells) {
+  const wanted = new Set();
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (typeof node.SourceObject === 'string') wanted.add(node.SourceObject.split('/').pop());
+    for (const v of Object.values(node)) walk(v);
+  };
+  for (const sp of spells) walk(sp?.calcs);
+  if (!wanted.size) return undefined;
+
+  const out = {};
+  for (const [key, obj] of Object.entries(bin)) {
+    const name = key.split('/').pop();
+    if (!wanted.has(name) || !obj?.mSpell) continue;
+    const dv = Object.fromEntries(
+      (obj.mSpell.DataValues ?? []).map((d) => [d.name, arrOf(d.values)]));
+    if (Object.keys(dv).length) out[name] = dv;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Build the full normalised champion record. */
 export function extractChampion({ alias, bin, dd, cd }) {
   const recKey = Object.keys(bin).find((k) => /CharacterRecords\/Root$/.test(k));
@@ -453,6 +478,7 @@ export function extractChampion({ alias, bin, dd, cd }) {
   });
 
   mergeAlternateForms(alias, bin, binSpells, dd, spells);
+
 
   /*
    * Passive: no ddragon spell entry, so it has to be found in the bin.
@@ -477,6 +503,14 @@ export function extractChampion({ alias, bin, dd, cd }) {
     ? extractSpell(binSpells.get(passiveKey), null, { name: dd?.passive?.name, dynamicDescription: cd?.passive?.description ?? '' }, 'p')
     : null;
   if (passive) { passive.name = dd?.passive?.name ?? passive.name; passive.id = passiveKey; }
+  /*
+   * Some calculations read a data value from a different spell object entirely.
+   * Elise's ultimate reaches into her spider E for `PBonusIncrease`, and with no
+   * way to resolve that the whole calculation failed. Only the spells actually
+   * referenced are collected, so this costs nothing for the champions that do
+   * not do it.
+   */
+  const foreignDataValues = collectForeignDataValues(bin, [...spells, passive]);
 
   return {
     alias,
@@ -492,5 +526,6 @@ export function extractChampion({ alias, bin, dd, cd }) {
     acquisitionRange: f32(rec.acquisitionRange ?? null),
     spells,
     passive,
+    foreignDataValues,
   };
 }
