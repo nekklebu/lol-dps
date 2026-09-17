@@ -47,14 +47,21 @@ on every patch.
 | Item passive *magnitudes* | item `mItemCalculations` ASTs | 137 items |
 | Global constants (crit, vamp) | Summoner's Rift map data | automatic |
 | Rune values | parsed from live descriptions | automatic |
-| **Ability proc semantics** | hand-written specs | 156/173 champions |
-| **Item passive behaviour** | hand-written specs | 162/162 items |
+| **Ability proc semantics** | hand-written specs | 164/173 champions |
+| **Item passive behaviour** | hand-written specs | 91/162 items |
 | **Rune behaviour** | hand-written specs | 82/82 modellable runes |
 
-The 17 champions with no explicit spec need none: every one of their abilities
-exposes a single damage calculation with a derived damage type, and none has a
-passive that deals damage, so the auto-derived path is already complete for
-them. `lol-dps coverage` confirms this rather than asserting it.
+Item coverage counts behaviour, not registration. A further 71 items carry a
+spec that only documents why they are not modelled -- consumables, trinkets,
+ally-facing support effects, and a handful whose magnitudes Riot genuinely does
+not publish, such as Guardian Angel's revive. Those contribute nothing and are
+reported separately rather than counted as modelled, which an earlier version of
+this table did.
+
+The 9 champions with no explicit spec are the ones whose damage lives in
+machinery the auto-derived path cannot see: weapon systems, form changes and
+plant summons. `lol-dps coverage` reports all of this rather than asserting
+it.
 
 The hand-written layer never hardcodes a number Riot publishes. A spec declares
 the data values it needs *by Riot's own designer name* and receives them from
@@ -363,14 +370,27 @@ target and time-to-kill. Crit is evaluated as an expectation rather than rolled;
   (Runaan's bolts, hydra cleave) are represented explicitly and contribute zero
   to single-target DPS rather than silently inflating it; ability AoE is
   credited separately in `potential damage`.
-- **The optimizer inherits the content coverage.** Now that every item and rune
-  has a behaviour model this bias is largely gone, but any pick whose passive is
-  still unmodelled is flagged `*` in the output. Treat recommendations as a
-  grounded starting point to reason from, not an oracle.
-- Several effects are modelled at their *ceiling* rather than their average:
-  stacking passives are assumed fully stacked, burns assumed refreshed, and
-  conditional effects (Hail of Blades, Aftershock, Shield Bash) are off unless
-  enabled through config. Each such spec says so in its notes.
+- **The optimizer inherits the content coverage.** An item whose passive is not
+  modelled is compared on its stat line alone, which systematically undervalues
+  passive-heavy items; any such pick is flagged `*` in the output. Treat
+  recommendations as a grounded starting point to reason from, not an oracle.
+- **Nothing here has been checked against the game.** Every test in this
+  repository verifies internal consistency: that the two damage paths agree,
+  that no champion exceeds its own ceiling, that no content field goes unread.
+  A model can satisfy all of that and still be uniformly wrong. Until numbers
+  are compared against the practice tool, treat the absolute values as
+  unvalidated and the comparisons between builds as the useful output.
+- **Conditions are met by default; mechanics are not.** `potential damage` is
+  the ceiling, so a situational condition — a health threshold, a takedown, a
+  target worth buying Giant Slayer against — is assumed satisfied. A runic
+  condition is assumed satisfied everywhere, not only at the ceiling, because
+  taking Dark Harvest is a plan to execute. What never bends is mechanical:
+  cooldowns, charges, mana, stack accrual and per-attack indexes all still gate,
+  so nothing fires more often than the game allows. Stacking passives reach only
+  the count the fight length permits, and a burn refreshes rather than stacking.
+- **Positional conditions stay off.** Standing in the river is a location rather
+  than a plan, so Waterwalking is not assumed; `runeEnvironment` marks that
+  distinction and config can turn it on.
 
 ---
 
