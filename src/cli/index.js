@@ -104,6 +104,8 @@ function buildTargetFromFlags(engine, args) {
     return engine.target({
       champion: engine.dataset.champions[alias],
       level,
+      items: list(args.flags['vs-items'])
+        .map((t) => engine.dataset.items[resolveItem(engine.dataset, t.trim())]),
       immortal: !args.flags.kill,
     });
   }

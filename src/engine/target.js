@@ -21,6 +21,13 @@ export class Target {
     level = 18,
     constants = {},
     bonusHealth = 0,
+    /*
+     * Items the target is carrying. A champion target built without them is a
+     * level 18 opponent with roughly base resistances, which any build
+     * penetrates completely -- so a lane matchup was being evaluated against
+     * someone who had bought nothing all game.
+     */
+    items = [],
     immortal = false,
   } = {}) {
     /**
@@ -37,7 +44,8 @@ export class Target {
 
     if (champion) {
       this.stats = new Stats(champion, level, constants);
-      this.name = champion.name;
+      for (const item of items) if (item?.stats) this.stats.addAll(item.stats);
+      this.name = champion.name + (items.length ? ` (${items.length} items)` : '');
       this.maxHealth = this.stats.totalOf('maxHealth') + bonusHealth;
       this.baseArmor = this.stats.totalOf('armor');
       this.baseMagicResist = this.stats.totalOf('magicResist');
