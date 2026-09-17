@@ -239,3 +239,54 @@ test('runes absent from every tree are not selectable', async () => {
   const selectable = selectableRunes(engine.dataset, engine.registry);
   assert.ok(!selectable.includes(8124), 'Predator is not in any tree this patch');
 });
+
+/* ─────────────────────────────────── attack uptime */
+
+test('attack uptime separates auto-attackers from casters', async () => {
+  const { deriveAttackUptime } = await import('../src/engine/uptime.js');
+  // Every champion previously attacked continuously, which handed attack-gated
+  // keystones to mages: Press the Attack won on Annie, who is 95% abilities.
+  const target = engine.target({ health: 2800, armor: 90, magicResist: 60, immortal: true });
+  const uptime = (champ) => deriveAttackUptime(
+    engine.build({ champion: champ, level: 18, items: [3031] }), target).uptime;
+
+  for (const marksman of ['caitlyn', 'vayne', 'kogmaw']) {
+    assert.ok(uptime(marksman) > 0.8, `${marksman} should attack nearly continuously`);
+  }
+  for (const caster of ['annie', 'lux', 'veigar']) {
+    assert.ok(uptime(caster) < 0.5, `${caster} should not be modelled as an auto-attacker`);
+  }
+  // Empowering a single attack is not an attack pattern.
+  assert.ok(uptime('lux') < 0.5, 'Illumination must not mark Lux as a marksman');
+  assert.ok(uptime('malphite') < 0.6, 'Thunderclap must not mark Malphite as a marksman');
+  // An ability that *is* an auto-attack counts on the attack side.
+  assert.ok(uptime('nasus') > 0.6, 'Siphoning Strike is an attack, not a spell');
+});
+
+test('uptime lowers realised damage but never the ceiling', () => {
+  // `potential damage` is defined as the ceiling with no lost uptime, so it
+  // must be unaffected; uptime shapes only the realised figure.
+  const target = engine.target({ health: 2800, armor: 90, magicResist: 60, immortal: true });
+  const at = (uptimeValue) => {
+    const unit = engine.build({
+      champion: 'annie', level: 18, items: [3089],
+      config: { attackUptime: uptimeValue, duration: 10 },
+    });
+    return evaluateBuild(unit, target, { registry: engine.registry, duration: 10 });
+  };
+  const low = at(0.1);
+  const full = at(1.0);
+  assert.ok(low.realisedDps < full.realisedDps, 'lower uptime must realise less damage');
+  assert.ok(Math.abs(low.potentialDps - full.potentialDps) < 1,
+    'potential damage is a ceiling and must ignore uptime');
+});
+
+test('an explicit attack uptime overrides the derived default', async () => {
+  const { attackUptimeFor } = await import('../src/engine/uptime.js');
+  const unit = engine.build({
+    champion: 'annie', level: 18, items: [3089], config: { attackUptime: 0.75 },
+  });
+  const { uptime, reason } = attackUptimeFor(unit, null);
+  assert.equal(uptime, 0.75);
+  assert.match(reason, /explicit/);
+});

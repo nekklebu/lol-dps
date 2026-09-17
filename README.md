@@ -175,6 +175,35 @@ so a 250-unit radius maps to 2.5 targets and larger areas approach a cap with
 diminishing returns. All three parameters are configurable
 (`--aoe-anchor`, `--aoe-targets`, `--max-targets`).
 
+**Attack uptime** — the share of a fight a champion actually spends
+auto-attacking. Without it the simulator gave everyone continuous attacks,
+which handed attack-gated effects to champions who cannot use them: Press the
+Attack won on Annie, whose damage is 95% abilities.
+
+It shapes the *realised* number only. `potential damage` keeps full attacks,
+because that metric is defined as the ceiling with no lost uptime.
+
+The default is derived from two signals already in the model — whether the
+champion's own spec marks the kit as attacking continuously (an on-hit or
+every-Nth-attack ability), and what share of the kit's damage is abilities.
+An ability that empowers an auto-attack counts on the *attack* side, so Nasus
+reads as an attacker while Lux does not, despite both empowering attacks.
+
+This cannot be fully derived and the tool does not pretend otherwise. Cast
+times take a mage from 100% to roughly 80%; the rest is positioning and safety,
+which appears in no Riot data. So the value is a heuristic, printed on every
+result with its reasoning, and overridable with `--attack-uptime`.
+
+| champion | uptime | why |
+|---|---|---|
+| Caitlyn, Vayne, Kog'Maw | 0.95 | kit attacks continuously |
+| Nasus | 0.79 | Siphoning Strike *is* an attack |
+| Malphite | 0.42 | 58% of damage is abilities |
+| Annie, Veigar, Lux | 0.29–0.35 | ability-dominant kits |
+
+Abilities also occupy the champion for their published cast time, which Riot
+ships for 448 of 692 abilities, so casting genuinely costs attacks.
+
 **Survivability** — effective health against each damage type
 (`eHP = HP × (1 + resist/100)`), a mixed figure weighted by the *enemy's actual
 damage split*, plus sustain from lifesteal, omnivamp, spell vamp, health regen

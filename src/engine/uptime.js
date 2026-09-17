@@ -1,0 +1,115 @@
+/**
+ * Auto-attack uptime: the share of a fight a champion actually spends
+ * auto-attacking.
+ *
+ * This exists because the simulator previously gave every champion continuous
+ * attacks, which made attack-gated effects universally available. Press the
+ * Attack won on Annie, whose damage is 95% abilities and who will rarely land
+ * three consecutive autos on a champion.
+ *
+ * It is an *assumption*, and deliberately a visible one. The signals Riot
+ * publishes get close but cannot finish the job: cast times take a mage from
+ * 100% to roughly 80%, while the real reason a mage does not stand and attack
+ * is positioning and safety, which appears in no data feed. So the default is a
+ * heuristic derived from data, always reported, and always overridable.
+ *
+ * `potential damage` is unaffected: that metric is defined as the ceiling with
+ * no lost uptime, so it keeps full attacks. Uptime shapes the *realised*
+ * number, which is what recommendations are scored on.
+ */
+
+/** Melee champions have to close distance; ranged ones do not. */
+const MELEE_RANGE = 300;
+
+/**
+ * Bounds. A champion never attacks literally never (they still weave autos
+ * between casts) and never attacks literally always (they reposition), so the
+ * derived value is clamped rather than allowed to reach either extreme.
+ */
+const FLOOR_RANGED = 0.2;
+const FLOOR_MELEE = 0.35;
+const CEILING = 0.95;
+
+/**
+ * True when the champion's kit is built around *sustained* attacking: an
+ * ability that applies on-hit continuously, or procs every Nth attack.
+ *
+ * `empowersNextAttack` is deliberately excluded. Empowering one attack is not
+ * an attack pattern -- Lux's Illumination and Malphite's Thunderclap both set
+ * it, and neither champion stands and auto-attacks. Including it marked them as
+ * marksmen.
+ */
+export function isAttackCentric(unit) {
+  const spec = unit.registry?.abilities?.get(unit.champion.alias);
+  if (!spec) return false;
+  return Object.values(spec.abilities ?? {}).some(
+    (a) => a.onHitWhileActive || a.everyNthAttack);
+}
+
+/**
+ * Share of this kit's damage that comes from abilities rather than attacks,
+ * measured against a neutral reference so it does not depend on uptime (which
+ * would be circular).
+ */
+export function abilityDamageShare(unit, referenceTarget = null) {
+  let ability = 0;
+  for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+    const spec = unit.registry?.abilitySpec(unit.champion.alias, slot);
+    if (!spec?.hits?.length) continue;
+    /*
+     * Attack-driven abilities belong to the attack side of the ledger, and so
+     * do attack-empowering ones: Nasus's Siphoning Strike *is* an auto-attack,
+     * and counting it as ability damage made him read as a caster.
+     */
+    if (spec.everyNthAttack || spec.onHitWhileActive || spec.empowersNextAttack) continue;
+    for (const hit of spec.hits) {
+      const v = unit.abilityDamage(slot, hit.calc, {
+        target: referenceTarget, percentOf: hit.percentOf,
+        maxCalc: hit.maxCalc, lerpBy: hit.lerpBy,
+      });
+      if (Number.isFinite(v) && v > 0) ability += v * (hit.instances ?? 1);
+    }
+  }
+  // Three seconds of attacks is a neutral yardstick for the attack side.
+  const autos = unit.autoAttackDamage() * unit.stats.totalAttackSpeed() * 3;
+  const total = ability + autos;
+  return total > 0 ? ability / total : 0;
+}
+
+/**
+ * Derive a default uptime for this build.
+ *
+ * Returns the value plus the reasoning, so callers can print why rather than
+ * presenting a bare number the reader has to trust.
+ */
+export function deriveAttackUptime(unit, referenceTarget = null) {
+  const ranged = (unit.champion.stats.attackRange ?? 0) > MELEE_RANGE;
+  const floor = ranged ? FLOOR_RANGED : FLOOR_MELEE;
+
+  if (isAttackCentric(unit)) {
+    return {
+      uptime: CEILING,
+      reason: 'kit attacks continuously (on-hit or every-Nth-attack ability)',
+    };
+  }
+
+  const share = abilityDamageShare(unit, referenceTarget);
+  const raw = 1 - share;
+  const uptime = Math.min(CEILING, Math.max(floor, raw));
+  const clamped = uptime !== raw;
+
+  return {
+    uptime,
+    reason: `${Math.round(share * 100)}% of this kit's damage is abilities`
+      + (clamped ? `, clamped to the ${ranged ? 'ranged' : 'melee'} floor` : ''),
+  };
+}
+
+/** Resolve uptime for a unit: explicit config wins, otherwise derive. */
+export function attackUptimeFor(unit, referenceTarget = null) {
+  const override = unit.config?.attackUptime;
+  if (typeof override === 'number' && override > 0) {
+    return { uptime: Math.min(1, override), reason: 'set explicitly' };
+  }
+  return deriveAttackUptime(unit, referenceTarget);
+}

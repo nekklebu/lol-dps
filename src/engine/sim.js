@@ -1,4 +1,5 @@
 import { computeDamage, expectedDamage } from './damage.js';
+import { attackUptimeFor } from './uptime.js';
 
 /**
  * Combat simulator.
@@ -36,6 +37,14 @@ export class Simulation {
     target.reset();
     unit.state.buffs.clear();
     unit.state.counters.clear();
+
+    /*
+     * Auto-attack uptime spaces attacks out: a champion who spends most of a
+     * fight casting or repositioning does not land the attack count their
+     * attack speed implies. This shapes the realised number only; potential
+     * damage keeps full uptime, because that metric is defined as the ceiling.
+     */
+    const { uptime, reason: uptimeReason } = attackUptimeFor(unit, target);
 
     const events = [];
     const gaps = [];
@@ -130,6 +139,15 @@ export class Simulation {
         }
         if (hit.appliesOnHit) applyOnHit();
       }
+      /*
+       * Casting occupies the champion: an ability's cast time blocks
+       * auto-attacks until it completes. Riot publishes `spellCastTime` for 448
+       * of 692 abilities, so this is derived rather than assumed. Without it a
+       * champion cast and attacked in the same instant, for free.
+       */
+      const castTime = spell?.castTime ?? 0;
+      if (castTime > 0) nextAttack = Math.max(nextAttack, time + castTime);
+
       for (const e of unit.effects) e.onAbilityCast?.({ unit, target, time });
       /*
        * An ability with no usable cooldown must never be spammable. Riot leaves
@@ -231,7 +249,7 @@ export class Simulation {
 
       if (this.useAutoAttacks && time >= nextAttack) {
         autoAttack();
-        nextAttack = time + unit.attackInterval();
+        nextAttack = time + unit.attackInterval() / Math.max(0.01, uptime);
       }
 
       /*
@@ -264,6 +282,8 @@ export class Simulation {
       })),
       target: target.snapshot(),
       stats: unit.stats.snapshot(),
+      attackUptime: uptime,
+      attackUptimeReason: uptimeReason,
       gaps: [...new Set(gaps)],
       events,
     };

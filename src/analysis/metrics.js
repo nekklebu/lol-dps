@@ -399,6 +399,8 @@ export function evaluateBuild(unit, target, opts = {}) {
     stats: unit.stats.snapshot(),
 
     realisedDps: sim.dps,
+    attackUptime: sim.attackUptime,
+    attackUptimeReason: sim.attackUptimeReason,
     potentialDps: potential.perSecond,
     singleTargetDps: potential.singleTargetPerSecond,
     aoeMultiplier: potential.aoeMultiplier,

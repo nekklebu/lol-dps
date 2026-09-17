@@ -82,7 +82,11 @@ function buildUnitFromFlags(engine, args) {
     const [q, w, e, r] = String(args.flags.ranks).split('/').map(Number);
     Object.assign(ranks, { q, w, e, r });
   }
-  return engine.build({ champion: alias, level, ranks, items, runes });
+  const config = { duration: num(args.flags.duration, 10) };
+  if (args.flags['attack-uptime'] !== undefined) {
+    config.attackUptime = num(args.flags['attack-uptime'], 1);
+  }
+  return engine.build({ champion: alias, level, ranks, items, runes, config });
 }
 
 /**
@@ -155,6 +159,9 @@ async function cmdSim(args) {
   console.log(`target: ${t.name}  ${fmt(t.maxHealth, 0)} HP | ${fmt(t.armor, 0)} armor | ` +
     `${fmt(t.magicResist, 0)} MR` + (t.armorPercentReduction
       ? `  (shredded ${(t.armorPercentReduction * 100).toFixed(0)}%)` : ''));
+
+  console.log(`attack uptime: ${(res.attackUptime * 100).toFixed(0)}%  `
+    + `(${res.attackUptimeReason})`);
 
   console.log(`\nDPS ${fmt(res.dps)}   total ${fmt(res.totalDamage, 0)} over ` +
     `${res.duration.toFixed(1)}s   ${res.attacks} attacks` +
@@ -446,6 +453,7 @@ async function cmdMetrics(args) {
   console.log(`  single-target         ${rpad(fmt(m.singleTargetDps), 10)} /s`);
   console.log(`  realised (simulated)  ${rpad(fmt(m.realisedDps), 10)} /s`);
   console.log(`  execution ratio       ${rpad((m.executionRatio * 100).toFixed(0) + '%', 10)}      how much of the ceiling the rotation reaches`);
+  console.log(`  attack uptime         ${rpad((m.attackUptime * 100).toFixed(0) + '%', 10)}      ${m.attackUptimeReason}`);
   console.log(`  AoE multiplier        ${rpad(m.aoeMultiplier.toFixed(2) + 'x', 10)}      from validated damage radii`);
   console.log(`  burst (3s)            ${rpad(fmt(m.burstDamage, 0), 10)}`);
 
@@ -644,6 +652,8 @@ flags
   --hp/--armor/--mr N  dummy target stats (default 2400/100/50)
   --bonus-hp N         target bonus health (Giant Slayer and similar scale on it)
   --kill               let the target die (reports time-to-kill)
+  --attack-uptime N    share of the fight spent auto-attacking, 0-1
+                       (default derived from the kit; shown on every result)
   --random             roll crits instead of using expected value
   --patch X            pin to a built patch
   --json               machine-readable output
