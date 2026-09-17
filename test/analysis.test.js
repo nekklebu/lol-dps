@@ -530,3 +530,29 @@ test('every boots-like item is treated as boots', () => {
   assert.equal(boots.length, 1, 'exactly one pair, under a gold budget too');
   assert.ok(r.path.reduce((a, s) => Math.max(a, s.gold), 0) <= 8000, 'budget respected');
 });
+
+test('recommended builds match the damage type the kit deals', () => {
+  /*
+   * An end-to-end check on the candidate filter and the search together: a
+   * champion who deals physical damage should not be handed ability power, and
+   * the reverse. It covers the whole pipeline in a way the unit tests do not,
+   * because a fault anywhere in filtering, scoring or evaluation shows up here
+   * as a build of the wrong type.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const sample = ['darius', 'ahri', 'caitlyn', 'thresh', 'veigar', 'garen', 'lux', 'yasuo'];
+  const mismatches = [];
+
+  for (const champion of sample) {
+    const kit = championDamageProfile(engine.dataset, engine.registry, champion, { level: 18 });
+    const r = optimizeBuild({
+      engine, champion, target, objective: 'damage', slots: 4, beam: 2,
+    });
+    const built = r.best.damageProfile;
+    const wantsPhysical = kit.physical >= 0.5;
+    const wantsMagic = kit.magic >= 0.5;
+    if (wantsPhysical && built.physical < 0.5) mismatches.push(`${champion}: physical kit, magic build`);
+    if (wantsMagic && built.magic < 0.5) mismatches.push(`${champion}: magic kit, physical build`);
+  }
+  assert.deepEqual(mismatches, []);
+});
