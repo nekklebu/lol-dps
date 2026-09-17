@@ -233,6 +233,14 @@ export function optimizeRunePage(p) {
         row: place.row,
         kind: place.row === KEYSTONE_ROW ? 'keystone'
           : SHARD_ROWS.includes(place.row) ? 'shard' : 'minor',
+        /*
+         * Which half of the page this rune occupies. A page is keystone plus
+         * three minors in the primary tree, then two minors in the secondary --
+         * a rule `kind` alone cannot express, since it calls all five minors
+         * the same thing and leaves the 3/2 split invisible in the output.
+         */
+        side: SHARD_ROWS.includes(place.row) ? 'shard'
+          : place.style === best.primary ? 'primary' : 'secondary',
       };
     }),
     baseline,

@@ -491,12 +491,33 @@ async function cmdMetrics(args) {
 function printRecommendation(engine, res, args) {
   const { runes, build } = res;
   if (runes.layout) {
-    console.log(`\nrecommended runes -- ${runes.primaryTree} / ${runes.secondaryTree}`);
-    const line = (l) => `  ${pad(l.kind, 9)} ${pad(l.name, 26)} ${l.tree === 'any' ? '' : l.tree}`;
-    for (const kind of ['keystone', 'minor', 'shard']) {
-      for (const l of runes.layout.filter((r) => r.kind === kind)) console.log(line(l));
-    }
-    console.log(`  (${runes.eligible} of ${runes.totalRunes} runes have behaviour models)`);
+    /*
+     * Printed in the shape of the in-game page -- primary tree with its
+     * keystone and three minors, then the secondary's two, then the shards.
+     * The flat list this replaced showed five rows all labelled `minor`,
+     * which made a legal page impossible to check by eye.
+     */
+    const SHARD_SLOT = { 4: 'offense', 5: 'flex', 6: 'defense' };
+    const rows = (side) => runes.layout
+      .filter((r) => r.side === side).sort((a, b) => a.row - b.row);
+    const line = (slot, name) => console.log(`    ${pad(slot, 10)} ${name}`);
+
+    console.log('\nrecommended runes');
+    const primary = rows('primary');
+    console.log(`\n  ${runes.primaryTree.toUpperCase()}  (primary -- keystone + 3)`);
+    for (const r of primary) line(r.kind === 'keystone' ? 'keystone' : `row ${r.row}`, r.name);
+
+    const secondary = rows('secondary');
+    console.log(`\n  ${runes.secondaryTree.toUpperCase()}  (secondary -- pick 2)`);
+    for (const r of secondary) line(`row ${r.row}`, r.name);
+
+    const shards = rows('shard');
+    console.log('\n  SHARDS');
+    for (const r of shards) line(SHARD_SLOT[r.row] ?? `row ${r.row}`, r.name);
+
+    console.log(`\n  ${primary.length - 1} primary + ${secondary.length} secondary`
+      + ` + ${shards.length} shards  --  ${runes.eligible} of ${runes.totalRunes}`
+      + ' runes have behaviour models');
   } else {
     console.log(`\nrecommended runes (${runes.runeNames.length}):`);
     for (const n of runes.runeNames) console.log(`  - ${n}`);
@@ -505,9 +526,21 @@ function printRecommendation(engine, res, args) {
   console.log(`\nrecommended build path, optimising ${build.objectiveLabel}:`);
   console.log(`${pad('  step', 8)}${pad('item', 30)}${rpad('gold', 8)}${rpad('potential', 11)}${rpad('realised', 10)}${rpad('eHP', 9)}`);
   console.log('-'.repeat(76));
+  const deadSlots = [];
   for (const step of build.path) {
     const m = step.metrics;
-    const mark = step.hasPassive && !step.modelled ? ' *' : '';
+    let mark = step.hasPassive && !step.modelled ? ' *' : '';
+    /*
+     * A purchase that moves the objective by nothing is a dead slot. It nearly
+     * always means the target has no resistance left for more penetration to
+     * strip, so the search is choosing arbitrarily among items that all score
+     * identically -- worth saying out loud rather than printing a confident
+     * recommendation for a slot that does not matter.
+     */
+    if (step.gain !== undefined && Math.abs(step.gain) < 1e-6) {
+      mark += ' !';
+      deadSlots.push(step.item);
+    }
     console.log(pad(`  ${step.step}.`, 8) + pad(step.item + mark, 30) +
       rpad(fmt(step.gold, 0), 8) +
       rpad(fmt(m.potentialDps, 0), 11) +
@@ -529,6 +562,24 @@ function printRecommendation(engine, res, args) {
   const p = b.damageProfile;
   console.log(`  your damage: physical ${(p.physical * 100).toFixed(0)}% / ` +
     `magic ${(p.magic * 100).toFixed(0)}% / true ${(p.true * 100).toFixed(0)}%`);
+
+  const ap = build.targetAfterPen;
+  if (ap) {
+    console.log(`  target resists after your penetration: `
+      + `${fmt(ap.armor, 0)} armour (from ${fmt(ap.baseArmor, 0)}), `
+      + `${fmt(ap.magicResist, 0)} MR (from ${fmt(ap.baseMagicResist, 0)})`);
+  }
+  if (deadSlots.length) {
+    console.log(`\n  ! ${deadSlots.join(', ')} added nothing to this objective.`);
+    const zeroed = ap && ((p.magic > 0.5 && ap.magicResist <= 0)
+      || (p.physical > 0.5 && ap.armor <= 0));
+    console.log('    ' + (zeroed
+      ? 'This target has no resistance left to strip, so further penetration is'
+        + ' worth zero and the slot was filled arbitrarily. Re-run against a'
+        + ' real matchup (--vs) for a meaningful pick.'
+      : 'Items scoring identically were separated arbitrarily; treat this slot'
+        + ' as free.'));
+  }
 
   if (build.alternatives.length && !args.flags.brief) {
     console.log('\nclose alternatives:');

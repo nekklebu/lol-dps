@@ -3,6 +3,8 @@ import { evaluateBuild, buildGold } from './metrics.js';
 import { championDamageProfile } from './threat.js';
 import { canonicalItems } from '../data/items-view.js';
 import { OBJECTIVES } from './objectives.js';
+import { resolveResist } from '../engine/damage.js';
+import { ENGINE_ASSUMPTIONS } from '../engine/constants.js';
 import { optimizeRunePage, validateRunePage } from './runes.js';
 
 export { OBJECTIVES, validateRunePage };
@@ -79,14 +81,28 @@ export function optimizeBuild(p) {
   const {
     engine, champion, target, objective = 'damage', slots = 6, beam = 4,
     locked = [], runes = [], level = 18, duration = 10, rotation,
-    candidates: providedCandidates,
+    candidates: providedCandidates, requireBoots = true,
   } = p;
   const { dataset, registry } = engine;
   const obj = OBJECTIVES[objective];
   if (!obj) throw new Error(`Unknown objective "${objective}". Have: ${Object.keys(OBJECTIVES).join(', ')}`);
 
-  const pool = (providedCandidates ?? candidateItems(dataset, registry, champion, { level }))
-    .filter((i) => !locked.includes(i.id));
+  const all = providedCandidates ?? candidateItems(dataset, registry, champion, { level });
+
+  /*
+   * Boots occupy a slot of their own. Every real build buys exactly one pair,
+   * and the optimizer never chose any on its own because movement speed enters
+   * no metric -- so it spent all six slots on damage and returned builds nobody
+   * would play. Boots are therefore excluded from the general pool and fill a
+   * reserved slot, unless the caller has already locked a pair.
+   */
+  const bootsPool = all.filter((i) => isBoots(i));
+  const lockedBoots = locked.some((id) => isBoots(dataset.items[id]));
+  const reserveBootsSlot = requireBoots && !lockedBoots && bootsPool.length > 0;
+
+  const pool = all
+    .filter((i) => !locked.includes(i.id))
+    .filter((i) => !reserveBootsSlot || !isBoots(i));
 
   const make = (items) => new Unit({
     dataset, registry, champion, level, items, runes, config: { duration },
@@ -100,7 +116,8 @@ export function optimizeBuild(p) {
     items: [...locked], metrics: baseline, score: scoreOf(baseline), parent: null, added: null,
   }];
 
-  for (let slot = locked.length; slot < slots; slot++) {
+  const itemSlots = reserveBootsSlot ? slots - 1 : slots;
+  for (let slot = locked.length; slot < itemSlots; slot++) {
     const next = [];
     for (const node of frontier) {
       for (const item of pool) {
@@ -122,7 +139,29 @@ export function optimizeBuild(p) {
     frontier = next.slice(0, beam);
   }
 
-  const best = frontier[0];
+  let best = frontier[0];
+
+  /*
+   * Fill the reserved slot with whichever boots most improve the finished
+   * build. Chosen last because boots are a small, largely stat-only purchase:
+   * which pair is best depends on the rest of the build, not the reverse.
+   */
+  let chosenBoots = null;
+  if (reserveBootsSlot) {
+    let bestBoots = null;
+    for (const boot of bootsPool) {
+      const items = [...best.items, boot.id];
+      let metrics;
+      try { metrics = evaluate(items); } catch { continue; }
+      const score = scoreOf(metrics);
+      if (!bestBoots || score > bestBoots.score) {
+        bestBoots = { items, metrics, score, added: boot, parent: best };
+      }
+    }
+    if (bestBoots) { chosenBoots = bestBoots.added; best = bestBoots; }
+  }
+
+  const baselineScore = scoreOf(baseline);
 
   /*
    * Reconstruct the purchase order from the winning node's own lineage. Reading
@@ -148,6 +187,15 @@ export function optimizeBuild(p) {
        */
       modelled: registry.items.has(node.added.id),
       hasPassive: /<passive>|<active>/i.test(node.added.rawDescription ?? ''),
+      /*
+       * What this purchase actually bought, against this target. A step can
+       * gain nothing at all: once a build's penetration has already reduced a
+       * resistance to zero, further penetration is worth literally zero, and
+       * the search will then pick an arbitrary item among equals. Reporting the
+       * gain makes that visible instead of presenting a dead slot as a
+       * recommendation.
+       */
+      gain: node.score - (node.parent?.score ?? baselineScore),
     });
   }
 
@@ -162,6 +210,15 @@ export function optimizeBuild(p) {
     itemNames: best.items.map((id) => dataset.items[id].name),
     path,
     unmodelledPicks,
+    boots: chosenBoots ? { id: chosenBoots.id, name: chosenBoots.name } : null,
+    /*
+     * What the target's resistances actually are once the finished build's
+     * penetration is applied. A zero here means every further point of
+     * penetration in this build is worth nothing, which is the usual reason a
+     * late slot shows no gain -- so the number is reported rather than left for
+     * the reader to infer from a flat column.
+     */
+    targetAfterPen: resistsAfterPenetration(make(best.items), target),
     alternatives: frontier.slice(1, beam).map((n) => ({
       items: n.items.map((id) => dataset.items[id].name),
       score: n.score,
@@ -169,6 +226,38 @@ export function optimizeBuild(p) {
     })),
     poolSize: pool.length,
   };
+}
+
+/**
+ * The target's effective armour and magic resistance against a finished build,
+ * after that build's reduction and penetration are applied.
+ */
+function resistsAfterPenetration(unit, target) {
+  const bonus = unit.stats.snapshotBonus?.() ?? {
+    percentArmorPen: unit.stats.totalOf('percentArmorPen'),
+    flatArmorPen: unit.stats.totalOf('flatArmorPen'),
+    lethality: unit.stats.totalOf('lethality'),
+    percentMagicPen: unit.stats.totalOf('percentMagicPen'),
+    flatMagicPen: unit.stats.totalOf('flatMagicPen'),
+  };
+  // `armor` and `magicResist` are methods on Target, not fields: reading them
+  // as properties yields the function and then NaN.
+  const baseArmor = typeof target.armor === 'function' ? target.armor() : (target.armor ?? 0);
+  const baseMR = typeof target.magicResist === 'function'
+    ? target.magicResist() : (target.magicResist ?? 0);
+  const armor = resolveResist(baseArmor, {
+    flatReduction: target.armorFlatReduction ?? 0,
+    percentReduction: target.armorPercentReduction ?? 0,
+    percentPen: bonus.percentArmorPen ?? 0,
+    flatPen: (bonus.flatArmorPen ?? 0) + (bonus.lethality ?? 0) * ENGINE_ASSUMPTIONS.lethalityToFlatPen,
+  });
+  const magicResist = resolveResist(baseMR, {
+    flatReduction: target.mrFlatReduction ?? 0,
+    percentReduction: target.mrPercentReduction ?? 0,
+    percentPen: bonus.percentMagicPen ?? 0,
+    flatPen: bonus.flatMagicPen ?? 0,
+  });
+  return { armor, magicResist, baseArmor, baseMagicResist: baseMR };
 }
 
 const isBoots = (item) => !!item && (item.tags ?? []).includes('Boots');

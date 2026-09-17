@@ -6,7 +6,7 @@ import {
   damageProfile, evaluateBuild,
 } from '../src/analysis/metrics.js';
 import { analyseThreat, championDamageProfile } from '../src/analysis/threat.js';
-import { optimizeBuild, candidateItems } from '../src/analysis/optimize.js';
+import { optimizeBuild, optimizeRunes, candidateItems } from '../src/analysis/optimize.js';
 
 let engine;
 before(async () => { engine = await createEngine(); });
@@ -189,5 +189,74 @@ test('unmodelled item passives are flagged in the recommendation', () => {
     if (step.hasPassive && !step.modelled) {
       assert.ok(r.unmodelledPicks.some((u) => u.itemId === step.itemId));
     }
+  }
+});
+
+test('every recommended build contains exactly one pair of boots', () => {
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  for (const objective of ['damage', 'dps', 'burst']) {
+    const r = optimizeBuild({
+      engine, champion: 'caitlyn', target, objective, slots: 4, beam: 2,
+    });
+    const boots = r.items.filter(
+      (id) => (engine.dataset.items[id].tags ?? []).includes('Boots'));
+    assert.equal(boots.length, 1, `${objective} build should have one pair of boots`);
+    assert.equal(r.path.length, r.items.length);
+    assert.deepEqual(r.path.map((s) => s.itemId), r.items);
+  }
+});
+
+test('a recommended rune page is keystone + 3 primary, 2 secondary, 3 shards', () => {
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const r = optimizeRunes({ engine, champion: 'caitlyn', target, objective: 'dps' });
+  const bySide = (side) => r.layout.filter((l) => l.side === side);
+
+  const primary = bySide('primary');
+  const secondary = bySide('secondary');
+  const shards = bySide('shard');
+
+  assert.equal(primary.filter((l) => l.kind === 'keystone').length, 1);
+  assert.equal(primary.filter((l) => l.kind === 'minor').length, 3);
+  assert.equal(secondary.length, 2);
+  assert.ok(secondary.every((l) => l.kind === 'minor'));
+  assert.equal(shards.length, 3);
+
+  // One rune per row: you cannot take two runes from the same row of a tree.
+  for (const group of [primary, secondary, shards]) {
+    const rows = group.map((l) => l.row);
+    assert.equal(new Set(rows).size, rows.length, 'one pick per row');
+  }
+  // The secondary tree is a different tree, and never holds the keystone.
+  assert.notEqual(r.primaryTree, r.secondaryTree);
+  assert.ok(secondary.every((l) => l.tree === r.secondaryTree));
+  assert.ok(primary.every((l) => l.tree === r.primaryTree));
+});
+
+test('a build reports the target resistances left after its own penetration', () => {
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const r = optimizeBuild({
+    engine, champion: 'yunara', target, objective: 'damage', slots: 5, beam: 3,
+  });
+  const ap = r.targetAfterPen;
+  assert.ok(ap, 'a recommendation should report post-penetration resistances');
+  assert.equal(ap.baseMagicResist, 50);
+  assert.ok(ap.magicResist <= ap.baseMagicResist);
+  assert.ok(ap.magicResist >= 0, 'penetration never drives a resistance negative');
+});
+
+test('every purchase reports what it gained, and zero means a dead slot', () => {
+  // A heavy magic-penetration build against a 50 MR target strips it to zero,
+  // after which further penetration is genuinely worth nothing. The search must
+  // report that rather than presenting the arbitrary pick as a recommendation.
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const r = optimizeBuild({
+    engine, champion: 'yunara', target, objective: 'damage', slots: 6, beam: 4,
+  });
+  for (const step of r.path) assert.equal(typeof step.gain, 'number');
+
+  const dead = r.path.filter((s) => Math.abs(s.gain) < 1e-6);
+  if (dead.length) {
+    assert.equal(r.targetAfterPen.magicResist, 0,
+      'a zero-gain slot on a magic build should coincide with fully stripped MR');
   }
 });
