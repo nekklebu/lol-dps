@@ -160,6 +160,20 @@ export class Registry {
   /** Ability semantics for a slot, or a derived default when unmodelled. */
   abilitySpec(alias, slot) {
     const spec = this.abilities.get(alias);
+    /*
+     * Follow-up hits apply to hand-specced slots as well as derived ones. Jax's
+     * third-strike swing, Blitzcrank's field and Viktor's aftershock all sit on
+     * slots that already had a spec, so declaring them and only wiring the
+     * derived path left them exactly as they were.
+     */
+    const extraHits = (ABILITY_EXTRA_HITS[alias]?.[slot] ?? []).map((h) => ({
+      calc: h.calc,
+      type: h.type,
+      instances: 1,
+      canCrit: false,
+      ...(h.variants ? { alternatives: h.variants } : {}),
+    }));
+
     const hand = spec?.abilities?.[slot];
     if (hand) {
       /*
@@ -181,13 +195,15 @@ export class Registry {
         return {
           ...hand,
           confidence: CONFIDENCE.MODELED,
-          hits: hand.hits.map((h) => {
+          hits: [...hand.hits.map((h) => {
             const alt = variants.filter((v) => v.formVariantOf === h.calc).map((v) => v.name);
             return alt.length ? { ...h, alternatives: [...(h.alternatives ?? []), ...alt] } : h;
-          }),
+          }), ...extraHits],
         };
       }
-      return { ...hand, confidence: CONFIDENCE.MODELED };
+      return extraHits.length
+        ? { ...hand, confidence: CONFIDENCE.MODELED, hits: [...(hand.hits ?? []), ...extraHits] }
+        : { ...hand, confidence: CONFIDENCE.MODELED };
     }
 
     // Fall back to the auto-derived formula data: every calculation the tooltip
@@ -204,13 +220,7 @@ export class Registry {
      * first calculation, so half of Lee Sin's Q and both of Akali's recasts
      * went uncounted.
      */
-    const extra = (ABILITY_EXTRA_HITS[alias]?.[slot] ?? []).map((h) => ({
-      calc: h.calc,
-      type: h.type,
-      instances: 1,
-      canCrit: false,
-      ...(h.variants ? { alternatives: h.variants } : {}),
-    }));
+
     /*
      * A transforming champion is in one form at a time, so the forms are
      * alternatives rather than additions. Potential damage is defined as the
@@ -238,7 +248,7 @@ export class Registry {
         instances: 1,
         canCrit: false,
         ...(alternatives.length ? { alternatives } : {}),
-      }, ...extra],
+      }, ...extraHits],
       confidence: CONFIDENCE.DERIVED,
       derivedFrom: spell.damageCalcs.map((c) => c.name),
     };
