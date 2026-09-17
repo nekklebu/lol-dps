@@ -180,6 +180,23 @@ export const runeEnvironment = (ctxOrUnit, key) => {
   return config?.[key] === true;
 };
 
+/**
+ * Seconds of burn a fresh application actually adds.
+ *
+ * A damage-over-time refreshes rather than stacks: applying it again while it
+ * is still running extends the end, it does not start a second copy. Emitting
+ * the whole duration on every application counted a full burn per ability cast,
+ * so a champion casting twice inside a three second burn was credited with six
+ * seconds of it. Returns the newly covered time, which is the full duration on
+ * a fresh application and the elapsed gap on a refresh.
+ */
+export function dotWindow(unit, key, time, duration) {
+  const last = unit.state?.counters?.get(key);
+  unit.state?.counters?.set(key, time);
+  if (last === undefined || time - last >= duration) return duration;
+  return Math.max(0, time - last);
+}
+
 /** Ranged vs melee, which many item passives branch on. */
 export function isRanged(unit) {
   return (unit.champion.stats.attackRange ?? 0) > 300;

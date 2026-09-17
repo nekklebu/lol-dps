@@ -1,4 +1,4 @@
-import { defineItem, damage, isRanged, atCeiling, conditionOn, CONFIDENCE } from '../schema.js';
+import { defineItem, damage, isRanged, atCeiling, conditionOn, dotWindow, CONFIDENCE } from '../schema.js';
 import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
@@ -275,12 +275,19 @@ add({
        * Torment burns for a share of the target's max health per second while
        * an ability damage-over-time is active.
        */
-      onAbilityHit: ({ target }) => [damage({
-        amount: target.maxHealth * dv.BurnPercentHealthDamage * dv.BurnDuration,
-        type: 'magic',
-        source: 'Torment',
-        tags: ['DoT'],
-      })],
+      onAbilityHit: ({ unit: u, target, time }) => {
+        // Refreshes rather than stacks, so only the time not already burning
+        // counts. Emitting the full duration per cast triple-counted it on any
+        // champion who casts more than once inside three seconds.
+        const seconds = dotWindow(u, 'liandryBurn', time ?? 0, dv.BurnDuration);
+        if (!(seconds > 0)) return [];
+        return [damage({
+          amount: target.maxHealth * dv.BurnPercentHealthDamage * seconds,
+          type: 'magic',
+          source: 'Torment',
+          tags: ['DoT'],
+        })];
+      },
     };
   },
 });

@@ -1,4 +1,4 @@
-import { defineItem, damage, atCeiling } from '../schema.js';
+import { defineItem, damage, atCeiling, dotWindow } from '../schema.js';
 
 /**
  * Items whose value is periodic damage, ability procs, or amplification.
@@ -125,11 +125,14 @@ add({
   build(unit, dv) {
     return {
       /** Hatefog burns the ground under a target hit by the ultimate. */
-      onAbilityHit: ({ unit: u, source }) => {
+      onAbilityHit: ({ unit: u, source, time }) => {
         if (!source || !source.startsWith('R ')) return [];
+        // The ground burns for a fixed window and refreshes; see dotWindow.
+        const seconds = dotWindow(u, 'hatefog', time ?? 0, dv.GroundDuration);
+        if (!(seconds > 0)) return [];
         const perSecond = dv.BaseDamage + u.stats.totalOf('abilityPower') * dv.APRatio;
         return [damage({
-          amount: perSecond * dv.GroundDuration,
+          amount: perSecond * seconds,
           type: 'magic',
           source: 'Hatefog',
           tags: ['DoT'],
