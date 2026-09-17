@@ -555,6 +555,13 @@ export function survivability(unit, target, opts = {}) {
    */
   const attackShare = opts.physicalShare ?? 0.5;
   const effectFactor = 1 / (1 - attackShare * (1 - inc.multiplier));
+  /*
+   * Flat damage blocked per incoming attack -- Bone Plating, Doran's Shield --
+   * is worth that much extra health for every attack it blocks. It was being
+   * collected and then read by nothing, so a rune whose whole effect is a flat
+   * block contributed nothing at all.
+   */
+  const flatBlocked = inc.flatPerAttack * inc.attackerAttacks * attackShare;
   return {
     ...ehp,
     mixed: ehp.mixed * effectFactor,
@@ -565,7 +572,8 @@ export function survivability(unit, target, opts = {}) {
      * mitigation, since healed health is re-mitigated when it is chewed through
      * a second time.
      */
-    effectiveDamageAbsorbed: ehp.mixed * effectFactor
+    flatDamageBlocked: flatBlocked,
+    effectiveDamageAbsorbed: ehp.mixed * effectFactor + flatBlocked
       + sus.total * (ehp.mixed * effectFactor / Math.max(1, ehp.hp)),
   };
 }

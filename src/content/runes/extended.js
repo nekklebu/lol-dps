@@ -397,7 +397,6 @@ utility(8105, 'Relentless Hunter', 'Out-of-combat move speed per Bounty Hunter s
 utility(8134, 'Ingenious Hunter', 'Item haste; affects item actives rather than damage.');
 utility(8135, 'Treasure Hunter', 'Grants gold on Bounty Hunter stacks.');
 utility(8137, 'Sixth Sense', 'Reveals nearby wards.');
-utility(8139, 'Taste of Blood', 'Heals on damaging an enemy champion.');
 utility(8140, 'Grisly Mementos', 'Trinket or summoner haste.');
 utility(8141, 'Deep Ward', 'Improves wards placed in the enemy jungle.');
 utility(8226, 'Manaflow Band', 'Accumulates maximum mana and restores it out of combat.');
@@ -418,14 +417,12 @@ utility(8360, 'Unsealed Spellbook', 'Allows swapping summoner spells.');
 utility(8410, 'Approach Velocity', 'Move speed towards impaired enemies.');
 utility(8430, 'Iron Skin', 'Grants armour, increased briefly after healing or shielding.');
 utility(8435, 'Mirror Shell', 'Grants magic resist, increased briefly after healing or shielding.');
-utility(8444, 'Second Wind', 'Heals missing health after taking champion damage.');
 utility(8446, 'Demolish', 'Bonus damage to towers only; no champion damage.');
 utility(8451, 'Overgrowth', 'Permanently accumulates maximum health from nearby deaths.');
 utility(8453, 'Revitalize', 'Amplifies heals and shields on low-health targets.');
 utility(8463, 'Font of Life', 'Heals allies when you impair an enemy.');
 utility(8465, 'Guardian', 'Shields a guarded ally and yourself.');
 utility(8472, 'Chrysalis', 'Converts starting health into adaptive force after takedowns.');
-utility(8473, 'Bone Plating', 'Reduces the next few instances of damage taken.');
 utility(9101, 'Absorb Life', 'Restores health on killing a unit.');
 utility(9111, 'Triumph', 'Restores health and grants gold on takedowns.');
 
@@ -442,3 +439,68 @@ export const UNMODELABLE_RUNES = [
 ];
 
 export const RUNE_SPECS = RUNES;
+
+/* ═══════════════════════════════════ sustain and mitigation from runes */
+
+/**
+ * Runes that heal or reduce damage taken. All three were registered as
+ * utilities and contributed nothing to survivability, which is a headline
+ * metric here rather than an afterthought.
+ */
+add({
+  id: 8139,
+  name: 'Taste of Blood',
+  assertText: ['Heal'],
+  build(unit, rune) {
+    const [lo, hi] = parse(rune, /Healing:\s*(\d+)\s*-\s*(\d+)/i, 'healing range');
+    const [adRatio] = parse(rune, /\+([\d.]+) bonus AD/i, 'AD ratio');
+    const [apRatio] = parse(rune, /\+([\d.]+) AP/i, 'AP ratio');
+    const [cd] = parse(rune, /Cooldown:\s*(\d+)s/i, 'cooldown');
+    return {
+      sustainAmount: ({ unit: u, duration }) => {
+        const per = byLevel(lo, hi, u.level)
+          + adRatio * u.stats.bonusOf('attackDamage')
+          + apRatio * u.stats.totalOf('abilityPower');
+        // Once per cooldown across the window.
+        return per * Math.max(1, Math.floor((duration ?? 10) / cd));
+      },
+    };
+  },
+});
+
+add({
+  id: 8444,
+  name: 'Second Wind',
+  assertText: ['missing health'],
+  build(unit, rune) {
+    const [pct] = parse(rune, /heal for (\d+)% of your missing health/i, 'heal share');
+    return {
+      /*
+       * A share of missing health, healed over a window. Assumes the trigger
+       * has happened, as a rune's condition is; the health it acts on is
+       * whatever `selfHealthPct` says, defaulting to full, where it correctly
+       * heals nothing.
+       */
+      sustainAmount: ({ unit: u }) => {
+        const hpPct = u.config?.selfHealthPct ?? 1;
+        const missing = u.stats.totalOf('maxHealth') * Math.max(0, 1 - hpPct);
+        return missing * (pct / 100);
+      },
+    };
+  },
+});
+
+add({
+  id: 8473,
+  name: 'Bone Plating',
+  assertText: ['less damage'],
+  build(unit, rune) {
+    const [lo, hi] = parse(rune, /(\d+)\s*-\s*(\d+) \(based on level\) less damage/i, 'reduction');
+    const [hits] = parse(rune, /next (\d+) spells or attacks/i, 'hit count');
+    const [cd] = parse(rune, /Cooldown:\s*(\d+)s/i, 'cooldown');
+    return {
+      /** A flat reduction on a few incoming hits, once per cooldown. */
+      incomingAttackFlatBlock: byLevel(lo, hi, unit.level) * hits / Math.max(1, cd),
+    };
+  },
+});
