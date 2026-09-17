@@ -33,11 +33,11 @@ export const ABILITY_VARIANTS = {
   kayn: { r: { Damage: ['SlayerDamage'] } },
   vayne: { e: { TotalDamage: ['EmpoweredDamageTT'] } },
   rumble: {
-    q: { FlatDamage: ['EmpoweredDamage'] },
+    q: { FlatDamage: ['EmpoweredDamage', 'EmpoweredHealth'] },
     e: { TotalDamage: ['EmpDamage'] },
   },
   graves: { r: { Damage: ['FalloffDamage'] } },
-  udyr: { q: { OnHitDamage: ['Q2TotalOnHitHPDamage'] } },
+  udyr: { q: { MaxHPOnHit1: ['OnHitDamage', 'Q2TotalOnHitHPDamage', 'EmpoweredLightningBonusMax'] } },
 
   /*
    * LeBlanc's ultimate mimics whichever ability she cast last, so the four
@@ -60,6 +60,23 @@ export const ABILITY_VARIANTS = {
   zeri: { w: { TotalDamage: ['WallDamage'] } },
   briar: { e: { Damage: ['WallHitDamage'] } },
   gnar: { r: { Damage: ['WallDamage'] } },
+
+  /*
+   * Stance, card, form and charge: each resolves one way per cast. Twisted
+   * Fate's W holds a gold, blue or red card; Shyvana's Q changes in dragon
+   * form; Thresh's E scales with souls collected, whose maximum belongs to the
+   * ceiling for the same reason an empowered strike does.
+   */
+  taliyah: { q: { RockDamage: ['BigRockDamage'] } },
+  ambessa: { w: { Calc_Damage_Low: ['Calc_Damage_High'] } },
+  talon: { q: { LeapDamage: ['CriticalDamage'] } },
+  twistedfate: { w: { GoldDamage: ['BlueDamage', 'RedDamage'] } },
+  shyvana: { q: { Calc_Max_Health_Damage: ['Calc_Damage', 'Calc_Dragon_Form_Damage'] } },
+  reksai: { e: { BaseDamageCalculation: ['EmpoweredDamageCalculation'] } },
+  thresh: { e: { TotalDamage: ['PAttackDamageMin', 'PAttackDamageMax'] } },
+  shen: { q: { BaseFlatDamage: ['BasePercentHealth', 'EmpPercentHealth'] } },
+  karma: { r: { RQImpactDamage: ['RQFieldDamage'] } },
+  poppy: { r: { Damage: ['HalfDamage'] } },
 };
 
 /**
@@ -91,4 +108,6 @@ export const ABILITY_EXTRA_HITS = {
   /* A delayed explosion and a lingering zone, both on top of the first hit. */
   sylas: { q: [{ calc: 'ExplosionDamage', type: 'magic' }] },
   irelia: { r: [{ calc: 'ZoneDamage', type: 'magic' }] },
+  /* The trailing half of a split projectile, which lands as well as the first. */
+  velkoz: { w: [{ calc: 'SecondaryDamage', type: 'magic' }] },
 };
