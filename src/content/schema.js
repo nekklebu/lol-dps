@@ -165,6 +165,21 @@ export const runeActive = (ctxOrUnit, key) => {
   return config?.[key] !== false;
 };
 
+/**
+ * A rune condition that depends on where you are standing rather than on how
+ * the fight goes, which is assumed NOT met unless config enables it.
+ *
+ * `runeActive` treats a rune as doing its job, because taking Dark Harvest is a
+ * plan to execute and taking Hail of Blades is a plan to open with it. Standing
+ * in the river is not a plan, it is a location: Waterwalking's adaptive force
+ * is real but its uptime in an actual fight is close to zero, and defaulting it
+ * on put it into recommended pages it has no business in.
+ */
+export const runeEnvironment = (ctxOrUnit, key) => {
+  const config = ctxOrUnit?.config ?? ctxOrUnit?.unit?.config ?? null;
+  return config?.[key] === true;
+};
+
 /** Ranged vs melee, which many item passives branch on. */
 export function isRanged(unit) {
   return (unit.champion.stats.attackRange ?? 0) > 300;

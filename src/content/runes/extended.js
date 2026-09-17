@@ -1,4 +1,4 @@
-import { defineRune, damage, isRanged, runeActive } from '../schema.js';
+import { defineRune, damage, isRanged, runeActive, runeEnvironment } from '../schema.js';
 import { parse, tryParse, byLevel, offCooldown, adaptiveType, ADAPTIVE_AP_PER_AD } from './core.js';
 
 /**
@@ -291,7 +291,7 @@ add({
     return {
       /** Only active in the river, so it is off unless declared. */
       onBuild(u) {
-        if (!runeActive(u, 'inRiver')) return;
+        if (!runeEnvironment(u, 'inRiver')) return;
         const force = byLevel(lo, hi, u.level);
         if (adaptiveType(u) === 'physical') u.stats.add('attackDamage', force);
         else u.stats.add('abilityPower', force * ADAPTIVE_AP_PER_AD);
