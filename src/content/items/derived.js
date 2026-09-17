@@ -379,6 +379,8 @@ lifeline(3156, 'Maw of Malmortius', 'MeleeItemCalcValue', 'Shield');
 lifeline(6673, 'Immortal Shieldbow', 'ShieldAmount', 'Shield');
 lifeline(2504, 'Kaenic Rookern', 'ShieldCalc', 'Shield');
 lifeline(3173, 'Chainlaced Crushers', 'ShieldAmountCalc', 'Shield');
+// Protoplasm Harness grants maximum health then heals across the window.
+lifeline(2525, 'Protoplasm Harness', 'TotalHealthRegen', 'Lifeline');
 
 add({
   id: 6333,
@@ -486,6 +488,27 @@ add({
         const marked = ctx.unit.state.counters.get('bloodsongMark');
         if (marked === undefined || ctx.time - marked > dv.DebuffDuration) return [];
         return [amp];
+      },
+    };
+  },
+});
+
+add({
+  id: 1054,
+  name: "Doran's Shield",
+  requires: ['MaxRegenAmount', 'RegenDuration'],
+  assertText: ['Enduring Focus'],
+  build(unit, dv) {
+    return {
+      /*
+       * Enduring Focus restores health over a window after taking champion
+       * damage, which is the entire reason the item is bought and was counted
+       * as nothing. It renews across a fight, so the window is the limit rather
+       * than a single application.
+       */
+      sustainAmount: ({ duration }) => {
+        const windows = Math.max(1, Math.floor((duration ?? 10) / dv.RegenDuration));
+        return dv.MaxRegenAmount * windows;
       },
     };
   },

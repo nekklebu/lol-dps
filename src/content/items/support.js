@@ -201,7 +201,7 @@ add({
 
 const utility = (id, name, assertText, notes) => add({
   id, name, assertText: assertText ? [assertText] : [],
-  build: () => ({ notes, singleTargetContribution: 0 }),
+  build: () => ({ notes }),
 });
 
 utility(3095, 'Stormrazor', 'Energized',

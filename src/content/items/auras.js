@@ -347,7 +347,7 @@ add({
 
 const utility = (id, name, assertText, notes) => add({
   id, name, assertText: [assertText],
-  build: () => ({ notes, singleTargetContribution: 0 }),
+  build: () => ({ notes }),
 });
 
 utility(3142, "Youmuu's Ghostblade", 'Move Speed',

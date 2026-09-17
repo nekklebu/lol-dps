@@ -195,7 +195,7 @@ const antiheal = (id, name) => add({
   requires: ['GrievousAmount', 'GrievousDuration'],
   assertText: ['Wounds'],
   build(unit, dv) {
-    return { healingReduction: dv.GrievousAmount, singleTargetContribution: 0 };
+    return { healingReduction: dv.GrievousAmount };
   },
 });
 
@@ -206,7 +206,7 @@ antiheal(3916, 'Oblivion Orb');
 
 const utility = (id, name, notes, assertText) => add({
   id, name, assertText: assertText ? [assertText] : [],
-  build: () => ({ notes, singleTargetContribution: 0 }),
+  build: () => ({ notes }),
 });
 
 // Passives whose magnitude Riot does not publish.
