@@ -177,12 +177,15 @@ export class Unit {
        * Health-family stats resolve against the *target*; everything else
        * against the caster. This is what makes %max-HP abilities correct.
        */
-      stat: (name, formula) => {
-        if (targetStat && ['maxHealth', 'currentHealth', 'missingHealth'].includes(name)) {
-          return targetStat(name, formula);
-        }
-        return selfStat(name, formula);
-      },
+      /*
+       * Riot's calculations say whose stat to read, so that flag is honoured
+       * rather than guessed at. The previous rule sent every health stat to the
+       * target whenever one was present, which is correct for the handful of
+       * item calculations that ask for it and wrong for the 155 abilities that
+       * scale on the caster's own health.
+       */
+      stat: (name, formula, fromTarget) => (
+        fromTarget && targetStat ? targetStat(name, formula) : selfStat(name, formula)),
     };
     return evalCalculation(calc, ctx);
   }
@@ -356,12 +359,15 @@ export class Unit {
       buffStacks: () => 0,
       buffElapsed: () => 0,
       conditionMet: () => false,
-      stat: (name, formula) => {
-        if (targetStat && ['maxHealth', 'currentHealth', 'missingHealth'].includes(name)) {
-          return targetStat(name, formula);
-        }
-        return selfStat(name, formula);
-      },
+      /*
+       * Riot's calculations say whose stat to read, so that flag is honoured
+       * rather than guessed at. The previous rule sent every health stat to the
+       * target whenever one was present, which is correct for the handful of
+       * item calculations that ask for it and wrong for the 155 abilities that
+       * scale on the caster's own health.
+       */
+      stat: (name, formula, fromTarget) => (
+        fromTarget && targetStat ? targetStat(name, formula) : selfStat(name, formula)),
     });
   }
 

@@ -39,7 +39,18 @@ export const STAT = {
   9: 'critDamage',
   10: 'abilityHaste',
   12: 'maxHealth',
-  14: 'currentHealth',
+  /*
+   * Identified from usage, not assumed. 13 appears only with the target flag,
+   * in Blade of The Ruined King ("a percentage of enemy's current Health") and
+   * Kindred's Wolf bite -- two independent tooltips naming current health.
+   */
+  13: 'currentHealth',
+  /*
+   * 14 appears only on Zac, whose kit scales on bonus health, and nowhere else
+   * in the roster. It was previously mapped to current health, which made every
+   * Zac ability read his current health where the game reads his bonus.
+   */
+  14: 'bonusHealth',
   16: 'missingHealth',
   18: 'lifeSteal',
   29: 'lethality',

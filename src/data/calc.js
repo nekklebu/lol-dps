@@ -244,10 +244,21 @@ function stacksOf(node, ctx) {
   return n;
 }
 
+/**
+ * Whose stat a node reads.
+ *
+ * Riot flags this explicitly. Without it the engine guessed, treating every
+ * health stat as the target's whenever a target was present -- which is right
+ * for Blade of The Ruined King and wrong for the 155 abilities that scale on
+ * the caster's own health, Vladimir's and Galio's among them. The flag says
+ * `self` for those and `target` for five item calculations.
+ */
+export const readsTarget = (node) => node?.['{a8cb9c14}'] === true;
+
 function statValue(node, ctx) {
   const name = statName(node.mStat);
   if (!name) throw new UnsupportedNode(`mStat:${node.mStat}`, 'unmapped stat id');
-  return ctx.stat(name, formulaName(node.mStatFormula));
+  return ctx.stat(name, formulaName(node.mStatFormula), readsTarget(node));
 }
 
 /** Evaluate a top-level named calculation (or a nested one referenced by name). */
