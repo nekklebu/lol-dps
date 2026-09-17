@@ -179,6 +179,19 @@ export function optimizeBuild(p) {
   const baseline = evaluate(locked);
   const scoreOf = (m) => obj.score(m, baseline);
 
+  /*
+   * The beam has to scale with the pool. Opening both halves of the shop
+   * doubled the candidates to around 110, and at the old default of 4 the
+   * search reached a worse build from the larger pool than from a subset of it
+   * -- Yunara's burst read 7,897 with every item available against 8,204 with
+   * only the attack damage half, which cannot be true of a superset and is the
+   * signature of a beam too narrow to hold the right partial build.
+   *
+   * One kept entry per seven candidates recovers it, and a caller asking for a
+   * wider beam still gets one. The cost is a few seconds rather than one.
+   */
+  const width = Math.max(beam, Math.ceil(pool.length / 7));
+
   let frontier = [{
     items: [...locked], metrics: baseline, score: scoreOf(baseline), parent: null, added: null,
   }];
@@ -219,7 +232,7 @@ export function optimizeBuild(p) {
     if (!next.length) break;
     next.sort((a, b) => b.score - a.score);
     if (!next.length) break;  // nothing else fits the budget
-    frontier = next.slice(0, beam);
+    frontier = next.slice(0, width);
   }
 
   let best = frontier[0];

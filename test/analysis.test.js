@@ -871,3 +871,35 @@ test('hybrid opens both halves of the shop without disturbing single-type kits',
   assert.ok(at('hybrid', 4) >= at('ad', 4));
   assert.ok(at('hybrid', 6) > at('ap', 6), 'a full mixed build beats the pure magic one');
 });
+
+test('a larger candidate pool never produces a worse build', () => {
+  /*
+   * The open pool is a superset of every narrowed one, so it cannot score
+   * worse. It did: Yunara's burst read 7,897 with every item available against
+   * 8,204 with only the attack damage half, which is the signature of a beam
+   * too narrow to carry the right partial build through the extra candidates.
+   *
+   * Opening both halves doubled the pool to around 110 and the fixed default of
+   * 4 had not moved with it. The invariant is worth asserting directly, because
+   * it catches search quality failing without anyone having to know what the
+   * right answer was.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const best = (style, objective) => optimizeBuild({
+    engine, champion: 'yunara', target, objective, slots: 6, beam: 4, style,
+  });
+
+  for (const objective of ['burst', 'damage', 'dps']) {
+    const open = best(undefined, objective);
+    for (const style of ['ap', 'ad']) {
+      const narrowed = best(style, objective);
+      assert.ok(open.poolSize > narrowed.poolSize, 'the open pool is larger');
+      const openScore = objective === 'burst' ? open.best.burstDamage
+        : objective === 'dps' ? open.best.realisedDps : open.best.potentialDps;
+      const narrowScore = objective === 'burst' ? narrowed.best.burstDamage
+        : objective === 'dps' ? narrowed.best.realisedDps : narrowed.best.potentialDps;
+      assert.ok(openScore >= narrowScore * 0.999,
+        `${objective}: open pool scored ${openScore.toFixed(0)} against ${style} at ${narrowScore.toFixed(0)}`);
+    }
+  }
+});
