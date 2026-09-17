@@ -91,6 +91,7 @@ function buildUnitFromFlags(engine, args) {
   if (args.flags['attack-uptime'] !== undefined) {
     config.attackUptime = num(args.flags['attack-uptime'], 1);
   }
+  Object.assign(config, parseConfigFlag(args.flags.config));
   return engine.build({ champion: alias, level, ranks, items, runes, config });
 }
 
@@ -834,6 +835,9 @@ flags
   --style ad|ap|crit   force the item pool instead of deriving it from the kit
   --vs-items a,b       items every enemy carries (default: none, see below)
   --gold N             cap the build's total cost
+  --config k=v,...     situational context: selfHealthPct, legendStacks,
+                       conquerorStacks, gameMinutes, darkHarvestSouls,
+                       hubrisStacks, adaptiveStacks, energizedInterval, ...
   --duration N         seconds to simulate (default 10)
   --rotation q,w,e,r   ability priority order
   --no-auto            abilities only, no auto-attacks
@@ -989,6 +993,31 @@ function unusedDamageCalcs(engine) {
         }
       }
     }
+  }
+  return out;
+}
+
+/**
+ * Situational context the specs read: stack counts, own health, game time.
+ *
+ * The engine honours sixteen of these and the CLI could set one, so most of the
+ * model's situational knobs were unreachable from a command line -- including
+ * `selfHealthPct`, which decides Last Stand, Olaf's attack speed and Second
+ * Wind between them.
+ *
+ * `--config selfHealthPct=0.3,legendStacks=10`; `true` and `false` are parsed
+ * as booleans and everything else as a number.
+ */
+function parseConfigFlag(raw) {
+  if (!raw) return {};
+  const out = {};
+  for (const pair of String(raw).split(',')) {
+    const [key, value] = pair.split('=').map((x) => x.trim());
+    if (!key) continue;
+    if (value === undefined || value === 'true') out[key] = true;
+    else if (value === 'false') out[key] = false;
+    else if (Number.isFinite(Number(value))) out[key] = Number(value);
+    else out[key] = value;
   }
   return out;
 }

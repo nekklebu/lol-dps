@@ -717,3 +717,35 @@ test('every hydra deals its cleave', () => {
   assert.ok(Math.max(...values) / Math.min(...values) < 1.5,
     `hydras should land in one band, got ${values.map((v) => v.toFixed(0)).join(', ')}`);
 });
+
+test('situational context is reachable and changes the numbers', () => {
+  /*
+   * Sixteen config keys steer the model -- stack counts, own health, game time
+   * -- and for most of the project only one of them could be set from the
+   * command line. `selfHealthPct` alone decides Last Stand's amplifier, Olaf's
+   * attack speed and Second Wind's healing.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const at = (selfHealthPct) => {
+    const unit = engine.build({ champion: 'olaf', level: 18, items: [], config: { selfHealthPct } });
+    return {
+      attackSpeed: unit.stats.totalAttackSpeed(),
+      potential: evaluateBuild(unit, target, { duration: 10, registry: engine.registry }).potentialDps,
+    };
+  };
+
+  const healthy = at(1);
+  const wounded = at(0.25);
+  assert.ok(wounded.attackSpeed > healthy.attackSpeed, 'Berserker Rage scales on missing health');
+  assert.ok(wounded.potential > healthy.potential, 'and that reaches the metric');
+
+  // Stack counts are reachable the same way.
+  const id = Object.values(engine.dataset.runes.perks).find((p) => p.name === 'Conqueror').id;
+  const stacked = engine.build({
+    champion: 'darius', level: 18, items: [], runes: [id], config: { conquerorStacks: 12 },
+  });
+  const unstacked = engine.build({
+    champion: 'darius', level: 18, items: [], runes: [id], config: { conquerorStacks: 0 },
+  });
+  assert.ok(stacked.stats.totalOf('attackDamage') > unstacked.stats.totalOf('attackDamage'));
+});
