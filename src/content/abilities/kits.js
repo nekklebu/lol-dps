@@ -291,4 +291,54 @@ add('rell', {
   },
 });
 
+add('amumu', {
+  p: {
+    hits: [],
+    /**
+     * Cursed Touch: his attacks curse enemies, and cursed enemies take bonus
+     * true damage from incoming magic damage. Modelled as an amplifier scoped
+     * to magic, which is what it is -- on a champion whose kit is almost
+     * entirely magic damage, this is a flat increase to nearly all of it.
+     */
+    effect(unit) {
+      const spell = unit.spell('p');
+      const amp = dvAt(spell, 'DamageAmp', 1);
+      if (!(amp > 0)) return null;
+      return {
+        amps: ({ type }) => (type === 'magic' ? [amp] : []),
+      };
+    },
+  },
+});
+
+add('jarvaniv', {
+  p: {
+    hits: [],
+    /**
+     * Martial Cadence: the first attack on an enemy takes a share of their
+     * current health, clamped at both ends, and cannot repeat on that enemy for
+     * a few seconds.
+     */
+    effect(unit) {
+      const spell = unit.spell('p');
+      const pct = dvAt(spell, 'TooltipCurrentHealthDamage', 1);
+      const lo = dvAt(spell, 'MinimumCadenceDamage', 1);
+      const hi = dvAt(spell, 'MaximumCadenceDamage', 1);
+      const cd = dvAt(spell, 'TooltipCooldown', 1) || 6;
+      if (!(pct > 0)) return null;
+      return {
+        onHit: ({ unit: u, target, time }) => {
+          const last = u.state.counters.get('martialCadence') ?? -Infinity;
+          if (time - last < cd) return [];
+          u.state.counters.set('martialCadence', time);
+          const raw = (target?.currentHealth ?? 0) * pct;
+          const amount = Math.min(hi || Infinity, Math.max(lo, raw));
+          return amount > 0
+            ? [damage({ amount, type: 'physical', source: 'Martial Cadence' })] : [];
+        },
+      };
+    },
+  },
+});
+
 export const KIT_SPECS = SPECS;

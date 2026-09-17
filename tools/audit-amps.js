@@ -99,20 +99,31 @@ export async function auditAmps() {
   const subjects = [
     ...[...registry.items.values()].map((sp) => ({ sp, kind: 'item' })),
     ...[...registry.runes.values()].map((sp) => ({ sp, kind: 'rune' })),
+    /*
+     * Champion kits amplify too -- Amumu's Cursed Touch raises magic damage,
+     * Yunara's passive raises critical strikes. An unscoped one there is the
+     * same fault as an unscoped item, so they are audited alongside.
+     */
+    ...[...registry.abilities.keys()].map((alias) => ({ sp: { id: alias }, kind: 'kit' })),
   ];
 
   for (const { sp: spec, kind } of subjects) {
-    const item = kind === 'item' ? dataset.items[spec.id] : dataset.runes.perks[spec.id];
+    const item = kind === 'item' ? dataset.items[spec.id]
+      : kind === 'rune' ? dataset.runes.perks[spec.id]
+        : dataset.champions[spec.id];
     if (!item) continue;
     let unit;
     try {
       unit = engine.build({
-        champion: 'kaisa', level: 18,
+        champion: kind === 'kit' ? spec.id : 'kaisa',
+        level: 18,
         items: kind === 'item' ? [spec.id] : [],
         runes: kind === 'rune' ? [spec.id] : [],
       });
     } catch { continue; }
-    const effect = unit.effects.find((e) => e.source === `${kind}:${spec.id}`);
+    const effect = kind === 'kit'
+      ? unit.effects.find((e) => e.amps && String(e.source ?? '').startsWith('champion:'))
+      : unit.effects.find((e) => e.source === `${kind}:${spec.id}`);
     if (!effect?.amps) continue;
 
     // A target carrying bonus health, so effects scaling on it can fire.
@@ -126,7 +137,7 @@ export async function auditAmps() {
 
     rows.push({
       id: spec.id,
-      name: (kind === 'rune' ? '(rune) ' : '') + item.name,
+      name: (kind === 'rune' ? '(rune) ' : kind === 'kit' ? '(kit) ' : '') + item.name,
       alwaysZero,
       unconditional: alwaysSame && !alwaysZero,
       byType: varies(seen, 0),
