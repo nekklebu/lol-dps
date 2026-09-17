@@ -1,4 +1,4 @@
-import { defineItem, damage, isRanged, conditionOn, atCeiling } from '../schema.js';
+import { defineItem, damage, isRanged, conditionOn, atCeiling, dotWindow } from '../schema.js';
 import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
@@ -579,6 +579,68 @@ add({
         if (!(v > 0)) return [];
         u.state.counters.set('heartsteel', time);
         return [damage({ amount: v, type: 'physical', source: 'Colossal Consumption' })];
+      },
+    };
+  },
+});
+
+/* ═══════════════════════════════════ magnitudes rebuilt where Riot has them */
+
+add({
+  id: 3053,
+  name: "Sterak's Gage",
+  assertText: ['Attack Damage'],
+  build(unit, dv) {
+    return {
+      /*
+       * The Claws that Catch converts bonus attack damage, and Lifeline shields
+       * on dropping low. The conversion was rebuilt by hand from a data value
+       * while `BonusAD` holds it, and the shield was a note.
+       */
+      onBuild(u) {
+        const bonus = u.itemDamage(3053, 'BonusAD');
+        if (bonus > 0) u.stats.add('attackDamage', bonus);
+      },
+      sustainAmount: ({ unit: u }) => (conditionOn(u, 'lifelineTriggered')
+        ? (u.itemDamage(3053, 'ShieldSize') ?? 0) : 0),
+    };
+  },
+});
+
+add({
+  id: 6655,
+  name: "Luden's Echo",
+  assertText: ['bonus magic damage'],
+  build(unit, dv) {
+    return {
+      /*
+       * Echo fires several projectiles; `SingleTargetMax` is what they total
+       * against one target, which is the figure the previous model rebuilt from
+       * a base, a charge count and a repeat-damage reduction.
+       */
+      onAbilityHit: ({ unit: u }) => {
+        const v = u.itemDamage(6655, 'SingleTargetMax');
+        return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Echo' })] : [];
+      },
+    };
+  },
+});
+
+add({
+  id: 2503,
+  name: 'Blackfire Torch',
+  requires: ['BurnDuration', 'TickFrequency'],
+  assertText: ['bonus magic damage'],
+  build(unit, dv) {
+    return {
+      /** Baleful Blaze burns after an ability; the per-second figure is published. */
+      onAbilityHit: ({ unit: u, time }) => {
+        const seconds = dotWindow(u, 'blackfire', time ?? 0, dv.BurnDuration);
+        if (!(seconds > 0)) return [];
+        const perSecond = u.itemDamage(2503, 'BurnDamagePerSecondCalc');
+        return perSecond > 0
+          ? [damage({ amount: perSecond * seconds, type: 'magic', source: 'Baleful Blaze', tags: ['DoT'] })]
+          : [];
       },
     };
   },
