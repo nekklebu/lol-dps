@@ -46,7 +46,6 @@ add({
       /** Thorns damages the *attacker*, so it adds nothing to outgoing damage. */
       healingReduction: dv.GrievousAmount,
       reflectDamage: dv.BaseDamage,
-      singleTargetContribution: 0,
     };
   },
 });
@@ -146,7 +145,6 @@ add({
     return {
       /** Reap heals on hit; sustain rather than damage. */
       onHitHealing: dv.OnHitHeal,
-      singleTargetContribution: 0,
     };
   },
 });
@@ -161,7 +159,6 @@ add({
     return {
       /** Plating reduces damage taken from attacks; survivability only. */
       incomingAttackReduction: 0.1,
-      singleTargetContribution: 0,
     };
   },
 });
@@ -174,7 +171,6 @@ add({
   build(unit, dv) {
     return {
       incomingAttackReduction: dv.DamageReduction,
-      singleTargetContribution: 0,
     };
   },
 });
@@ -187,7 +183,6 @@ add({
   build(unit, dv) {
     return {
       incomingAttackFlatBlock: dv.BlockBase,
-      singleTargetContribution: 0,
     };
   },
 });

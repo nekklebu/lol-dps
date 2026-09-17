@@ -109,7 +109,6 @@ add({
     return {
       /** Shield Reaver cuts shields on the target; no damage of its own. */
       shieldReduction: dv.ShieldShred / 100,
-      singleTargetContribution: 0,
     };
   },
 });
@@ -165,7 +164,6 @@ add({
     'values whose units are not stated, so they are not treated as damage'],
   build() {
     return {
-      singleTargetContribution: 0,
       notes: 'Nightstalker requires being unseen, so it is a once-per-engage effect.',
     };
   },
@@ -180,7 +178,6 @@ add({
   build(unit, dv) {
     return {
       healingReduction: dv.GrievousAmount ?? 0,
-      singleTargetContribution: 0,
       notes: 'Thorns reflects damage to attackers; it is a defensive effect.',
     };
   },
@@ -195,7 +192,6 @@ add({
     return {
       /** Winter's Caress slows nearby enemies' attack speed. */
       enemyAttackSpeedReduction: Math.abs(dv.ASPDSlow),
-      singleTargetContribution: 0,
     };
   },
 });

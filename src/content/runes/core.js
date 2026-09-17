@@ -364,7 +364,6 @@ add({
     const [pct] = parse(rune, /Ultimate has (\d+(?:\.\d+)?)% increased damage/i, 'ult amp');
     return {
       /** Applies only to ultimate damage; the sim tags ability sources. */
-      ultAmp: pct / 100,
       amps: ({ source }) => (source?.startsWith('R ') ? [pct / 100] : []),
     };
   },

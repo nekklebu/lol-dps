@@ -1,4 +1,7 @@
 import { test, before } from 'node:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { createEngine } from '../src/index.js';
 import {
@@ -394,4 +397,76 @@ test("Runaan's carries other items' on-hit effects to extra targets", () => {
   const primary = darius.itemDamage(3748, 'OnHitDamageCalc');
   const splash = darius.itemDamage(3748, 'ConeDamageCalc');
   assert.ok(splash > primary * 2, 'splash is the larger half of Cleave');
+});
+
+test('content declares no field the engine never reads', () => {
+  /*
+   * Five dead fields have been found by hand: `onAbilityHit` (six effects
+   * contributing nothing, including most of Liandry's and Stormsurge's value),
+   * `onHitHealing`, `extraTargets`, `boltDamageRatio` and
+   * `singleTargetContribution`. A spec that declares a hook nothing calls looks
+   * complete, reads as complete, and does nothing -- which is the worst failure
+   * mode available, because coverage counts it as modelled.
+   *
+   * This catches the class at authoring time instead.
+   */
+  const contentDir = new URL('../src/content/', import.meta.url);
+  const engineDirs = ['../src/engine/', '../src/analysis/'];
+
+  const read = (dirUrl) => {
+    const out = [];
+    const walk = (d) => {
+      for (const entry of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, entry.name);
+        if (entry.isDirectory()) walk(p);
+        else if (entry.name.endsWith('.js')) out.push(readFileSync(p, 'utf8'));
+      }
+    };
+    walk(fileURLToPath(dirUrl));
+    return out;
+  };
+
+  const contentSrc = read(contentDir).join('\n');
+  const engineSrc = engineDirs.map((d) => read(new URL(d, import.meta.url)).join('\n')).join('\n');
+
+  // Declaration metadata, not runtime behaviour: consumed by the registry and
+  // the coverage report rather than by the damage pipeline.
+  const METADATA = new Set([
+    'id', 'name', 'champion', 'abilities', 'hits', 'requires', 'assertText',
+    'partial', 'omits', 'notes', 'build', 'effect', 'calc', 'type', 'instances',
+    'canCrit', 'appliesOnHit', 'percentOf', 'maxCalc', 'lerpBy', 'source',
+    'everyNthAttack', 'onHitWhileActive', 'empowersNextAttack', 'confidence',
+    'amount', 'tags', 'targets', 'kind',
+  ]);
+
+  const declared = new Set();
+  for (const m of contentSrc.matchAll(/^\s{4,}([a-z][A-Za-z0-9]*)\s*[:(]/gm)) {
+    declared.add(m[1]);
+  }
+
+  /*
+   * Declared, deliberately not consumed, and recorded here so the gap is
+   * documented rather than silent. Each needs machinery the engine does not
+   * have; adding one means removing it from this list, not deleting the check.
+   */
+  const KNOWN_UNCONSUMED = new Map([
+    ['healingReduction', 'Grievous Wounds reduces healing on the target, which does not heal'],
+    ['shieldReduction', 'the target is not modelled as shielded'],
+    ['reflectDamage', 'Bramble Vest damages the attacker; the simulation is one-way'],
+    ['ultimateHaste', 'the engine has no per-slot ability haste'],
+    ['cleaveRadius', 'informational: cleave targeting is counted by extraTargets'],
+    ['buffDuration', 'informational: the buff itself is modelled where it applies'],
+    // Registry bookkeeping for the coverage report, not runtime behaviour.
+    ['derivedFrom', 'coverage metadata'], ['issue', 'coverage metadata'],
+    ['modeled', 'coverage metadata'], ['unmodeled', 'coverage metadata'],
+    ['warnings', 'coverage metadata'], ['withPassive', 'coverage metadata'],
+  ]);
+
+  const dead = [...declared]
+    .filter((k) => !METADATA.has(k))
+    .filter((k) => !KNOWN_UNCONSUMED.has(k))
+    .filter((k) => !engineSrc.includes(k))
+    .sort();
+
+  assert.deepEqual(dead, [], `content fields no engine path reads: ${dead.join(', ')}`);
 });

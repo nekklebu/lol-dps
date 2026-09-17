@@ -181,7 +181,6 @@ add({
        */
       extraTargets: 2,
       cleaveRadius: dv.CleaveRadius,
-      singleTargetContribution: 0,
       notes: 'Ravenous Crescent (active) deals ActiveADRatio of total AD around you.',
     };
   },
@@ -196,7 +195,6 @@ add({
     return {
       extraTargets: 2,
       cleaveRadius: dv.CleaveRadius,
-      singleTargetContribution: 0,
       notes: 'Breaking Shockwave (active) deals ADRatio of total AD and slows.',
     };
   },
@@ -393,7 +391,6 @@ const antiheal = (id, name, dvKey) => add({
     return {
       /** Grievous Wounds cuts the target's healing; no damage of its own. */
       healingReduction: dv[dvKey],
-      singleTargetContribution: 0,
     };
   },
 });

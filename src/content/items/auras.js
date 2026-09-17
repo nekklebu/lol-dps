@@ -230,7 +230,6 @@ add({
     return {
       /** Resilience reduces incoming critical strike damage. */
       incomingCritReduction: dv.PercentCritDamageReduction,
-      singleTargetContribution: 0,
     };
   },
 });
@@ -321,7 +320,6 @@ const antiheal = (id, name) => add({
     return {
       /** Grievous Wounds cuts the target's healing; no damage of its own. */
       healingReduction: dv.GrievousAmount,
-      singleTargetContribution: 0,
     };
   },
 });
@@ -337,7 +335,6 @@ add({
     return {
       extraTargets: 2,
       cleaveRadius: dv.CleaveRadius,
-      singleTargetContribution: 0,
       notes: 'Heretical Cleave (active) deals increased damage below HealthThreshold.',
     };
   },

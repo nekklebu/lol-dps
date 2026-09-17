@@ -424,7 +424,18 @@ export function sustain(unit, target, opts = {}) {
 
   const kit = kitSustain(unit, target, duration);
 
-  const total = fromLifeSteal + fromOmnivamp + fromSpellVamp
+  /*
+   * Flat healing per attack -- Cull's Reap. Declared by the content layer and
+   * read by nothing, so an item whose entire purpose is sustain contributed
+   * none of it.
+   */
+  const attacks = sim.breakdown
+    .filter((b) => b.source === 'Auto Attack')
+    .reduce((a, b) => a + b.hits, 0);
+  const fromOnHitHealing = (unit.effects ?? [])
+    .reduce((a, e) => a + (e.onHitHealing > 0 ? e.onHitHealing * attacks : 0), 0);
+
+  const total = fromOnHitHealing + fromLifeSteal + fromOmnivamp + fromSpellVamp
     + regenPerSec * duration + kit.total;
 
   return {
@@ -476,18 +487,61 @@ function kitSustain(unit, target, duration) {
  * Survivability: effective health plus what the build recovers during a fight,
  * expressed as the total damage it can absorb over the window.
  */
+/**
+ * Damage reduction contributed by effects rather than by resistances.
+ *
+ * Randuin's Omen, Doran's Shield, Frozen Heart and Bramble Vest all reduce what
+ * an attacker actually lands, and every one of those fields was declared by the
+ * content layer and read by nothing -- so items bought specifically to survive
+ * attacks counted only their raw armour and health.
+ *
+ * Scoped to basic attacks, which is what these effects reduce; ability damage
+ * passes through untouched. Returns the share of incoming attack damage that
+ * still lands.
+ */
+export function incomingAttackMultiplier(unit, { attackerAttacks = 20 } = {}) {
+  let mult = 1;
+  let flat = 0;
+  let critReduction = 0;
+  let asSlow = 0;
+  for (const e of unit.effects ?? []) {
+    if (e.incomingAttackReduction > 0) mult *= 1 - e.incomingAttackReduction;
+    if (e.incomingAttackFlatBlock > 0) flat += e.incomingAttackFlatBlock;
+    if (e.incomingCritReduction > 0) critReduction = Math.max(critReduction, e.incomingCritReduction);
+    if (e.enemyAttackSpeedReduction > 0) asSlow = Math.max(asSlow, e.enemyAttackSpeedReduction);
+  }
+  /*
+   * A crit-damage reduction is worth the share of attacks that crit; without a
+   * known attacker, half is assumed and stated rather than hidden.
+   */
+  mult *= 1 - critReduction * 0.5;
+  // Slowing the attacker's rate reduces damage taken over a window one for one.
+  mult *= 1 - Math.min(0.5, asSlow);
+  return { multiplier: Math.max(0.1, mult), flatPerAttack: flat, attackerAttacks };
+}
+
 export function survivability(unit, target, opts = {}) {
   const ehp = effectiveHealth(unit, opts);
   const sus = sustain(unit, target, opts);
+  const inc = incomingAttackMultiplier(unit, opts);
+  /*
+   * Effect-based reduction applies to the attack share of incoming damage only,
+   * so it is weighted by that share rather than applied to the whole pool.
+   */
+  const attackShare = opts.physicalShare ?? 0.5;
+  const effectFactor = 1 / (1 - attackShare * (1 - inc.multiplier));
   return {
     ...ehp,
+    mixed: ehp.mixed * effectFactor,
+    attackDamageTakenMultiplier: inc.multiplier,
     sustain: sus,
     /**
      * Effective damage absorbed: raw eHP plus recovery, scaled by the same
      * mitigation, since healed health is re-mitigated when it is chewed through
      * a second time.
      */
-    effectiveDamageAbsorbed: ehp.mixed + sus.total * (ehp.mixed / Math.max(1, ehp.hp)),
+    effectiveDamageAbsorbed: ehp.mixed * effectFactor
+      + sus.total * (ehp.mixed * effectFactor / Math.max(1, ehp.hp)),
   };
 }
 
