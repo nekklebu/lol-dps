@@ -447,3 +447,67 @@ test('a champion casts one ability at a time', () => {
       `casts overlapped: ${casts[i - 1].slot} at ${casts[i - 1].time} then ${casts[i].slot} ${gap}s later`);
   }
 });
+
+test('no potential ceiling needs more casting time than the window holds', () => {
+  /*
+   * Potential assumes every ability connects, but not that a champion can cast
+   * more than one at a time. Bel'Veth failed this outright: Void Surge is six
+   * independent directional cooldowns published as `PerSideCooldown`, while the
+   * cooldown field holds only the 1s lockout between dashes, so reading it
+   * literally gave eleven 1-second casts inside a ten-second window.
+   *
+   * The check is a physical impossibility rather than a balance opinion, which
+   * is what makes it a safe invariant across the whole roster.
+   */
+  const over = [];
+  for (const alias of Object.keys(engine.dataset.champions)) {
+    let unit;
+    try { unit = engine.build({ champion: alias, level: 18, items: [3031, 3089] }); }
+    catch { continue; }
+
+    for (const duration of [3, 10]) {
+      let casting = 0;
+      for (const slot of ['q', 'w', 'e', 'r']) {
+        const spec = engine.registry.abilitySpec(alias, slot);
+        if (!spec?.hits?.length) continue;
+        if (spec.everyNthAttack || spec.onHitWhileActive) continue;
+        const spell = unit.spell(slot);
+        if (!spell) continue;
+        const cd = unit.cooldownOf(slot);
+        const byCooldown = Math.max(1, cd > 0 ? Math.floor(duration / cd) + 1 : 1);
+        const casts = unit.isResourceGated(slot) ? 1 : Math.max(1, Math.min(
+          byCooldown,
+          unit.chargeLimitedCasts(slot, { duration }),
+          unit.castsAffordable(slot, { duration }),
+        ));
+        casting += casts * (spell.castTime ?? 0);
+      }
+      if (casting > duration) over.push(`${alias} needs ${casting.toFixed(1)}s of casting in ${duration}s`);
+    }
+  }
+  assert.deepEqual(over, [], over.join('; '));
+});
+
+test('a spec that declares mechanics but no hits keeps its derived damage', () => {
+  /*
+   * A hand spec makes the derived path unreachable, so declaring Bel'Veth's
+   * charges with no `hits` key silently deleted her Q damage entirely. An
+   * omitted `hits` now merges; `hits: []` still means "deals no damage".
+   */
+  const q = engine.registry.abilitySpec('belveth', 'q');
+  assert.equal(q.charges?.max, 6, 'the declared mechanics survive');
+  assert.ok(q.hits?.length > 0, 'and the derived damage is still there');
+
+  const unit = engine.build({ champion: 'belveth', level: 18, items: [3031, 3089] });
+  assert.equal(unit.ammoOf('q')?.max, 6);
+  assert.equal(unit.chargeLimitedCasts('q', { duration: 10 }), 6,
+    'six sides, each recharging on the published per-side cooldown');
+
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const rows = evaluateBuild(unit, target, { duration: 10, registry: engine.registry })
+    .potentialBreakdown.filter((r) => r.source.startsWith('Q '));
+  assert.ok(rows.length && rows.every((r) => r.total > 0), 'Void Surge deals damage');
+
+  // A champion that explicitly deals no damage keeps that meaning.
+  assert.deepEqual(engine.registry.abilitySpec('belveth', 'p').hits, []);
+});

@@ -12,8 +12,17 @@ import { evalCalculation } from '../data/calc.js';
  * balance changes to those numbers flow through without a code edit.
  */
 /**
- * Below this, a published cooldown is a cast lockout rather than a cooldown.
- * The roster has a clean gap: 657 of 672 abilities sit at or above 1 second.
+ * At or below this, a published cooldown is a cast lockout rather than a rate.
+ * The roster has a clean gap: 657 of 672 abilities sit above 1 second.
+ *
+ * The boundary is inclusive because exactly 1.0 is where Riot parks a lockout
+ * it does not otherwise express. Bel'Veth is the whole of the difference: Void
+ * Surge has six directional cooldowns and Endless Banquet needs a Void Coral,
+ * and neither is published, so both shipped as a flat 1.0 and were read as
+ * eleven casts in ten seconds -- more casting than the window holds. The four
+ * other abilities sitting at exactly 1.0 are gated by mana or charges, which
+ * are published, so they are unaffected: Kog'Maw's Living Artillery really is
+ * castable every second and stays that way.
  */
 const MIN_REAL_COOLDOWN = 1;
 
@@ -299,9 +308,27 @@ export class Unit {
     const rank = this.ranks?.[slot] ?? 1;
     const at = (arr) => (Array.isArray(arr) && arr.length
       ? arr[Math.min(arr.length >= 7 ? rank : rank - 1, arr.length - 1)] : 0);
-    const max = at(spell?.maxAmmo);
+    let max = at(spell?.maxAmmo);
+    let recharge = at(spell?.ammoRechargeTime);
+    /*
+     * Some charge systems ship as ordinary data values instead of ammo.
+     * Bel'Veth's Void Surge is six independent directional cooldowns published
+     * as `PerSideCooldown`, with only the 1s lockout between dashes in the
+     * cooldown field -- read literally that is eleven casts in ten seconds,
+     * more casting than the window physically holds. A spec may name the data
+     * value that carries the real recharge; the count comes from the spec
+     * because Riot does not publish it anywhere.
+     */
+    if (!(max > 0)) {
+      const charges = this.registry?.abilitySpec(this.champion.alias, slot)?.charges;
+      if (charges?.max > 0) {
+        max = charges.max;
+        recharge = charges.rechargeFrom
+          ? at(spell?.dataValues?.[charges.rechargeFrom]) : 0;
+      }
+    }
     if (!(max > 0)) return null;
-    return { max, recharge: at(spell?.ammoRechargeTime) };
+    return { max, recharge };
   }
 
   chargeLimitedCasts(slot, { duration = this.config.duration } = {}) {
@@ -338,7 +365,7 @@ export class Unit {
   isResourceGated(slot) {
     const spell = this.spell(slot);
     const cds = (spell?.cooldown ?? []).filter((v) => v > 0);
-    if (!cds.length || Math.min(...cds) >= MIN_REAL_COOLDOWN) return false;
+    if (!cds.length || Math.min(...cds) > MIN_REAL_COOLDOWN) return false;
     // Charges are published, so the real rate is known and this is not a gap.
     if (Number.isFinite(this.chargeLimitedCasts(slot))) return false;
     const cost = (spell?.cost ?? []).filter((v) => v > 0);

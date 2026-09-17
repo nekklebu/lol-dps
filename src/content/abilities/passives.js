@@ -206,7 +206,21 @@ add('alistar', { p: noDamage('Triumphant Roar heals Alistar and nearby allies.')
 add('aurelionsol', { p: noDamage('Cosmic Creator accumulates Stardust, which scales his abilities.') });
 add('aurora', { p: noDamage('Spirit Abjuration heals via exorcised spirits.') });
 add('azir', { p: noDamage("Shurima's Legacy summons a turret; no direct champion damage.") });
-add('belveth', { p: noDamage('Death in Lavender grants stacking and temporary attack speed only.') });
+add('belveth', {
+  p: noDamage('Death in Lavender grants stacking and temporary attack speed only.'),
+  /*
+   * Void Surge dashes once per side, six sides, each on its own cooldown. Riot
+   * publishes that as `PerSideCooldown` and leaves the cooldown field holding
+   * only the 1s lockout between dashes, so reading the cooldown alone gave her
+   * eleven casts in ten seconds. Six charges recharging on the published
+   * per-side timer is the real rate.
+   *
+   * `PerSideCDAttackSpeedMultiplier` shortens that recharge with bonus attack
+   * speed and is deliberately not applied: it would only add casts, and the
+   * conservative rate is the one to hold until it can be measured.
+   */
+  q: { charges: { max: 6, rechargeFrom: 'PerSideCooldown' } },
+});
 add('camille', { p: noDamage('Adaptive Defenses grants a damage-typed shield on attacking a champion.') });
 add('cassiopeia', { p: noDamage('Serpentine Grace improves move speed bonuses only.') });
 add('evelynn', { p: noDamage('Demon Shade heals out of combat and grants camouflage.') });

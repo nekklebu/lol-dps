@@ -174,7 +174,20 @@ export class Registry {
       ...(h.variants ? { alternatives: h.variants } : {}),
     }));
 
-    const hand = spec?.abilities?.[slot];
+    let hand = spec?.abilities?.[slot];
+    /*
+     * A spec that declares mechanics but no `hits` key is a *partial*: it
+     * describes how the ability is gated or triggered and leaves the damage to
+     * the derived path. Without this, declaring Bel'Veth's six directional
+     * charges silently deleted her Q damage, because a hand spec makes the
+     * derived path unreachable and `hand.hits` was simply undefined.
+     *
+     * `hits: []` is a different statement -- an explicit "this deals no
+     * damage" -- so only an omitted key falls through.
+     */
+    const partial = hand && hand.hits === undefined ? hand : null;
+    if (partial) hand = null;
+
     if (hand) {
       /*
        * Hand specs name the base calculation; its empowered or alternate-form
@@ -242,6 +255,7 @@ export class Registry {
       ...declaredAlts,
     ];
     return {
+      ...partial,
       hits: [{
         calc: primary.name,
         type: primary.type,
