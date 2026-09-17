@@ -169,4 +169,78 @@ add('rammus', {
   },
 });
 
+add('warwick', {
+  p: {
+    hits: [],
+    /**
+     * Eternal Hunger: every basic attack carries bonus magic damage. It is a
+     * plain on-hit and most of what makes his attacks hurt, but with no spec it
+     * contributed nothing and Warwick read as one of the weakest champions in
+     * the roster.
+     */
+    effect(unit) {
+      return {
+        onHit: ({ unit: u }) => {
+          const v = u.abilityDamage('p', 'OnHitDamage', { target: null }) ?? 0;
+          return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Eternal Hunger' })] : [];
+        },
+      };
+    },
+  },
+});
+
+add('nocturne', {
+  p: {
+    hits: [],
+    /**
+     * Umbra Blades: on a cooldown, the next attack strikes everything nearby.
+     * Attacks shorten that cooldown, which is the whole rhythm of the passive,
+     * so the recharge is reduced per attack by AACDR rather than fixed.
+     */
+    effect(unit) {
+      const spell = unit.spell('p');
+      const cd = dvAt(spell, 'Cooldown', 1) || 12;
+      const perAttack = dvAt(spell, 'AACDR', 1) || 0;
+      return {
+        extraTargets: 2,
+        onHit: ({ unit: u, time, attackIndex }) => {
+          const last = u.state.counters.get('umbraBlades') ?? -Infinity;
+          // Each attack since the last proc took `perAttack` seconds off.
+          const reduced = Math.max(0, cd - perAttack * attackIndex);
+          if (time - last < reduced) return [];
+          u.state.counters.set('umbraBlades', time);
+          const v = u.abilityDamage('p', 'TotalDamageNoCrit', { target: null }) ?? 0;
+          return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Umbra Blades' })] : [];
+        },
+      };
+    },
+  },
+});
+
+add('olaf', {
+  p: {
+    hits: [],
+    /**
+     * Berserker Rage: attack speed scaling with missing health, capped once he
+     * is below MaxStatsThreshold. Being at low health is a state rather than a
+     * plan, so it is not assumed -- `selfHealthPct` drives it and defaults to
+     * full, where the passive correctly grants nothing.
+     */
+    effect(unit) {
+      const spell = unit.spell('p');
+      const perMissing = dvAt(spell, 'AttackSpeedPerMissingHPPerc', 1);
+      const floor = dvAt(spell, 'MaxStatsThreshold', 1) || 0.3;
+      return {
+        onBuild(u) {
+          const hpPct = u.config?.selfHealthPct ?? 1;
+          const missing = Math.min(1 - floor, Math.max(0, 1 - hpPct));
+          if (perMissing > 0 && missing > 0) {
+            u.stats.add('attackSpeedPct', perMissing * missing * 100);
+          }
+        },
+      };
+    },
+  },
+});
+
 export const KIT_SPECS = SPECS;
