@@ -374,12 +374,15 @@ target and time-to-kill. Crit is evaluated as an expectation rather than rolled;
   modelled is compared on its stat line alone, which systematically undervalues
   passive-heavy items; any such pick is flagged `*` in the output. Treat
   recommendations as a grounded starting point to reason from, not an oracle.
-- **Nothing here has been checked against the game.** Every test in this
-  repository verifies internal consistency: that the two damage paths agree,
-  that no champion exceeds its own ceiling, that no content field goes unread.
-  A model can satisfy all of that and still be uniformly wrong. Until numbers
-  are compared against the practice tool, treat the absolute values as
-  unvalidated and the comparisons between builds as the useful output.
+- **Five numbers have been checked against the game; everything else has not.**
+  `test/ground-truth.test.js` holds practice-tool measurements confirming base
+  attack damage, the mitigation curve, the formula evaluator, an ability power
+  ratio and flat penetration. Those five anchor the bottom of the stack and all
+  five matched the model exactly.
+  Nothing above them is measured. Critical strikes, on-hit item calculations,
+  amplifiers, area target counts, attack uptime and every stacking effect are
+  still verified only against themselves, and a model can agree with itself and
+  be uniformly wrong.
 - **Conditions are met by default; mechanics are not.** `potential damage` is
   the ceiling, so a situational condition — a health threshold, a takedown, a
   target worth buying Giant Slayer against — is assumed satisfied. A runic
