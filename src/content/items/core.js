@@ -580,6 +580,13 @@ add({
        */
       extraTargets: 2,
       /*
+       * A bolt carries 65% of attack damage, so an effect whose size comes from
+       * the attack reaches an extra target at that share rather than in full.
+       * Confirmed against the item's own BoltDamage, which is exactly 0.65 of
+       * attack damage; the `BoltMinPercent` data value reads 40 and is stale.
+       */
+      extraTargetDamageRatio: 0.65,
+      /*
        * The bolts' own damage, which `boltDamageRatio` recorded and nothing
        * read. Each bolt deals a share of attack damage to one further enemy, so
        * the item's contribution is that share times the number of bolts. It is
@@ -600,7 +607,10 @@ add({
         const per = u.itemDamage(3085, 'BoltDamage');
         if (!(per > 0)) return [];
         return [damage({
-          amount: per * 2, type: 'physical', source: 'Bolts', extraTargetsOnly: true,
+          // "affected by critical strike modifiers" -- a bolt can critically
+          // strike, which the model previously did not allow it to.
+          amount: per * 2, type: 'physical', source: 'Bolts',
+          extraTargetsOnly: true, canCrit: true,
         })];
       },
     };

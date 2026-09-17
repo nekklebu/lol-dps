@@ -201,3 +201,36 @@ test('measured: Yunara on-hit and the empowered W match the game', () => {
     ult, ult.abilityDamage('r', 'Calc_RW_Damage', { target }), 'magic', target);
   assert.ok(Math.abs(empowered - 160) <= 1, `empowered W ${empowered.toFixed(1)}, measured 160`);
 });
+
+test('stated: Runaan’s bolts carry 65% of attack damage and can critically strike', () => {
+  /*
+   * From the item's own tooltip: "fire additional bolts at up to 2 enemies in
+   * front of you, each dealing 65% AD physical damage. Bolts apply on-hit
+   * effects and are affected by critical strike modifiers. The bolts will
+   * target the closest enemies to you that are not the main target."
+   *
+   * Three corrections came out of those three sentences. The bolts' damage had
+   * been rebuilt from a `BoltMinPercent` data value reading 40, which is stale;
+   * `BoltDamage` is exactly 0.65 of attack damage, as stated. Bolts had been
+   * modelled as unable to critically strike. And an effect sized by the attack
+   * -- Yunara's passive converting a share of her critical strike -- had first
+   * been splashed to the extra targets in full, then not at all, when the right
+   * answer is the 65% a bolt actually carries.
+   */
+  const target = dummy(0, 0);
+  const runaan = Object.values(engine.dataset.items)
+    .filter((i) => i.name === "Runaan's Hurricane" && i.id < 100000)
+    .sort((a, b) => a.id - b.id)[0];
+
+  const unit = engine.build({ champion: 'yunara', level: 18, items: [runaan.id] });
+  const ratio = unit.itemDamage(runaan.id, 'BoltDamage') / unit.stats.totalOf('attackDamage');
+  assert.ok(Math.abs(ratio - 0.65) < 0.005, `bolts carry ${ratio.toFixed(3)} of attack damage`);
+
+  const effect = unit.effects.find((e) => e.source === `item:${runaan.id}`);
+  assert.equal(effect.extraTargets, 2, 'up to 2 enemies');
+  assert.equal(effect.extraTargetDamageRatio, 0.65);
+
+  const [bolt] = effect.onHit({ unit, target, time: 0, attackIndex: 1 });
+  assert.equal(bolt.canCrit, true, 'affected by critical strike modifiers');
+  assert.equal(bolt.extraTargetsOnly, true, 'never the main target');
+});

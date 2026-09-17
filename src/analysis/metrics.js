@@ -235,6 +235,14 @@ export function potentialDamage(unit, target, opts = {}) {
   /* item and rune on-hit effects, at full uptime */
   const buildExtraTargets = unit.effects
     .reduce((n, e) => Math.max(n, e.extraTargets ?? 0), 0);
+  /*
+   * What share of the attack reaches those extra targets. Runaan's bolts carry
+   * 65% of attack damage, so an effect sized by the attack -- Yunara's passive
+   * converting a share of her critical strike -- reaches each of them at 65%,
+   * not in full and not never.
+   */
+  const extraTargetRatio = unit.effects
+    .reduce((r, e) => (e.extraTargets ? (e.extraTargetDamageRatio ?? 1) : r), 1);
   for (const e of unit.effects) {
     if (!e.onHit) continue;
     // Keep each effect's damage under its real type: Guinsoo's on-hit is magic
@@ -271,7 +279,9 @@ export function potentialDamage(unit, target, opts = {}) {
      * deal a fraction of attack damage and do not critically strike at all.
      * Runaan's was nearly doubling her potential damage on that alone.
      */
-    const hitTargets = (e.extraTargets || e.scalesWithAttack) ? 1 : 1 + buildExtraTargets;
+    const hitTargets = e.extraTargets ? 1
+      : e.scalesWithAttack ? 1 + buildExtraTargets * extraTargetRatio
+        : 1 + buildExtraTargets;
     for (const [key, sum] of byKey) {
       const [source, type, scope] = key.split('|');
       // Extra-target damage belongs to the multi-target total and never to the
