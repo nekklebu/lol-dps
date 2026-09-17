@@ -341,4 +341,32 @@ add('jarvaniv', {
   },
 });
 
+add('ornn', {
+  p: {
+    hits: [],
+    /**
+     * Living Forge: additional bonus armour and magic resistance from all
+     * sources, at `BaseStatAmp`. The forging and masterwork half of the passive
+     * is a gold mechanic with no combat expression, but the resistance
+     * amplification is exact and is most of why he is as durable as he is.
+     *
+     * Applied to *bonus* resistances only, which is what "from all sources"
+     * means here -- his base resistances are not amplified.
+     */
+    effect(unit) {
+      const spell = unit.spell('p');
+      const amp = dvAt(spell, 'BaseStatAmp', 1);
+      if (!(amp > 0)) return null;
+      return {
+        onBuild(u) {
+          const bonusArmor = u.stats.bonusOf('armor');
+          const bonusMr = u.stats.bonusOf('magicResist');
+          if (bonusArmor > 0) u.stats.add('armor', bonusArmor * amp);
+          if (bonusMr > 0) u.stats.add('magicResist', bonusMr * amp);
+        },
+      };
+    },
+  },
+});
+
 export const KIT_SPECS = SPECS;
