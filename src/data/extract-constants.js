@@ -6,10 +6,15 @@ const mapUrl = (p, map = 11) =>
   `${CDRAGON}/${p}/game/data/maps/shipping/map${map}/map${map}.bin.json`;
 
 /**
- * Global gameplay constants live in the *map* data, not the champion data.
- * Notably `BonusCriticalDamage` (0.25 on Summoner's Rift) is what turns a
- * champion's raw 200% crit record into the 175% players actually experience --
- * a number most calculators hardcode and get wrong when Riot moves it.
+ * Global gameplay constants live in the *map* data, not the champion data:
+ * vamp ratios, tenacity, the ability haste cap.
+ *
+ * `BonusCriticalDamage` is extracted and deliberately not applied to critical
+ * strikes. It looked like the reduction that turns a champion's 200% record
+ * into the familiar 175%, and the engine used it that way until a practice-tool
+ * measurement showed crits land at the full 200%. What it actually governs is
+ * not established, so it is carried and left alone rather than given a plausible
+ * job.
  */
 export async function extractConstants(patch, map = 11) {
   const bin = await getJSON(mapUrl(patch.cdragon, map), { label: `map${map}` });

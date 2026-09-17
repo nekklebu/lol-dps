@@ -78,7 +78,8 @@ export function computeDamage(p) {
   const raw = amount;
 
   // 2. critical strike
-  const critMult = p.critMultiplier ?? attacker?.critMultiplier?.() ?? 1.75;
+  // 200%, matching the champion records; see Stats.critMultiplier.
+  const critMult = p.critMultiplier ?? attacker?.critMultiplier?.() ?? 2;
   const afterCrit = crit ? raw * critMult : raw;
 
   // 3. pre-mitigation amplification, multiplicative

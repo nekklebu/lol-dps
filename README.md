@@ -103,12 +103,17 @@ backwards shifts every ability by one rank — a mistake that looks plausible at
 every rank. The rule was validated against 719 ground-truth cooldown and cost
 values across all 173 champions (`tools/calibrate-indexing.js`).
 
-**Base crit damage is 175%, and it is not stored as 175%.** Champion records say
-`critDamageMultiplier: 2.0`. The Summoner's Rift map data carries
-`BonusCriticalDamage: 0.25`, which reduces the *bonus* portion: `1 + 1.0 × 0.75
-= 1.75`. Applying it to the bonus rather than the total is what keeps Ashe
-(record value `1.0`, crits deal no bonus damage) correctly at 100% instead of
-75%.
+**Base crit damage is 200%, taken from the champion record as it stands.**
+Champion records say `critDamageMultiplier: 2.0` and that is what a critical
+strike deals — measured in the practice tool, a level 3 Yunara critical strike
+deals 119 against a base attack damage of 59.4.
+
+This used to reduce the record by the map's `BonusCriticalDamage: 0.25` to reach
+the long-familiar 175%, and two tests asserted it and passed. Every critical
+strike the model produced was 12.5% light until a measurement said otherwise,
+which is the single clearest thing in this repository about what internal
+consistency can and cannot establish. Ashe is unaffected either way: her record
+value is `1.0`, so her crits deal no bonus damage.
 
 **51 damage calculations return a ratio, not a damage number.** Vayne's Silver
 Bolts evaluates to `0.04` with `mDisplayAsPercent`; the game multiplies it by

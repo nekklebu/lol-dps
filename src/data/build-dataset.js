@@ -76,7 +76,7 @@ if (isMain(import.meta.url)) {
   console.log(`damage calcs   : ${dmgCalcs}`);
   console.log(`items          : ${Object.keys(d.items).length}`);
   console.log(`runes          : ${Object.keys(d.runes.perks).length}`);
-  console.log(`base crit dmg  : ${(100 * (1 + (2 - 1) * (1 - d.constants.bonusCriticalDamage))).toFixed(0)}%  (BonusCriticalDamage=${d.constants.bonusCriticalDamage})`);
+  console.log(`base crit dmg  : ${(100 * 2).toFixed(0)}%  (champion record; measured)`);
   console.log(`written        : ${d.file}`);
   if (d.skipped.length) console.log(`non-champion bins skipped: ${d.skipped.length}`);
 }
