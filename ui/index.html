@@ -203,6 +203,14 @@
   .slot .n { width: 13px; color: var(--faint); font-family: var(--font-num); font-size: 11px; flex: none; }
   .slot input { flex: 1; min-width: 0; }
   .slot .g { font-family: var(--font-num); font-size: 11px; color: var(--faint); width: 42px; text-align: right; flex: none; }
+  .pin {
+    flex: none; width: 24px; padding: 3px 0; display: grid; place-items: center;
+    background: transparent; border-color: transparent; color: var(--faint);
+    border-radius: var(--r);
+  }
+  .pin svg { width: 12px; height: 12px; display: block; }
+  .pin[aria-pressed="true"] { color: var(--accent); background: var(--accent-bg); border-color: var(--accent); }
+  .slot.locked input { border-color: var(--accent); }
 
   .rune-grid { display: grid; grid-template-columns: 74px 1fr; gap: 5px 8px; align-items: center; }
   .rune-grid > .label { font-size: 11px; letter-spacing: .05em; }
@@ -293,7 +301,11 @@
   </div>
   <p class="hint" style="margin-bottom:10px">
     Type to search items. <b>Duplicate</b> copies a build so you can change exactly
-    one thing and read the difference off the scoreboard.
+    one thing and read the difference off the scoreboard. The padlock pins an item:
+    <b>Find best items</b> keeps every pinned slot and fills the rest, which is the
+    only way to reach a build that crosses item pools &mdash; ability power around
+    Runaan&rsquo;s and Terminus, say, which an AP search would never offer because
+    both are attack damage items.
   </p>
   <div class="editors" id="editors"></div>
 
@@ -395,6 +407,7 @@ function makeBuild({ label, champion, items = [] }) {
   return {
     id: nextId++, label, champion,
     items: [...items, ...Array(6).fill(null)].slice(0, 6),
+    lockedSlots: new Set(),
     primary: 8000, secondary: 8200,
     keystone: null, minors: [null, null, null],
     secondaryPicks: [null, null, null], shards: [null, null, null],
@@ -589,6 +602,32 @@ function renderCard(b, seat) {
       evaluateOne(b, true);
     };
     row.appendChild(inp);
+
+    /*
+     * Pinning is the missing half of "find best items": without it the search
+     * can only ever return what its item pool already contains, so a build that
+     * mixes pools -- ability power around Runaan's and Terminus, which are both
+     * attack damage items -- was not reachable from this page at all.
+     */
+    const pin = el('button', 'pin',
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+      + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + '<rect x="4" y="11" width="16" height="10" rx="2"></rect>'
+      + '<path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>');
+    const locked = b.lockedSlots.has(idx);
+    pin.setAttribute('aria-pressed', String(locked));
+    pin.title = locked
+      ? 'Pinned: kept when you search for items'
+      : 'Pin this item so a search keeps it';
+    pin.setAttribute('aria-label', `pin item ${idx + 1}`);
+    if (locked) row.classList.add('locked');
+    pin.onclick = () => {
+      if (b.lockedSlots.has(idx)) b.lockedSlots.delete(idx);
+      else b.lockedSlots.add(idx);
+      renderEditors();
+    };
+    row.appendChild(pin);
+
     row.appendChild(el('span', 'g', id ? fmt(itemById.get(id)?.gold ?? 0) : ''));
     slots.appendChild(row);
   });
@@ -666,6 +705,7 @@ function renderCard(b, seat) {
     Object.assign(c, {
       primary: b.primary, secondary: b.secondary, keystone: b.keystone,
       minors: [...b.minors], secondaryPicks: [...b.secondaryPicks], shards: [...b.shards],
+      lockedSlots: new Set(b.lockedSlots),
     });
     builds.splice(builds.indexOf(b) + 1, 0, c);
     renderEditors(); renderScoreboard(); evaluateOne(c);
@@ -797,11 +837,15 @@ async function optimiseBuild(b, objective, style, btn) {
   btn.disabled = true; btn.textContent = 'searching...';
   setStatus('searching build paths — this takes a few seconds, the page stays usable');
   try {
+    // Pinned slots are handed over as locked items and come back first.
+    const locked = [...b.lockedSlots].sort((x, y) => x - y)
+      .map((i) => b.items[i]).filter(Boolean);
     const res = await call('optimizeBuild', {
       scenario: { champion: b.champion, items: b.items, runes: runeIds(b) },
-      ctx: ctx(), objective, style,
+      ctx: ctx(), objective, style, locked,
     });
     b.items = [...res.items, ...Array(6).fill(null)].slice(0, 6);
+    b.lockedSlots = new Set(locked.map((_, i) => i));
     renderEditors();
     await evaluateOne(b);
   } catch (e) { setStatus(e.message, true); }
@@ -916,6 +960,13 @@ async function start() {
     items: ["Runaan's Hurricane", 'Terminus', "Nashor's Tooth", 'Shadowflame',
       "Rabadon's Deathcap", "Spellslinger's Shoes"].map(byName),
   });
+  /*
+   * Runaan's and Terminus arrive pinned, because that is the only way this
+   * build exists: an AP search drops both before it starts, and pinning them is
+   * what reproduces these six items. Press "Find best items" on AP with the two
+   * pins in place and the same build comes back.
+   */
+  ap.lockedSlots = new Set([0, 1]);
   for (const b of [crit, ap]) {
     b.keystone = runeNamed('Lethal Tempo');
     b.minors = [runeNamed('Absorb Life'), runeNamed('Legend: Alacrity'), runeNamed('Last Stand')];
