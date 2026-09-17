@@ -1,0 +1,18 @@
+{
+  "name": "lol-dps",
+  "version": "0.1.0",
+  "description": "Patch-accurate League of Legends damage/DPS simulator driven by Riot's shipped game data.",
+  "type": "module",
+  "bin": {
+    "lol-dps": "./src/cli/index.js"
+  },
+  "scripts": {
+    "data": "node src/data/build-dataset.js",
+    "test": "node --test \"test/*.test.js\"",
+    "verify": "node tools/verify.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

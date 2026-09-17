@@ -1,0 +1,19 @@
+{
+  "_comment": [
+    "Items to exclude from the candidate pool and from recommendations.",
+    "",
+    "Riot's public data does not reliably distinguish alternate-mode items from",
+    "Summoner's Rift ones. Every automatic signal was checked and none separates",
+    "them: map flags, inStore, displayInItemSets, shop-tree tags and item",
+    "categories are identical between, for example, Hexoptics C44 and Infinity",
+    "Edge. Six-digit ids are filtered automatically (see src/data/items-view.js),",
+    "but four-digit mode items cannot be detected from the data.",
+    "",
+    "So this list is maintained by hand. Add an item id to remove it from the",
+    "optimizer's pool. `lol-dps pool <champion>` prints every item currently",
+    "eligible, which is the quickest way to spot ones that should be here.",
+    "",
+    "Entries are { id, name, reason } so the exclusion stays auditable."
+  ],
+  "excluded": []
+}

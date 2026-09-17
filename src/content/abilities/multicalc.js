@@ -1,0 +1,304 @@
+import { defineAbilities } from '../schema.js';
+
+/**
+ * Abilities that expose more than one damage calculation.
+ *
+ * The auto-derived fallback fires only the first calculation, which is wrong
+ * whenever the alternatives represent a conditional form ("X normally, Y
+ * against a chilled target"), a charged maximum, or genuinely separate hits.
+ * These specs say which calculation a single target actually takes.
+ *
+ * Damage *types* still come from Riot's tooltip markup; nothing here restates
+ * one except where it overrides an auto-derivation.
+ */
+
+const SPECS = [];
+const add = (champion, abilities) => { SPECS.push(defineAbilities({ champion, abilities })); };
+
+add('anivia', {
+  q: {
+    hits: [{ calc: 'TotalPassthroughDamage', type: 'magic' }],
+    notes: 'TotalExplosionDamage applies only at the end of the missile range, ' +
+           'so a single target takes one or the other, not both.',
+  },
+  e: {
+    hits: [{ calc: 'EmpoweredDamage', type: 'magic' }],
+    notes: 'Frostbite deals its empowered value against Chilled targets, which ' +
+           'is the standard sequence after Q or R.',
+  },
+  r: {
+    hits: [{ calc: 'TotalDamagePerSecond', type: 'magic' }],
+    notes: 'Glacial Storm is a toggled zone; this is one second of its damage.',
+  },
+});
+
+add('blitzcrank', {
+  r: {
+    hits: [{ calc: 'ActiveDamage', type: 'magic' }],
+    notes: 'PassiveDamage is the separate shock on a marked target.',
+  },
+});
+
+add('briar', {
+  w: {
+    hits: [{ calc: 'TotalAttackBonusDamage', type: 'physical' }],
+    onHitWhileActive: true,
+    notes: 'TotalAoEDamage hits enemies around the target; ' +
+           'TotalAttackPercentMissingHealth is the execute component.',
+  },
+  e: { hits: [{ calc: 'Damage', type: 'magic' }] },
+});
+
+add('chogath', {
+  e: {
+    /** Vorpal Spikes adds a flat and a percentage component to three attacks. */
+    hits: [
+      { calc: 'FlatDamageCalc', type: 'magic' },
+      { calc: 'MaxHealthPercentCalc', type: 'magic', percentOf: 'maxHealth' },
+    ],
+    everyNthAttack: 1,
+    notes: 'Applies to the next three attacks after casting.',
+  },
+  r: {
+    hits: [{ calc: 'RDamage', type: 'true' }],
+    notes: 'RMonsterDamage is the minion and monster value.',
+  },
+});
+
+add('corki', {
+  r: {
+    hits: [{ calc: 'RSmallMissileDamage', type: 'physical' }],
+    notes: 'Every third missile deals RBigMissileDamage instead.',
+  },
+});
+
+add('darius', {
+  q: {
+    hits: [{ calc: 'BladeDamage', type: 'physical' }],
+    notes: 'HandleDamage is the reduced inner hit, which also applies no bleed stack.',
+  },
+  r: {
+    hits: [{ calc: 'Damage', type: 'true' }],
+    notes: 'MaximumDamage is the value at full Hemorrhage stacks.',
+  },
+});
+
+add('drmundo', {
+  e: {
+    hits: [{ calc: 'AdditionalDamage', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+    notes: 'PassiveBonusAD is a standing stat rather than a damage instance.',
+  },
+});
+
+add('ezreal', {
+  r: {
+    hits: [{ calc: 'Damage', type: 'magic' }],
+    notes: 'DamageMinionMonster is the reduced value against non-champions.',
+  },
+});
+
+add('fiddlesticks', {
+  q: {
+    hits: [{ calc: 'TotalPercentHealthDamage', type: 'magic', percentOf: 'currentHealth' }],
+    notes: 'TotalPercentHealthDamageFeared applies to an already-feared target.',
+  },
+});
+
+add('galio', {
+  q: {
+    hits: [{ calc: 'QMissileDamage', type: 'magic' }],
+    notes: 'Two windblasts are fired; a single target is normally caught by one. ' +
+           'PercentSuperQDamageTT is the combined tornado.',
+  },
+  w: {
+    hits: [{ calc: 'MaxTotalDamage', type: 'magic' }],
+    notes: 'Fully charged value; MinTotalDamage is an instant release.',
+  },
+  e: {
+    hits: [{ calc: 'TotalDamage', type: 'magic' }],
+    notes: 'PVEDamage applies to non-champions in the path.',
+  },
+});
+
+add('gangplank', {
+  r: {
+    hits: [{ calc: 'OneWaveDamage', type: 'magic', instances: 3 }],
+    notes: 'Cannon Barrage lands repeated waves over its duration; ' +
+           'DeathsDaughterDamage is the upgraded true-damage variant.',
+  },
+});
+
+add('gragas', {
+  q: {
+    hits: [{ calc: 'MaxDamage', type: 'magic' }],
+    notes: 'Barrel Roll scales with charge time; MinDamage is an instant detonation.',
+  },
+});
+
+add('gwen', {
+  q: {
+    /** Snip Snip: mini snips per stack, then a stronger final snip. */
+    hits: [
+      { calc: 'MiniSwipeDamage', type: 'magic', instances: 4 },
+      { calc: 'FinalSwipeDamage', type: 'magic' },
+    ],
+    notes: 'Assumes four stacks, the maximum.',
+  },
+  r: {
+    hits: [
+      { calc: 'TotalDamage', type: 'magic' },
+      { calc: 'TotalDamage3', type: 'magic' },
+      { calc: 'TotalDamage5', type: 'magic' },
+    ],
+    notes: 'Needlework is cast up to three times; all three are counted.',
+  },
+});
+
+add('heimerdinger', {
+  w: {
+    hits: [{ calc: 'Damage', type: 'magic' }],
+    notes: 'Additional rockets on the same target deal reduced damage; ' +
+           'TotalDamage is the full barrage against a single target.',
+  },
+  r: {
+    hits: [{ calc: 'QUltDamage', type: 'magic' }],
+    notes: 'UPGRADE!!! empowers whichever ability is used next; this is the ' +
+           'Apex Turret shot. The W and E variants carry their own calculations.',
+  },
+});
+
+add('ivern', {
+  w: {
+    hits: [{ calc: 'TotalDamage', type: 'magic' }],
+    onHitWhileActive: true,
+    notes: 'TotalAllyDamage is the version granted to nearby allies.',
+  },
+});
+
+add('janna', {
+  q: {
+    hits: [{ calc: 'MaxDamage', type: 'magic' }],
+    notes: 'Howling Gale grows while channelled; MinimumDamage is an instant release.',
+  },
+});
+
+add('kalista', {
+  e: {
+    hits: [
+      { calc: 'NormalDamage', type: 'physical' },
+      { calc: 'AdditionalDamage', type: 'physical', instances: 5 },
+    ],
+    notes: 'Rend deals a base plus one increment per spear beyond the first; ' +
+           'six spears is a realistic stack for a sustained trade.',
+  },
+});
+
+add('karthus', {
+  q: {
+    hits: [{ calc: 'QSingleTargetDamage', type: 'magic' }],
+    notes: 'Lay Waste deals its higher single-target value when it hits one enemy.',
+  },
+});
+
+add('kassadin', {
+  w: {
+    hits: [{ calc: 'OnHitDamage', type: 'magic' }],
+    onHitWhileActive: true,
+    notes: 'ActiveDamage is the charged attack; OnHitDamage is the standing passive.',
+  },
+  r: {
+    hits: [{ calc: 'BaseDamage', type: 'magic' }],
+    notes: 'BonusDamage accrues per stacked cast within the window.',
+  },
+});
+
+add('kennen', {
+  w: {
+    hits: [{ calc: 'TotalDamagePassive', type: 'magic' }],
+    everyNthAttack: 5,
+    notes: 'TotalDamageActive is the area detonation on marked targets.',
+  },
+});
+
+add('kindred', {
+  w: {
+    hits: [
+      { calc: 'BaseWolfDamage', type: 'magic' },
+      { calc: 'PercentWolfDamage', type: 'magic', percentOf: 'currentHealth' },
+    ],
+    notes: "Wolf bites the last target Lamb attacked while inside the zone.",
+  },
+  e: {
+    hits: [
+      { calc: 'BaseBiteDamage', type: 'physical' },
+      { calc: 'PercentBiteDamage', type: 'physical', percentOf: 'missingHealth' },
+    ],
+    everyNthAttack: 3,
+    notes: 'Mounting Dread triggers on the third attack against the marked target.',
+  },
+});
+
+add('leblanc', {
+  q: {
+    hits: [
+      { calc: 'Damage', type: 'magic' },
+      { calc: 'MarkDamage', type: 'magic' },
+    ],
+    notes: 'The sigil detonates when the marked target is hit by another ability.',
+  },
+  e: {
+    hits: [
+      { calc: 'InitialDamage', type: 'magic' },
+      { calc: 'DelayedDamage', type: 'magic' },
+    ],
+    notes: 'DelayedDamage requires the tether to hold for its full duration.',
+  },
+  r: {
+    hits: [
+      { calc: 'RQ1Damage', type: 'magic' },
+      { calc: 'RQ2Damage', type: 'magic' },
+    ],
+    notes: 'Mimic repeats the most recent ability; the Q variant is modelled as ' +
+           'the common case. RW and RE carry their own calculations.',
+  },
+});
+
+add('lillia', {
+  q: {
+    hits: [{ calc: 'TotalDamage', type: 'magic' }],
+    notes: 'BonusTrueDamage applies only at the outer edge of the swing.',
+  },
+  w: {
+    hits: [{ calc: 'FlatDamageSweetSpot', type: 'magic' }],
+    notes: 'FlatDamage is the value outside the centre.',
+  },
+});
+
+add('malphite', {
+  w: {
+    hits: [{ calc: 'TotalBonusDamage', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+    notes: 'ThunderclapSplash hits enemies behind the target.',
+  },
+});
+
+add('morgana', {
+  w: {
+    hits: [{ calc: 'TotalMinDamage', type: 'magic', instances: 3 }],
+    notes: 'Tormented Shadow ticks over its duration and scales up to ' +
+           'TotalMaxDamage against a low-health target.',
+  },
+});
+
+add('naafiri', {
+  e: {
+    hits: [
+      { calc: 'TotalDamageFirstSlash', type: 'physical' },
+      { calc: 'TotalDamageSecondSlash', type: 'physical' },
+    ],
+    notes: 'Eviscerate lands both the dash and the explosion on the same target.',
+  },
+});
+
+export const MULTICALC_SPECS = SPECS;

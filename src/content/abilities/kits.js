@@ -1,0 +1,144 @@
+import { defineAbilities, damage } from '../schema.js';
+
+/**
+ * Kits whose mechanics are amplifiers, auras or on-hit states rather than
+ * discrete ability hits.
+ *
+ * These cannot be written as `hits` entries, so they use the `effect(unit)`
+ * hook, which gives an ability the same hooks an item has. Without it these
+ * mechanics contribute nothing at all, which for a champion built around them
+ * is not a rounding error -- it is the wrong champion.
+ */
+
+const SPECS = [];
+const add = (champion, abilities) => { SPECS.push(defineAbilities({ champion, abilities })); };
+
+/** Read a per-rank value out of a spell's data values, 1-indexed for 7-slot arrays. */
+const dvAt = (spell, name, rank) => {
+  const arr = spell?.dataValues?.[name];
+  if (!Array.isArray(arr) || !arr.length) return 0;
+  const i = arr.length >= 7 ? rank : rank - 1;
+  return arr[Math.max(0, Math.min(i, arr.length - 1))] ?? 0;
+};
+
+add('yunara', {
+  p: {
+    hits: [],
+    /**
+     * Vow of the First Lands: critical strikes deal bonus magic damage.
+     *
+     * `Calc_Damage_Amp` evaluates to 0.1 + 0.001 per ability power, flagged
+     * `mDisplayAsPercent` -- so it is a *share of the critical strike* dealt as
+     * magic damage, and it scales with AP. That scaling is the whole reason an
+     * AP-hybrid build works on her, so it has to be modelled rather than noted.
+     *
+     * Crit is evaluated as an expectation elsewhere in the engine, so the
+     * bonus is weighted by crit chance here for consistency.
+     */
+    effect(unit) {
+      const amp = unit.evaluate('p', 'Calc_Damage_Amp', { target: null }) ?? 0;
+      if (!(amp > 0)) return null;
+      return {
+        onHit: ({ unit: u }) => {
+          const critChance = u.stats.totalOf('critChance');
+          if (!(critChance > 0)) return [];
+          const critHit = u.autoAttackDamage() * u.stats.critMultiplier();
+          return [damage({
+            amount: critHit * amp * critChance,
+            type: 'magic',
+            source: 'Vow of the First Lands',
+          })];
+        },
+      };
+    },
+    notes: 'Bonus magic damage on critical strikes, scaling with ability power.',
+  },
+
+  q: {
+    /**
+     * Cultivation of Spirit is an on-hit ability, not a cast-once nuke.
+     *   Passive: Calc_Passive_Damage magic damage on every attack.
+     *   Active:  consumes Unleash for Calc_Attack_Speed and adds Calc_Damage
+     *            magic damage on-hit for the duration.
+     * Calc_Damage_Spread is the attack spread to nearby enemies during the
+     * active, so it adds nothing against a single target.
+     */
+    hits: [
+      { calc: 'Calc_Passive_Damage', type: 'magic' },
+      { calc: 'Calc_Damage', type: 'magic' },
+    ],
+    onHitWhileActive: true,
+    effect(unit) {
+      const q = unit.spell('q');
+      const rank = unit.rankOf('q');
+      const as = unit.evaluate('q', 'Calc_Attack_Speed', { target: null }) ?? 0;
+      if (!(as > 0)) return null;
+      return {
+        /** The active's attack speed is a large part of her damage. */
+        onBuild(u) {
+          if (u.config?.yunaraQActive !== false) u.stats.add('attackSpeedPct', as);
+        },
+        buffDuration: dvAt(q, 'Buff_Duration', rank),
+      };
+    },
+    notes: 'Calc_Damage applies only while the active is up; Calc_Damage_Spread ' +
+           'hits nearby enemies and contributes nothing single-target.',
+  },
+
+  w: {
+    /** Arc of Judgment: an impact plus a damage-over-time field. */
+    hits: [
+      { calc: 'Calc_Damage_Initial', type: 'magic' },
+      { calc: 'Calc_Damage_Per_Second', type: 'magic', instances: 2 },
+    ],
+    notes: 'Transcendent State replaces this with Arc of Ruin, whose damage ' +
+           'lives on R as Calc_RW_Damage.',
+  },
+
+  r: {
+    /**
+     * Transcend One's Self is a state change, but it carries the empowered W
+     * (Arc of Ruin) damage on its own spell: Calc_RW_Damage, built from
+     * RW_Damage_Base with RW_ADRatio 1.2 and RW_APRatio 0.75.
+     *
+     * W's tooltip references it as @Spell.YunaraR:Calc_RW_Damage@, so the
+     * calculation belongs to R and is credited here.
+     */
+    hits: [{ calc: 'Calc_RW_Damage', type: 'magic', typeSource: 'stated' }],
+    notes: 'Damage is the empowered Arc of Ruin cast during the Transcendent ' +
+           'State, which lasts Buff_Duration seconds.',
+  },
+
+  e: {
+    hits: [],
+    notes: 'Kanmei\'s Steps is move speed; the Transcendent form is a dash.',
+  },
+});
+
+add('mordekaiser', {
+  p: {
+    hits: [],
+    /**
+     * Darkness Rise is a persistent damage aura, which has no `hits`
+     * representation. It was previously excluded outright; the effect hook
+     * makes it a periodic source like an item aura.
+     */
+    effect(unit) {
+      const p = unit.spell('p');
+      const perTick = unit.evaluate('p', 'AuraDamagePerStack', { target: null }) ?? 0;
+      if (!(perTick > 0)) return null;
+      return {
+        tick({ unit: u, time }) {
+          const last = u.state.counters.get('darknessRise') ?? -Infinity;
+          if (time - last < 1) return [];
+          u.state.counters.set('darknessRise', time);
+          return [damage({ amount: perTick, type: 'magic', source: 'Darkness Rise' })];
+        },
+      };
+    },
+    notes: 'Aura activates after landing three attacks or spells on champions, ' +
+           'so sustained uptime is the ceiling rather than the average.',
+  },
+});
+
+export const KIT_SPECS = SPECS;

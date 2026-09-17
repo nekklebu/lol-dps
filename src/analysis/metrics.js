@@ -1,0 +1,419 @@
+import { computeDamage, expectedDamage } from '../engine/damage.js';
+import { simulate } from '../engine/sim.js';
+
+/**
+ * Build-evaluation metrics.
+ *
+ * These exist because raw single-target DPS does not answer itemization
+ * questions on its own. A build that wins a dummy test can lose the game if it
+ * cannot survive the enemy's damage profile or cannot connect its abilities.
+ */
+
+/* ────────────────────────────────────────────────────── expected targets */
+
+/**
+ * How many enemies an area ability is expected to hit.
+ *
+ * Scales off the ability's *validated damage radius* (see `aoeProfileFrom`,
+ * which rejects Riot's `castRadius` when it is actually encoding cast range).
+ * A saturating curve, anchored so a 250-unit radius lands on 2.5 targets and
+ * larger areas approach `maxTargets` with diminishing returns -- a 700-radius
+ * teamfight ultimate should not be credited with 14x a 50-radius cleave.
+ *
+ * Line and cone abilities are converted to an equivalent-area radius first, so
+ * a long thin skillshot and a small circle with the same footprint score alike.
+ */
+export function expectedTargets(aoe, opts = {}) {
+  const { maxTargets = 5, anchorRadius = 250, anchorTargets = 2.5 } = opts;
+  if (!aoe || aoe.kind === 'single') return 1;
+
+  const r = effectiveRadius(aoe);
+  if (!(r > 0)) return 1;
+
+  // Solve the saturating curve so anchorRadius maps exactly to anchorTargets.
+  const frac = (anchorTargets - 1) / (maxTargets - 1);
+  const scale = -anchorRadius / Math.log(1 - frac);
+  return 1 + (maxTargets - 1) * (1 - Math.exp(-r / scale));
+}
+
+/** Equivalent-area radius, so line/cone/circle are comparable. */
+export function effectiveRadius(aoe) {
+  if (aoe.kind === 'circle') return aoe.radius;
+  if (aoe.expectedArea > 0) return Math.sqrt(aoe.expectedArea / Math.PI);
+  return aoe.radius ?? 0;
+}
+
+/* ──────────────────────────────────────────────────────── damage metrics */
+
+/**
+ * Potential damage: the ceiling a kit and build can produce when every ability
+ * connects and no auto-attack uptime is lost.
+ *
+ * This is deliberately an *upper bound*, not an expectation. Compared against
+ * realised DPS it shows how much of a build's power depends on landing skill
+ * shots -- the difference between a build that is good and one that is good
+ * only when you play perfectly.
+ */
+export function potentialDamage(unit, target, opts = {}) {
+  const { duration = 10, aoe = true, registry = unit.registry } = opts;
+  const rows = [];
+  let singleTarget = 0;
+  let total = 0;
+
+  const critChance = unit.stats.totalOf('critChance');
+
+  /*
+   * Amplifiers are resolved per damage instance rather than once up front:
+   * several are scoped by damage type or source (Shadowflame is magic-only,
+   * Spear of Shojin excludes attacks) and several ramp with time in combat
+   * (Liandry's, Riftmaker, Haunting Guise).
+   */
+  const deal = (amount, type, canCrit, source = null, at = 0) => {
+    if (!(amount > 0)) return 0;
+    const amps = collectAmps(unit, target, at, type, source, true);
+    const params = { amount, type, attacker: unit.stats, target, amps };
+    const r = canCrit
+      ? expectedDamage({ ...params, critChance })
+      : computeDamage({ ...params, crit: false });
+    return r.final;
+  };
+
+  /* abilities: every cast that fits in the window, all connecting */
+  for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+    const spec = registry?.abilitySpec(unit.champion.alias, slot);
+    if (!spec?.hits?.length) continue;
+    const spell = unit.spell(slot);
+    if (!spell) continue;
+
+    // Attack-driven abilities are counted with the auto-attack chain instead.
+    const attackDriven = spec.everyNthAttack || spec.onHitWhileActive;
+    const cd = unit.cooldownOf(slot);
+    const casts = attackDriven
+      ? 0
+      : Math.max(1, cd > 0 ? Math.floor(duration / cd) + 1 : 1);
+
+    const targets = aoe ? expectedTargets(spell.aoe, opts) : 1;
+
+    for (const hit of spec.hits) {
+      const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy });
+      if (!value) continue;
+      const instances = (hit.instances ?? 1) * (attackDriven ? attackCount(unit, duration, spec) : casts);
+      const label = `${slot.toUpperCase()} ${spell.name ?? ''}`.trim();
+      const per = deal(value, hit.type, hit.canCrit, label, 0);
+      const st = per * instances;
+      const full = st * (attackDriven ? 1 : targets);
+      singleTarget += st;
+      total += full;
+      rows.push({
+        source: label,
+        calc: hit.calc,
+        type: hit.type,
+        instances,
+        singleTarget: st,
+        total: full,
+        targets: attackDriven ? 1 : targets,
+        aoeKind: spell.aoe?.kind ?? 'single',
+      });
+    }
+  }
+
+  /* auto-attacks at full uptime */
+  const attacks = Math.floor(duration * unit.stats.totalAttackSpeed());
+  for (const part of unit.autoAttackSplit()) {
+    const per = deal(unit.autoAttackDamage() * part.share, part.type, true, 'Auto Attack', 0);
+    const sum = per * attacks;
+    if (!(sum > 0)) continue;
+    singleTarget += sum;
+    total += sum;
+    rows.push({
+      source: 'Auto Attack', type: part.type, instances: attacks,
+      singleTarget: sum, total: sum, targets: 1, aoeKind: 'single',
+    });
+  }
+
+  /* item and rune on-hit effects, at full uptime */
+  for (const e of unit.effects) {
+    if (!e.onHit) continue;
+    // Keep each effect's damage under its real type: Guinsoo's on-hit is magic
+    // while Botrk's is physical, and collapsing them into one bucket would
+    // corrupt the damage profile that itemization advice depends on.
+    // Key by the damage instance's own source, not the effect name: one effect
+    // can emit several differently-named sources, and "Yunara P" tells a reader
+    // far less than "Vow of the First Lands".
+    const byKey = new Map();
+    for (let i = 1; i <= attacks; i++) {
+      const at = i / unit.stats.totalAttackSpeed();
+      for (const d of e.onHit({ unit, target, time: at, attackIndex: i, ceiling: true }) ?? []) {
+        const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, at);
+        if (!(v > 0)) continue;
+        const key = `${d.source ?? e.name}|${d.type}`;
+        byKey.set(key, (byKey.get(key) ?? 0) + v);
+      }
+    }
+    for (const [key, sum] of byKey) {
+      const [source, type] = key.split('|');
+      singleTarget += sum;
+      total += sum;
+      rows.push({
+        source, type, instances: attacks,
+        singleTarget: sum, total: sum, targets: 1, aoeKind: 'single',
+      });
+    }
+  }
+
+  /* periodic effects: auras and burns, integrated over the window */
+  for (const e of unit.effects) {
+    if (!e.tick) continue;
+    const dt = 1 / 60;
+    const byType = new Map();
+    for (let t = 0; t < duration; t += dt) {
+      for (const d of e.tick({ unit, target, time: t, ceiling: true }, dt) ?? []) {
+        const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, t);
+        if (v > 0) byType.set(d.type, (byType.get(d.type) ?? 0) + v);
+      }
+    }
+    for (const [type, sum] of byType) {
+      singleTarget += sum;
+      total += sum;
+      rows.push({
+        source: e.name, type, instances: 0,
+        singleTarget: sum, total: sum, targets: 1, aoeKind: 'aura',
+      });
+    }
+  }
+
+  rows.sort((a, b) => b.total - a.total);
+  return {
+    duration,
+    potential: total,
+    singleTarget,
+    aoeMultiplier: singleTarget > 0 ? total / singleTarget : 1,
+    perSecond: total / duration,
+    singleTargetPerSecond: singleTarget / duration,
+    breakdown: rows,
+  };
+}
+
+const attackCount = (unit, duration, spec) => {
+  const attacks = Math.floor(duration * unit.stats.totalAttackSpeed());
+  return spec.everyNthAttack ? Math.floor(attacks / spec.everyNthAttack) : attacks;
+};
+
+function collectAmps(unit, target, time, type = null, source = null, ceiling = false) {
+  const amps = [];
+  for (const e of unit.effects) {
+    if (!e.amps) continue;
+    amps.push(...(e.amps({ unit, target, time, type, source, ceiling }) ?? []));
+  }
+  return amps;
+}
+
+/**
+ * Damage composition of a build: how much of its output is physical, magic and
+ * true. This is what tells you whether the enemy can itemize against you, and
+ * whether armour or magic penetration is worth buying.
+ */
+export function damageProfile(unit, target, opts = {}) {
+  const p = potentialDamage(unit, target, opts);
+  const byType = { physical: 0, magic: 0, true: 0, mixed: 0 };
+  for (const r of p.breakdown) byType[r.type] = (byType[r.type] ?? 0) + r.total;
+  const total = Object.values(byType).reduce((a, b) => a + b, 0) || 1;
+  return {
+    physical: byType.physical / total,
+    magic: byType.magic / total,
+    true: byType.true / total,
+    mixed: byType.mixed / total,
+    total,
+  };
+}
+
+/* ───────────────────────────────────────────────────── survivability */
+
+/**
+ * Effective health: how much raw damage of a given type the unit can absorb.
+ *
+ *   eHP = HP * (1 + resist/100)
+ *
+ * which is exactly HP divided by the mitigation multiplier, so it is directly
+ * comparable to a damage number.
+ */
+export function effectiveHealth(unit, { physicalShare = 0.5, magicShare = 0.5, flatPen = 0, percentPen = 0 } = {}) {
+  const hp = unit.stats.totalOf('maxHealth');
+  const armor = Math.max(0, unit.stats.totalOf('armor') * (1 - percentPen) - flatPen);
+  const mr = Math.max(0, unit.stats.totalOf('magicResist') * (1 - percentPen) - flatPen);
+
+  const vsPhysical = hp * (1 + armor / 100);
+  const vsMagic = hp * (1 + mr / 100);
+  const trueShare = Math.max(0, 1 - physicalShare - magicShare);
+
+  // Mixed eHP is the harmonic combination: the share-weighted mitigation.
+  const mitigation = physicalShare * (100 / (100 + armor))
+    + magicShare * (100 / (100 + mr))
+    + trueShare;
+  return {
+    hp,
+    armor,
+    magicResist: mr,
+    vsPhysical,
+    vsMagic,
+    vsTrue: hp,
+    mixed: mitigation > 0 ? hp / mitigation : hp,
+    physicalShare,
+    magicShare,
+  };
+}
+
+/**
+ * Sustain: health recovered per second from every source the build provides.
+ *
+ * Lifesteal applies to auto-attack damage, omnivamp to all damage, spell vamp
+ * to ability damage; the map's own vamp constants govern how much of that
+ * carries over from area and damage-over-time effects.
+ */
+export function sustain(unit, target, opts = {}) {
+  const { duration = 10 } = opts;
+  const constants = unit.dataset.constants ?? {};
+  const sim = simulate({
+    unit, target,
+    duration,
+    rotation: opts.rotation ?? ['q', 'w', 'e', 'r'],
+  });
+
+  const aaDamage = sim.breakdown
+    .filter((b) => b.source === 'Auto Attack')
+    .reduce((a, b) => a + b.damage, 0);
+  const totalDamage = sim.totalDamage;
+
+  const lifeSteal = unit.stats.totalOf('lifeSteal');
+  const omnivamp = unit.stats.bonus.omnivamp ?? 0;
+  const spellVamp = unit.stats.bonus.spellVamp ?? 0;
+  const abilityDamage = Math.max(0, totalDamage - aaDamage);
+
+  const fromLifeSteal = aaDamage * lifeSteal;
+  const fromOmnivamp = totalDamage * omnivamp * (constants.omnivampRatio ?? 1);
+  const fromSpellVamp = abilityDamage * spellVamp * (constants.spellVampRatio ?? 1);
+
+  // Health regeneration, and any healing or shielding the kit itself provides.
+  const regenPerSec = (unit.champion.stats.hpRegen ?? 0)
+    * (1 + (unit.stats.bonus.hpRegenPct ?? 0))
+    + (unit.stats.bonus.hpRegenFlat ?? 0) / 5;
+
+  const kit = kitSustain(unit, target, duration);
+
+  const total = fromLifeSteal + fromOmnivamp + fromSpellVamp
+    + regenPerSec * duration + kit.total;
+
+  return {
+    duration,
+    lifeSteal: fromLifeSteal,
+    omnivamp: fromOmnivamp,
+    spellVamp: fromSpellVamp,
+    regen: regenPerSec * duration,
+    kitHealing: kit.healing,
+    kitShielding: kit.shielding,
+    total,
+    perSecond: total / duration,
+    sources: kit.sources,
+  };
+}
+
+/**
+ * Healing and shielding from the champion's own kit, using the calculations the
+ * tooltip marks with `<healing>` / `<shield>` markup.
+ */
+function kitSustain(unit, target, duration) {
+  let healing = 0;
+  let shielding = 0;
+  const sources = [];
+  const hsp = 1 + (unit.stats.bonus.healShieldPower ?? 0);
+
+  for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+    const spell = unit.spell(slot);
+    if (!spell?.calcRoles) continue;
+    const cd = unit.cooldownOf(slot);
+    const casts = cd > 0 ? Math.max(1, Math.floor(duration / cd)) : 1;
+
+    for (const [calcName, role] of Object.entries(spell.calcRoles)) {
+      if (role.kind !== 'support') continue;
+      const value = unit.evaluate(slot, calcName, { target });
+      if (!value || !Number.isFinite(value) || value <= 0) continue;
+      const amount = value * casts * hsp;
+      if (role.role === 'heal') healing += amount; else shielding += amount;
+      sources.push({
+        source: `${slot.toUpperCase()} ${spell.name ?? ''}`.trim(),
+        calc: calcName, kind: role.role, amount,
+      });
+    }
+  }
+  return { healing, shielding, total: healing + shielding, sources };
+}
+
+/**
+ * Survivability: effective health plus what the build recovers during a fight,
+ * expressed as the total damage it can absorb over the window.
+ */
+export function survivability(unit, target, opts = {}) {
+  const ehp = effectiveHealth(unit, opts);
+  const sus = sustain(unit, target, opts);
+  return {
+    ...ehp,
+    sustain: sus,
+    /**
+     * Effective damage absorbed: raw eHP plus recovery, scaled by the same
+     * mitigation, since healed health is re-mitigated when it is chewed through
+     * a second time.
+     */
+    effectiveDamageAbsorbed: ehp.mixed + sus.total * (ehp.mixed / Math.max(1, ehp.hp)),
+  };
+}
+
+/* ─────────────────────────────────────────────────────── combined view */
+
+/** Gold spent on a build. */
+export const buildGold = (unit) => unit.items.reduce((a, i) => a + (i.gold?.total ?? 0), 0);
+
+/**
+ * Full metric set for one build, which is what the optimizer scores against and
+ * what `lol-dps metrics` prints.
+ */
+export function evaluateBuild(unit, target, opts = {}) {
+  const duration = opts.duration ?? 10;
+  const sim = simulate({
+    unit, target, duration,
+    rotation: opts.rotation ?? ['q', 'w', 'e', 'r'],
+  });
+  const potential = potentialDamage(unit, target, { ...opts, duration });
+  const surv = survivability(unit, target, opts);
+  const profile = damageProfile(unit, target, { ...opts, duration });
+  const gold = buildGold(unit);
+
+  // Burst: one rotation with no cooldown repeats, the assassin-facing number.
+  const burst = potentialDamage(unit, target, { ...opts, duration: 3 });
+
+  return {
+    champion: unit.champion.name,
+    patch: unit.dataset.patch,
+    gold,
+    items: unit.items.map((i) => i.name),
+    runes: unit.runes.map((r) => r.name),
+    stats: unit.stats.snapshot(),
+
+    realisedDps: sim.dps,
+    potentialDps: potential.perSecond,
+    singleTargetDps: potential.singleTargetPerSecond,
+    aoeMultiplier: potential.aoeMultiplier,
+    /** How much of the ceiling the simulated rotation actually realises. */
+    executionRatio: potential.perSecond > 0 ? sim.dps / potential.perSecond : 0,
+    burstDamage: burst.potential,
+
+    damageProfile: profile,
+    survivability: surv,
+
+    dpsPerGold: gold > 0 ? (sim.dps / gold) * 1000 : 0,
+    ehpPerGold: gold > 0 ? (surv.mixed / gold) * 1000 : 0,
+    potentialPerGold: gold > 0 ? (potential.perSecond / gold) * 1000 : 0,
+
+    breakdown: sim.breakdown,
+    potentialBreakdown: potential.breakdown,
+  };
+}

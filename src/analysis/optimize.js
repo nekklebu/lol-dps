@@ -1,0 +1,200 @@
+import { Unit } from '../engine/unit.js';
+import { evaluateBuild, buildGold } from './metrics.js';
+import { championDamageProfile } from './threat.js';
+import { canonicalItems } from '../data/items-view.js';
+import { OBJECTIVES } from './objectives.js';
+import { optimizeRunePage, validateRunePage } from './runes.js';
+
+export { OBJECTIVES, validateRunePage };
+
+/**
+ * Build and rune optimisation.
+ *
+ * Search is a beam search over *sequential purchases*, which is deliberate: a
+ * build is bought one item at a time, so the search order is the build path.
+ * Pure greedy would lock in a strong first item that dead-ends; a beam keeps
+ * several partial builds alive and lets a weaker first item win if it sets up a
+ * better finish.
+ *
+ * Every score is produced by the simulator and the metric functions, so a
+ * recommendation is always traceable to numbers the CLI can print.
+ */
+
+/* ───────────────────────────────────────────────────────── candidate pool */
+
+/**
+ * Narrow the item pool to what could plausibly help this champion.
+ *
+ * The filter is grounded in the champion's own auto-derived damage profile, not
+ * in a hand-maintained class list: a champion whose kit is 80% magic damage
+ * does not get offered crit items, because crit cannot apply to that damage.
+ */
+export function candidateItems(dataset, registry, alias, opts = {}) {
+  const { includeDefensive = true, minGold = 800, level = 18 } = opts;
+  const profile = championDamageProfile(dataset, registry, alias, { level });
+  const physical = profile.physical >= 0.4;
+  const magical = profile.magic >= 0.3;
+
+  return canonicalItems(dataset).filter((i) => {
+    if (i.requiredChampion) return false;
+    if (i.gold.total < minGold) return false;
+    // Skip components: only items that nothing builds out of, plus boots.
+    const isFinished = (i.into ?? []).length === 0;
+    if (!isFinished) return false;
+
+    const s = i.stats;
+    const offensive = s.attackDamage || s.abilityPower || s.attackSpeedPct
+      || s.critChance || s.lethality || s.percentArmorPen || s.flatMagicPen
+      || s.percentMagicPen || s.abilityHaste;
+    const defensive = s.health || s.armor || s.magicResist;
+
+    if (offensive) {
+      // An AD/crit item is useless to a kit that deals no physical damage.
+      if ((s.attackDamage || s.critChance || s.lethality || s.percentArmorPen)
+          && !physical && !s.abilityPower) return false;
+      if ((s.abilityPower || s.flatMagicPen || s.percentMagicPen)
+          && !magical && !s.attackDamage) return false;
+      return true;
+    }
+    return includeDefensive && !!defensive;
+  });
+}
+
+/* ───────────────────────────────────────────────────────────── the search */
+
+/**
+ * Beam search over sequential item purchases.
+ *
+ * @param {object} p
+ * @param {object} p.engine        { dataset, registry }
+ * @param {string} p.champion
+ * @param {object} p.target
+ * @param {string} p.objective     key of OBJECTIVES
+ * @param {number} p.slots         items to buy (default 6)
+ * @param {number} p.beam          partial builds kept per step
+ * @param {number[]} p.locked      item ids that must be in the build
+ * @param {number[]} p.runes
+ */
+export function optimizeBuild(p) {
+  const {
+    engine, champion, target, objective = 'damage', slots = 6, beam = 4,
+    locked = [], runes = [], level = 18, duration = 10, rotation,
+    candidates: providedCandidates,
+  } = p;
+  const { dataset, registry } = engine;
+  const obj = OBJECTIVES[objective];
+  if (!obj) throw new Error(`Unknown objective "${objective}". Have: ${Object.keys(OBJECTIVES).join(', ')}`);
+
+  const pool = (providedCandidates ?? candidateItems(dataset, registry, champion, { level }))
+    .filter((i) => !locked.includes(i.id));
+
+  const make = (items) => new Unit({
+    dataset, registry, champion, level, items, runes,
+  });
+  const evaluate = (items) => evaluateBuild(make(items), target, { duration, rotation, registry });
+
+  const baseline = evaluate(locked);
+  const scoreOf = (m) => obj.score(m, baseline);
+
+  let frontier = [{
+    items: [...locked], metrics: baseline, score: scoreOf(baseline), parent: null, added: null,
+  }];
+
+  for (let slot = locked.length; slot < slots; slot++) {
+    const next = [];
+    for (const node of frontier) {
+      for (const item of pool) {
+        if (node.items.includes(item.id)) continue;
+        // One pair of boots is enough.
+        if (isBoots(item) && node.items.some((id) => isBoots(dataset.items[id]))) continue;
+        const items = [...node.items, item.id];
+        let metrics;
+        try {
+          metrics = evaluate(items);
+        } catch {
+          continue;
+        }
+        next.push({ items, metrics, score: scoreOf(metrics), added: item, parent: node });
+      }
+    }
+    if (!next.length) break;
+    next.sort((a, b) => b.score - a.score);
+    frontier = next.slice(0, beam);
+  }
+
+  const best = frontier[0];
+
+  /*
+   * Reconstruct the purchase order from the winning node's own lineage. Reading
+   * "best node at each step" instead would report a path that does not lead to
+   * the recommended build, because the winner can descend from a beam entry
+   * that was never top-ranked at an intermediate step.
+   */
+  const path = [];
+  for (let node = best; node && node.added; node = node.parent) {
+    path.unshift({
+      step: node.items.length,
+      item: node.added.name,
+      itemId: node.added.id,
+      gold: buildGold(make(node.items)),
+      score: node.score,
+      metrics: node.metrics,
+      /**
+       * Whether this item's unique passive is actually simulated. An unmodelled
+       * passive contributes nothing, so the search systematically undervalues
+       * passive-heavy items and overvalues stat-heavy ones. Surfacing this per
+       * item is the difference between a recommendation you can trust and one
+       * that merely looks authoritative.
+       */
+      modelled: registry.items.has(node.added.id),
+      hasPassive: /<passive>|<active>/i.test(node.added.rawDescription ?? ''),
+    });
+  }
+
+  const unmodelledPicks = path.filter((s) => s.hasPassive && !s.modelled);
+  return {
+    objective,
+    objectiveLabel: obj.label,
+    champion: dataset.champions[champion].name,
+    baseline,
+    best: best.metrics,
+    items: best.items,
+    itemNames: best.items.map((id) => dataset.items[id].name),
+    path,
+    unmodelledPicks,
+    alternatives: frontier.slice(1, beam).map((n) => ({
+      items: n.items.map((id) => dataset.items[id].name),
+      score: n.score,
+      metrics: n.metrics,
+    })),
+    poolSize: pool.length,
+  };
+}
+
+const isBoots = (item) => !!item && (item.tags ?? []).includes('Boots');
+
+/* ────────────────────────────────────────────────────────────────── runes */
+
+/**
+ * Choose runes from the modelled pool, respecting tree structure.
+ *
+ * Only runes with a behaviour spec are considered: an unmodelled rune would
+ * score as zero improvement and be rejected for the wrong reason, which would
+ * quietly bias every recommendation. The result says how many were eligible so
+ * the omission is visible rather than implied.
+ */
+export function optimizeRunes(p) {
+  // Delegates to the rune page builder, which enforces Riot's tree structure.
+  return optimizeRunePage(p);
+}
+
+/**
+ * Full recommendation: runes and a build path against a specific threat.
+ * Runs the rune pass first (runes are free and always present) and then the
+ * build path on top of them.
+ */
+export function recommend(p) {
+  const runePass = optimizeRunes(p);
+  const buildPass = optimizeBuild({ ...p, runes: runePass.runes });
+  return { runes: runePass, build: buildPass };
+}

@@ -1,0 +1,698 @@
+#!/usr/bin/env node
+import { createEngine, loadDataset } from '../index.js';
+import { buildDataset } from '../data/build-dataset.js';
+import { verify } from '../../tools/verify.js';
+import { isMain } from '../data/util.js';
+import { printAudit } from './audit.js';
+import { inactiveConditions, exclusiveConflicts } from './conditions.js';
+import { resolveCanonicalItem } from '../data/items-view.js';
+import { evaluateBuild, potentialDamage, expectedTargets } from '../analysis/metrics.js';
+import { analyseThreat, threatTarget, championDamageProfile } from '../analysis/threat.js';
+import { optimizeBuild, optimizeRunes, recommend, OBJECTIVES, candidateItems } from '../analysis/optimize.js';
+
+/* --------------------------------------------------------------- arg parse */
+
+function parseArgs(argv) {
+  const out = { _: [], flags: {} };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const [key, inline] = a.slice(2).split('=');
+      const next = argv[i + 1];
+      if (inline !== undefined) out.flags[key] = inline;
+      else if (next && !next.startsWith('--')) { out.flags[key] = next; i++; }
+      else out.flags[key] = true;
+    } else out._.push(a);
+  }
+  return out;
+}
+
+const list = (v) => (v === undefined || v === true ? [] : String(v).split(',').map((s) => s.trim()).filter(Boolean));
+const num = (v, d) => (v === undefined || v === true ? d : Number(v));
+
+/* ------------------------------------------------------------- formatting */
+
+const pad = (s, n) => String(s).padEnd(n);
+const rpad = (s, n) => String(s).padStart(n);
+const fmt = (n, d = 1) => Number(n).toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+/** Resolve an item by id or name against the canonical Summoner's Rift list. */
+const resolveItem = (dataset, token) => resolveCanonicalItem(dataset, token);
+
+function resolveChampion(dataset, token) {
+  const needle = token.toLowerCase().replace(/[^a-z]/g, '');
+  if (dataset.champions[needle]) return needle;
+  const found = Object.values(dataset.champions).find(
+    (c) => c.name.toLowerCase().replace(/[^a-z]/g, '') === needle);
+  if (found) return found.alias;
+  const partial = Object.values(dataset.champions).filter(
+    (c) => c.name.toLowerCase().includes(token.toLowerCase()));
+  if (partial.length === 1) return partial[0].alias;
+  throw new Error(`No champion matching "${token}"`);
+}
+
+function resolveRune(dataset, token) {
+  if (/^\d+$/.test(token)) return Number(token);
+  const needle = token.toLowerCase();
+  const found = Object.values(dataset.runes.perks).find(
+    (r) => r.name.toLowerCase() === needle || r.name.toLowerCase().includes(needle));
+  if (!found) throw new Error(`No rune matching "${token}"`);
+  return found.id;
+}
+
+/* ---------------------------------------------------------------- commands */
+
+async function cmdData(args) {
+  const d = await buildDataset(args._[1]);
+  console.log(`Built dataset for patch ${d.patch}`);
+  console.log(`  champions ${Object.keys(d.champions).length}` +
+    ` | items ${Object.keys(d.items).length}` +
+    ` | runes ${Object.keys(d.runes.perks).length}`);
+  console.log(`  -> ${d.file}`);
+}
+
+function buildUnitFromFlags(engine, args) {
+  const { dataset } = engine;
+  const alias = resolveChampion(dataset, args._[1]);
+  const items = list(args.flags.items).map((t) => resolveItem(dataset, t));
+  const runes = list(args.flags.runes).map((t) => resolveRune(dataset, t));
+  const level = num(args.flags.level, 18);
+  const ranks = { q: 5, w: 5, e: 5, r: 3 };
+  if (args.flags.ranks) {
+    const [q, w, e, r] = String(args.flags.ranks).split('/').map(Number);
+    Object.assign(ranks, { q, w, e, r });
+  }
+  return engine.build({ champion: alias, level, ranks, items, runes });
+}
+
+/**
+ * Resolve `--vs`, which accepts one champion (a lane matchup) or several (a
+ * whole enemy team). With several, the target carries the team's average
+ * defenses and the threat analysis drives defensive recommendations.
+ */
+function buildTargetFromFlags(engine, args) {
+  const vs = list(args.flags.vs);
+  const level = num(args.flags['target-level'], 18);
+
+  if (vs.length === 1) {
+    const alias = resolveChampion(engine.dataset, vs[0]);
+    return engine.target({
+      champion: engine.dataset.champions[alias],
+      level,
+      immortal: !args.flags.kill,
+    });
+  }
+  if (vs.length > 1) {
+    const aliases = vs.map((v) => resolveChampion(engine.dataset, v));
+    const threat = analyseThreat(engine.dataset, engine.registry, aliases, { level });
+    const target = threatTarget(engine.dataset, threat, { immortal: !args.flags.kill });
+    target.threat = threat;
+    return target;
+  }
+  return engine.target({
+    health: num(args.flags.hp, 2400),
+    armor: num(args.flags.armor, 100),
+    magicResist: num(args.flags.mr, 50),
+    /*
+     * Bonus health matters: Giant Slayer, Titanic Hydra and Eclipse all scale
+     * on it. A synthetic dummy has none unless told otherwise, which silently
+     * zeroes those effects, so it is exposed rather than assumed.
+     */
+    bonusHealth: num(args.flags['bonus-hp'], 0),
+    immortal: !args.flags.kill,
+  });
+}
+
+async function cmdSim(args) {
+  const engine = await createEngine(args.flags.patch);
+  const unit = buildUnitFromFlags(engine, args);
+  const target = buildTargetFromFlags(engine, args);
+  const rotation = list(args.flags.rotation).length
+    ? list(args.flags.rotation)
+    : ['q', 'w', 'e', 'r'];
+
+  const res = engine.simulate({
+    unit, target,
+    duration: num(args.flags.duration, 10),
+    rotation,
+    useAutoAttacks: args.flags['no-auto'] !== true,
+    mode: args.flags.random ? 'random' : 'expected',
+  });
+
+  if (args.flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  const s = res.stats;
+  console.log(`\n${res.champion}  level ${s.level}  |  patch ${res.patch}`);
+  console.log(`build: ${unit.items.map((i) => i.name).join(', ') || '(none)'}`);
+  if (unit.runes.length) console.log(`runes: ${unit.runes.map((r) => r.name).join(', ')}`);
+  console.log(`\nstats: ${fmt(s.attackDamage, 0)} AD | ${fmt(s.abilityPower, 0)} AP | ` +
+    `${s.attackSpeed.toFixed(3)} AS | ${(s.critChance * 100).toFixed(0)}% crit @ ` +
+    `${(s.critDamage * 100).toFixed(0)}% | ${fmt(s.abilityHaste, 0)} haste`);
+  const t = res.target;
+  console.log(`target: ${t.name}  ${fmt(t.maxHealth, 0)} HP | ${fmt(t.armor, 0)} armor | ` +
+    `${fmt(t.magicResist, 0)} MR` + (t.armorPercentReduction
+      ? `  (shredded ${(t.armorPercentReduction * 100).toFixed(0)}%)` : ''));
+
+  console.log(`\nDPS ${fmt(res.dps)}   total ${fmt(res.totalDamage, 0)} over ` +
+    `${res.duration.toFixed(1)}s   ${res.attacks} attacks` +
+    (res.timeToKill ? `   killed in ${res.timeToKill.toFixed(2)}s` : ''));
+
+  console.log(`\n${pad('source', 28)}${rpad('damage', 10)}${rpad('share', 8)}${rpad('hits', 6)}  type`);
+  console.log('-'.repeat(60));
+  for (const b of res.breakdown) {
+    console.log(pad(b.source, 28) + rpad(fmt(b.damage, 0), 10) +
+      rpad((b.share * 100).toFixed(1) + '%', 8) + rpad(b.hits, 6) + '  ' + (b.type ?? ''));
+  }
+
+  const inactive = inactiveConditions(unit, target, unit.config ?? {});
+  if (inactive.length) {
+    console.log('\nnot active in this simulation (potential damage assumes them met):');
+    for (const n of inactive) console.log(`  - ${n}`);
+  }
+  const conflicts = exclusiveConflicts(unit);
+  if (conflicts.length) {
+    console.log('\nmutually exclusive, so potential damage overstates this build:');
+    for (const c of conflicts) console.log(`  - ${c}`);
+  }
+  if (res.gaps?.length) {
+    console.log('\ndata gaps:');
+    for (const g of res.gaps) console.log(`  - ${g}`);
+  }
+
+  const warn = engine.registry.warnings;
+  if (warn.length) {
+    console.log(`\n${warn.length} spec drift warning(s) -- run "lol-dps verify"`);
+  }
+  console.log();
+}
+
+async function cmdCompare(args) {
+  const engine = await createEngine(args.flags.patch);
+  const { dataset } = engine;
+  const alias = resolveChampion(dataset, args._[1]);
+  const builds = String(args.flags.builds ?? '').split('|').map((b) => b.trim()).filter(Boolean);
+  if (builds.length < 2) {
+    throw new Error('compare needs at least two builds: --builds "IE,Botrk | IE,LDR"');
+  }
+  const target = buildTargetFromFlags(engine, args);
+  const rotation = list(args.flags.rotation).length ? list(args.flags.rotation) : ['q', 'w', 'e', 'r'];
+  const runes = list(args.flags.runes).map((t) => resolveRune(dataset, t));
+  const level = num(args.flags.level, 18);
+
+  const rows = builds.map((spec) => {
+    const items = spec.split(',').map((t) => resolveItem(dataset, t.trim()));
+    const unit = engine.build({ champion: alias, level, items, runes });
+    const res = engine.simulate({
+      unit, target, duration: num(args.flags.duration, 10), rotation,
+      useAutoAttacks: args.flags['no-auto'] !== true,
+    });
+    return {
+      label: unit.items.map((i) => i.name).join(', '),
+      dps: res.dps,
+      total: res.totalDamage,
+      gold: unit.items.reduce((a, i) => a + i.gold.total, 0),
+      res,
+    };
+  });
+
+  rows.sort((a, b) => b.dps - a.dps);
+  const best = rows[0].dps;
+  console.log(`\n${dataset.champions[alias].name}  level ${level}  |  patch ${dataset.patch}`);
+  console.log(`vs ${rows[0].res.target.name}: ${fmt(rows[0].res.target.maxHealth, 0)} HP, ` +
+    `${fmt(rows[0].res.target.armor, 0)} armor, ${fmt(rows[0].res.target.magicResist, 0)} MR\n`);
+  console.log(`${pad('build', 46)}${rpad('DPS', 9)}${rpad('vs best', 9)}${rpad('gold', 8)}${rpad('DPS/1kg', 9)}`);
+  console.log('-'.repeat(81));
+  for (const r of rows) {
+    console.log(pad(r.label.slice(0, 44), 46) + rpad(fmt(r.dps), 9) +
+      rpad(((r.dps / best - 1) * 100).toFixed(1) + '%', 9) +
+      rpad(fmt(r.gold, 0), 8) +
+      rpad(fmt((r.dps / r.gold) * 1000), 9));
+  }
+  console.log();
+}
+
+async function cmdAbility(args) {
+  const engine = await createEngine(args.flags.patch);
+  const alias = resolveChampion(engine.dataset, args._[1]);
+  const champ = engine.dataset.champions[alias];
+  const level = num(args.flags.level, 18);
+  const unit = engine.build({ champion: alias, level });
+
+  console.log(`\n${champ.name}  level ${level}  |  patch ${engine.dataset.patch}`);
+  console.log(`base: ${fmt(unit.stats.totalOf('attackDamage'), 1)} AD | ` +
+    `${unit.stats.totalAttackSpeed().toFixed(3)} AS (ratio ${champ.stats.attackSpeedRatio}) | ` +
+    `${fmt(unit.stats.totalOf('armor'), 0)} armor | ${fmt(unit.stats.totalOf('magicResist'), 0)} MR\n`);
+
+  const slots = args._[2] ? [args._[2].toLowerCase()] : ['p', 'q', 'w', 'e', 'r'];
+  for (const slot of slots) {
+    const spell = unit.spell(slot);
+    if (!spell) continue;
+    const spec = engine.registry.abilitySpec(alias, slot);
+    console.log(`${slot.toUpperCase()}  ${spell.name ?? ''}  ` +
+      `[${spec?.confidence ?? 'none'}]`);
+    if (spell.aoe && slot !== 'p') {
+      const targets = expectedTargets(spell.aoe, {
+        maxTargets: num(args.flags['max-targets'], 5),
+        anchorRadius: num(args.flags['aoe-anchor'], 250),
+        anchorTargets: num(args.flags['aoe-targets'], 2.5),
+      });
+      console.log(`    area: ${spell.aoe.kind}, ~${targets.toFixed(2)} targets ` +
+        `-- ${spell.aoe.reason}`);
+    }
+    if (!spell.damageCalcs.length && !(spec?.hits ?? []).length) {
+      console.log('    no damage calculations\n');
+      continue;
+    }
+    const calcNames = new Set([
+      ...spell.damageCalcs.map((c) => c.name),
+      ...((spec?.hits ?? []).map((h) => h.calc)),
+    ]);
+    for (const name of calcNames) {
+      const type = spell.damageCalcs.find((c) => c.name === name)?.type
+        ?? spec?.hits?.find((h) => h.calc === name)?.type ?? '?';
+      const perRank = [];
+      const maxRank = slot === 'p' ? 1 : spell.maxRank;
+      for (let r = 1; r <= maxRank; r++) {
+        const u = engine.build({ champion: alias, level, ranks: { ...unit.ranks, [slot]: r } });
+        const v = u.abilityDamage(slot, name, { target: engine.target({ health: 2000 }) });
+        perRank.push(v === null ? '-' : fmt(v, 0));
+      }
+      console.log(`    ${pad(name, 26)} ${pad(type, 9)} ${perRank.join(' / ')}`);
+    }
+    console.log();
+  }
+}
+
+async function cmdCoverage(args) {
+  const engine = await createEngine(args.flags.patch);
+  const c = engine.coverage();
+  const pct = (n, d) => (d > 0 ? ((100 * n) / d).toFixed(1) : '0.0');
+
+  console.log(`\n=== coverage -- patch ${c.patch} ===\n`);
+  console.log('Auto-derived from Riot data (no hand-written content needed):');
+  const ds = engine.dataset;
+  const champs = Object.values(ds.champions);
+  const dmgCalcs = champs.reduce((a, ch) =>
+    a + ch.spells.reduce((b, s) => b + s.damageCalcs.length, 0), 0);
+  console.log(`  champion base stats        ${champs.length}/${champs.length} (100%)`);
+  console.log(`  ability damage formulas    ${dmgCalcs} calculations, values + damage type`);
+  console.log(`  item stats                 ${Object.keys(ds.items).length} items`);
+  console.log(`  rune values                parsed from live descriptions\n`);
+
+  console.log('Hand-written behaviour (semantics Riot does not publish):');
+  console.log(`  champions with ability specs  ${c.champions.modeled}/${c.champions.total}` +
+    ` (${pct(c.champions.modeled, c.champions.total)}%)`);
+  console.log(`  items with passives modelled  ${c.items.modeled}/${c.items.withPassive}` +
+    ` (${pct(c.items.modeled, c.items.withPassive)}%)`);
+  console.log(`  runes modelled                ${c.runes.modeled}/${c.runes.total}` +
+    ` (${pct(c.runes.modeled, c.runes.total)}%)\n`);
+
+  if (args.flags.list) {
+    console.log('Unmodelled champions:\n  ' + c.champions.unmodeled.join(', ') + '\n');
+    console.log('Unmodelled items with passives:\n  ' + c.items.unmodeled.join(', ') + '\n');
+  } else {
+    console.log('Pass --list to enumerate what is not yet modelled.\n');
+  }
+
+  if (c.warnings.length) {
+    console.log(`Spec drift warnings (${c.warnings.length}):`);
+    for (const w of c.warnings) console.log(`  [${w.kind}] ${w.name ?? w.id}: ${w.issue}`);
+    console.log();
+  }
+  console.log('Abilities without a hand spec still simulate, using the auto-derived');
+  console.log('formula and damage type, marked "derived" -- single instance, no crit,');
+  console.log('no on-hit. Run "lol-dps ability <champion>" to see per-ability confidence.\n');
+}
+
+async function cmdVerify(args) {
+  const r = await verify(args.flags.patch);
+  const ok = r.evalFailures.length === 0 && r.registryWarnings.length === 0;
+  console.log(`\npatch ${r.patch}: ${r.evaluated - r.evalFailures.length}/${r.evaluated} ` +
+    `calculations evaluate, ${r.registryWarnings.length} spec drift warnings`);
+  if (r.evalFailures.length) {
+    console.log('\nfailures:');
+    for (const f of r.evalFailures.slice(0, 20)) {
+      console.log(`  ${f.champion}.${f.spell}.${f.calc}: ${f.error}`);
+    }
+  }
+  for (const w of r.registryWarnings) console.log(`  [${w.kind}] ${w.name ?? w.id}: ${w.issue}`);
+  console.log();
+  process.exitCode = ok ? 0 : 1;
+}
+
+async function cmdItem(args) {
+  const dataset = await loadDataset(args.flags.patch);
+  const id = resolveItem(dataset, args._[1]);
+  const it = dataset.items[id];
+  console.log(`\n${it.name}  (${it.id})  ${fmt(it.gold.total, 0)}g\n`);
+  console.log('stats:');
+  for (const [k, v] of Object.entries(it.stats)) console.log(`  ${pad(k, 24)} ${v}`);
+  if (Object.keys(it.dataValues).length) {
+    console.log('\npassive data values (Riot designer names):');
+    for (const [k, v] of Object.entries(it.dataValues)) console.log(`  ${pad(k, 24)} ${v}`);
+  }
+  console.log(`\n${it.description}\n`);
+}
+
+/* ────────────────────────────────────────────────────────── analysis */
+
+const pctBar = (v, width = 18) => {
+  const n = Math.max(0, Math.min(width, Math.round(v * width)));
+  return '#'.repeat(n) + '.'.repeat(width - n);
+};
+
+function printThreat(threat) {
+  const i = threat.incoming;
+  console.log(`\nenemy damage profile (level ${threat.level}):`);
+  console.log(`  physical ${pctBar(i.physical)} ${(i.physical * 100).toFixed(0)}%`);
+  console.log(`  magic    ${pctBar(i.magic)} ${(i.magic * 100).toFixed(0)}%`);
+  console.log(`  true     ${pctBar(i.true)} ${(i.true * 100).toFixed(0)}%`);
+  console.log(`\nenemy defenses: ${fmt(threat.defenses.avgHealth, 0)} HP | ` +
+    `${fmt(threat.defenses.avgArmor, 0)} armor | ` +
+    `${fmt(threat.defenses.avgMagicResist, 0)} MR  (team average)`);
+  console.log(`\n${pad('enemy', 16)}${rpad('phys', 7)}${rpad('magic', 7)}${rpad('true', 7)}` +
+    `${rpad('HP', 8)}${rpad('armor', 7)}${rpad('MR', 6)}`);
+  console.log('-'.repeat(58));
+  for (const e of threat.enemies) {
+    console.log(pad(e.name, 16) +
+      rpad((e.physical * 100).toFixed(0) + '%', 7) +
+      rpad((e.magic * 100).toFixed(0) + '%', 7) +
+      rpad((e.true * 100).toFixed(0) + '%', 7) +
+      rpad(fmt(e.health, 0), 8) +
+      rpad(fmt(e.armor, 0), 7) +
+      rpad(fmt(e.magicResist, 0), 6));
+  }
+}
+
+/** Defensive guidance that follows directly from the measured damage split. */
+function defensiveAdvice(threat) {
+  const { physical, magic, true: trueDmg } = threat.incoming;
+  const out = [];
+  if (physical > 0.6) out.push(`${(physical * 100).toFixed(0)}% of enemy damage is physical -- armour is worth roughly ${(physical / Math.max(0.01, magic)).toFixed(1)}x magic resist here`);
+  else if (magic > 0.6) out.push(`${(magic * 100).toFixed(0)}% of enemy damage is magic -- magic resist is worth roughly ${(magic / Math.max(0.01, physical)).toFixed(1)}x armour here`);
+  else out.push(`damage is split ${(physical * 100).toFixed(0)}/${(magic * 100).toFixed(0)} physical/magic -- mixed resistances, and health scales against both`);
+  if (trueDmg > 0.12) out.push(`${(trueDmg * 100).toFixed(0)}% is true damage, which resistances do not reduce -- raw health and healing are the only counters`);
+  if (threat.defenses.avgArmor > 90) out.push(`enemy averages ${fmt(threat.defenses.avgArmor, 0)} armour -- armour penetration carries more than flat AD`);
+  if (threat.defenses.avgMagicResist > 70) out.push(`enemy averages ${fmt(threat.defenses.avgMagicResist, 0)} MR -- magic penetration is worth considering`);
+  return out;
+}
+
+async function cmdThreat(args) {
+  const engine = await createEngine(args.flags.patch);
+  // Accept either "threat a,b,c" or "threat a b c" or "--vs a,b,c".
+  const vs = list(args.flags.vs).length
+    ? list(args.flags.vs)
+    : args._.slice(1).flatMap((t) => list(t));
+  if (!vs.length) throw new Error('threat needs enemies: lol-dps threat darius,ahri,leesin');
+  const aliases = vs.map((v) => resolveChampion(engine.dataset, v));
+  const threat = analyseThreat(engine.dataset, engine.registry, aliases, {
+    level: num(args.flags.level, 13),
+  });
+  if (args.flags.json) { console.log(JSON.stringify(threat, null, 2)); return; }
+  printThreat(threat);
+  console.log('\nreading:');
+  for (const line of defensiveAdvice(threat)) console.log(`  - ${line}`);
+  console.log();
+}
+
+async function cmdMetrics(args) {
+  const engine = await createEngine(args.flags.patch);
+  const unit = buildUnitFromFlags(engine, args);
+  const target = buildTargetFromFlags(engine, args);
+  const rotation = list(args.flags.rotation).length ? list(args.flags.rotation) : undefined;
+  const m = evaluateBuild(unit, target, {
+    duration: num(args.flags.duration, 10),
+    rotation,
+    registry: engine.registry,
+    maxTargets: num(args.flags['max-targets'], 5),
+    anchorRadius: num(args.flags['aoe-anchor'], 250),
+    anchorTargets: num(args.flags['aoe-targets'], 2.5),
+    physicalShare: target.threat ? target.threat.incoming.physical : num(args.flags['phys-share'], 0.5),
+    magicShare: target.threat ? target.threat.incoming.magic : num(args.flags['magic-share'], 0.5),
+  });
+
+  if (args.flags.json) { console.log(JSON.stringify(m, null, 2)); return; }
+
+  console.log(`\n${m.champion}  level ${m.stats.level}  |  patch ${m.patch}  |  ${fmt(m.gold, 0)}g`);
+  console.log(`build: ${m.items.join(', ') || '(none)'}`);
+  if (m.runes.length) console.log(`runes: ${m.runes.join(', ')}`);
+  if (target.threat) printThreat(target.threat);
+
+  console.log('\n── damage ─────────────────────────────────────────────');
+  console.log(`  potential damage      ${rpad(fmt(m.potentialDps), 10)} /s   (everything connects, no lost uptime)`);
+  console.log(`  single-target         ${rpad(fmt(m.singleTargetDps), 10)} /s`);
+  console.log(`  realised (simulated)  ${rpad(fmt(m.realisedDps), 10)} /s`);
+  console.log(`  execution ratio       ${rpad((m.executionRatio * 100).toFixed(0) + '%', 10)}      how much of the ceiling the rotation reaches`);
+  console.log(`  AoE multiplier        ${rpad(m.aoeMultiplier.toFixed(2) + 'x', 10)}      from validated damage radii`);
+  console.log(`  burst (3s)            ${rpad(fmt(m.burstDamage, 0), 10)}`);
+
+  const p = m.damageProfile;
+  console.log('\n── damage profile ─────────────────────────────────────');
+  console.log(`  physical ${pctBar(p.physical)} ${(p.physical * 100).toFixed(0)}%`);
+  console.log(`  magic    ${pctBar(p.magic)} ${(p.magic * 100).toFixed(0)}%`);
+  console.log(`  true     ${pctBar(p.true)} ${(p.true * 100).toFixed(0)}%`);
+
+  const s = m.survivability;
+  console.log('\n── survivability ──────────────────────────────────────');
+  console.log(`  health                ${rpad(fmt(s.hp, 0), 10)}`);
+  console.log(`  effective HP vs phys  ${rpad(fmt(s.vsPhysical, 0), 10)}   (${fmt(s.armor, 0)} armour)`);
+  console.log(`  effective HP vs magic ${rpad(fmt(s.vsMagic, 0), 10)}   (${fmt(s.magicResist, 0)} MR)`);
+  console.log(`  effective HP mixed    ${rpad(fmt(s.mixed, 0), 10)}   (${(s.physicalShare * 100).toFixed(0)}/${(s.magicShare * 100).toFixed(0)} split)`);
+  console.log(`  sustain               ${rpad(fmt(s.sustain.perSecond), 10)} /s  ` +
+    `(lifesteal ${fmt(s.sustain.lifeSteal, 0)}, vamp ${fmt(s.sustain.omnivamp + s.sustain.spellVamp, 0)}, ` +
+    `kit ${fmt(s.sustain.kitHealing + s.sustain.kitShielding, 0)}, regen ${fmt(s.sustain.regen, 0)})`);
+  console.log(`  damage absorbed       ${rpad(fmt(s.effectiveDamageAbsorbed, 0), 10)}   eHP plus recovery over the window`);
+
+  console.log('\n── efficiency ─────────────────────────────────────────');
+  console.log(`  DPS per 1000g         ${rpad(fmt(m.dpsPerGold), 10)}`);
+  console.log(`  potential per 1000g   ${rpad(fmt(m.potentialPerGold), 10)}`);
+  console.log(`  eHP per 1000g         ${rpad(fmt(m.ehpPerGold), 10)}`);
+
+  console.log(`\n${pad('potential damage source', 30)}${rpad('total', 10)}${rpad('targets', 9)}  kind`);
+  console.log('-'.repeat(62));
+  for (const r of m.potentialBreakdown.slice(0, 12)) {
+    console.log(pad(r.source, 30) + rpad(fmt(r.total, 0), 10) +
+      rpad(r.targets.toFixed(2), 9) + '  ' + r.aoeKind);
+  }
+  console.log();
+}
+
+function printRecommendation(engine, res, args) {
+  const { runes, build } = res;
+  if (runes.layout) {
+    console.log(`\nrecommended runes -- ${runes.primaryTree} / ${runes.secondaryTree}`);
+    const line = (l) => `  ${pad(l.kind, 9)} ${pad(l.name, 26)} ${l.tree === 'any' ? '' : l.tree}`;
+    for (const kind of ['keystone', 'minor', 'shard']) {
+      for (const l of runes.layout.filter((r) => r.kind === kind)) console.log(line(l));
+    }
+    console.log(`  (${runes.eligible} of ${runes.totalRunes} runes have behaviour models)`);
+  } else {
+    console.log(`\nrecommended runes (${runes.runeNames.length}):`);
+    for (const n of runes.runeNames) console.log(`  - ${n}`);
+  }
+
+  console.log(`\nrecommended build path, optimising ${build.objectiveLabel}:`);
+  console.log(`${pad('  step', 8)}${pad('item', 30)}${rpad('gold', 8)}${rpad('potential', 11)}${rpad('realised', 10)}${rpad('eHP', 9)}`);
+  console.log('-'.repeat(76));
+  for (const step of build.path) {
+    const m = step.metrics;
+    const mark = step.hasPassive && !step.modelled ? ' *' : '';
+    console.log(pad(`  ${step.step}.`, 8) + pad(step.item + mark, 30) +
+      rpad(fmt(step.gold, 0), 8) +
+      rpad(fmt(m.potentialDps, 0), 11) +
+      rpad(fmt(m.realisedDps, 0), 10) +
+      rpad(fmt(m.survivability.mixed, 0), 9));
+  }
+  if (build.unmodelledPicks?.length) {
+    console.log(`
+  * passive not simulated (stats only): ` +
+      build.unmodelledPicks.map((s) => s.item).join(', '));
+    console.log('    these items are valued on stats alone, so their true worth is');
+    console.log('    understated -- and stat-heavy items are correspondingly favoured.');
+  }
+
+  const b = build.best;
+  console.log(`\nfinal: ${build.itemNames.join(', ')}`);
+  console.log(`  potential ${fmt(b.potentialDps)} /s | realised ${fmt(b.realisedDps)} /s | ` +
+    `eHP ${fmt(b.survivability.mixed, 0)} | ${fmt(b.gold, 0)}g`);
+  const p = b.damageProfile;
+  console.log(`  your damage: physical ${(p.physical * 100).toFixed(0)}% / ` +
+    `magic ${(p.magic * 100).toFixed(0)}% / true ${(p.true * 100).toFixed(0)}%`);
+
+  if (build.alternatives.length && !args.flags.brief) {
+    console.log('\nclose alternatives:');
+    for (const alt of build.alternatives) {
+      console.log(`  ${alt.items.join(', ')}`);
+    }
+  }
+}
+
+async function cmdOptimize(args) {
+  const engine = await createEngine(args.flags.patch);
+  const alias = resolveChampion(engine.dataset, args._[1]);
+  const target = buildTargetFromFlags(engine, args);
+  const runes = list(args.flags.runes).map((t) => resolveRune(engine.dataset, t));
+  const locked = list(args.flags.locked).map((t) => resolveItem(engine.dataset, t));
+
+  const res = optimizeBuild({
+    engine, champion: alias, target, runes, locked,
+    objective: args.flags.objective ?? 'damage',
+    slots: num(args.flags.slots, 6),
+    beam: num(args.flags.beam, 4),
+    level: num(args.flags.level, 18),
+    duration: num(args.flags.duration, 10),
+    rotation: list(args.flags.rotation).length ? list(args.flags.rotation) : undefined,
+  });
+
+  if (args.flags.json) { console.log(JSON.stringify(res, null, 2)); return; }
+  console.log(`\n${res.champion}  level ${num(args.flags.level, 18)}  |  patch ${engine.patch}`);
+  if (target.threat) printThreat(target.threat);
+  printRecommendation(engine, { runes: { runeNames: runes.map((id) => engine.dataset.runes.perks[id].name), eligible: engine.registry.runes.size, totalRunes: Object.keys(engine.dataset.runes.perks).length }, build: res }, args);
+  console.log(`\nsearched ${res.poolSize} candidate items with beam ${num(args.flags.beam, 4)}.`);
+  console.log();
+}
+
+async function cmdRecommend(args) {
+  const engine = await createEngine(args.flags.patch);
+  const alias = resolveChampion(engine.dataset, args._[1]);
+  const target = buildTargetFromFlags(engine, args);
+
+  const res = recommend({
+    engine, champion: alias, target,
+    objective: args.flags.objective ?? 'balanced',
+    slots: num(args.flags.slots, 6),
+    beam: num(args.flags.beam, 4),
+    level: num(args.flags.level, 18),
+    duration: num(args.flags.duration, 10),
+    rotation: list(args.flags.rotation).length ? list(args.flags.rotation) : undefined,
+  });
+
+  if (args.flags.json) { console.log(JSON.stringify(res, null, 2)); return; }
+
+  console.log(`\n${res.build.champion}  level ${num(args.flags.level, 18)}  |  patch ${engine.patch}`);
+  if (target.threat) {
+    printThreat(target.threat);
+    console.log('\nreading:');
+    for (const line of defensiveAdvice(target.threat)) console.log(`  - ${line}`);
+  } else {
+    console.log(`target: ${target.name} ${fmt(target.maxHealth, 0)} HP | ` +
+      `${fmt(target.armor(), 0)} armour | ${fmt(target.magicResist(), 0)} MR`);
+  }
+  printRecommendation(engine, res, args);
+
+  console.log('\ngrounding: every number above is produced by the simulator against');
+  console.log(`the stated target. Objectives available: ${Object.keys(OBJECTIVES).join(', ')}.`);
+  const unmodelled = engine.registry.coverage();
+  console.log(`Coverage caveat: ${unmodelled.items.modeled}/${unmodelled.items.withPassive} item ` +
+    `passives and ${unmodelled.runes.modeled}/${unmodelled.runes.total} runes have behaviour models; ` +
+    'items without one contribute their stats only.');
+  console.log();
+}
+
+async function cmdAudit(args) {
+  const engine = await createEngine(args.flags.patch);
+  if (args.flags.json) {
+    const { collectAudit } = await import('./audit.js');
+    console.log(JSON.stringify(collectAudit(engine.dataset, engine.registry), null, 2));
+    return;
+  }
+  printAudit(engine.dataset, engine.registry, args.flags);
+}
+
+async function cmdPool(args) {
+  const engine = await createEngine(args.flags.patch);
+  const alias = resolveChampion(engine.dataset, args._[1] ?? 'caitlyn');
+  const pool = candidateItems(engine.dataset, engine.registry, alias, {
+    level: num(args.flags.level, 18),
+  }).sort((a, b) => b.gold.total - a.gold.total);
+
+  console.log(`\nitems the optimizer may pick for ${engine.dataset.champions[alias].name}: ${pool.length}\n`);
+  console.log(pad('id', 8) + pad('item', 30) + rpad('gold', 7) + '  stats');
+  console.log('-'.repeat(78));
+  for (const i of pool) {
+    const stats = Object.entries(i.stats)
+      .map(([k, v]) => `${k} ${v}`).join(', ').slice(0, 34);
+    console.log(pad(i.id, 8) + pad(i.name.slice(0, 28), 30) + rpad(fmt(i.gold.total, 0), 7) + '  ' + stats);
+  }
+  console.log('\nAnything here that is not a normal Summoner\'s Rift item can be');
+  console.log('removed by adding its id to data/excluded-items.json.\n');
+}
+
+const HELP = `
+lol-dps -- patch-accurate League of Legends damage simulator
+
+  data [patch]                 build/refresh the dataset (default: latest patch)
+  sim <champion> [flags]       simulate and break down damage
+  compare <champion> --builds  compare builds by DPS and gold efficiency
+  ability <champion> [slot]    per-rank damage for each ability
+  item <name|id>               item stats and passive data values
+  coverage [--list]            what is modelled vs auto-derived
+  verify                       validate the dataset and all specs
+
+flags
+  --level N            champion level (default 18)
+  --ranks q/w/e/r      skill ranks (default 5/5/5/3)
+  --items a,b,c        items by name or id ("Infinity Edge" or 3031)
+  --runes a,b          runes by name or id
+  --duration N         seconds to simulate (default 10)
+  --rotation q,w,e,r   ability priority order
+  --no-auto            abilities only, no auto-attacks
+  --vs <champion>      target a real champion instead of a dummy
+  --hp/--armor/--mr N  dummy target stats (default 2400/100/50)
+  --bonus-hp N         target bonus health (Giant Slayer and similar scale on it)
+  --kill               let the target die (reports time-to-kill)
+  --random             roll crits instead of using expected value
+  --patch X            pin to a built patch
+  --json               machine-readable output
+
+analysis
+  metrics <champion>           potential damage, survivability, efficiency
+  threat <enemies>             enemy damage split and defenses
+  optimize <champion>          search a build path for one objective
+  recommend <champion>         runes + build path against a matchup or team
+
+analysis flags
+  --vs a,b,c           one champion for a lane matchup, several for a team
+  --objective X        damage | dps | burst | survivability | balanced | efficiency
+  --slots N            items in the build (default 6)
+  --beam N             search width; higher is slower and better (default 4)
+  --locked a,b         items that must appear in the build
+  --max-targets N      cap on AoE targets (default 5)
+  --aoe-anchor N       radius that maps to --aoe-targets (default 250)
+  --aoe-targets N      expected targets at the anchor radius (default 2.5)
+
+examples
+  lol-dps data
+  lol-dps sim caitlyn --items "Infinity Edge,Blade of The Ruined King" --runes "Press the Attack"
+  lol-dps compare vayne --builds "Kraken Slayer,Berserker's Greaves | Blade of The Ruined King,Berserker's Greaves"
+  lol-dps ability vayne w
+  lol-dps threat darius,ahri,leesin,jhin,thresh
+  lol-dps metrics caitlyn --items "Infinity Edge,Blade of The Ruined King" --vs darius,ahri,leesin
+  lol-dps recommend caitlyn --vs darius,ahri,leesin,jhin,thresh --objective balanced
+`;
+
+const COMMANDS = {
+  data: cmdData, sim: cmdSim, compare: cmdCompare, ability: cmdAbility,
+  coverage: cmdCoverage, verify: cmdVerify, item: cmdItem,
+  metrics: cmdMetrics, threat: cmdThreat, optimize: cmdOptimize,
+  recommend: cmdRecommend, audit: cmdAudit, pool: cmdPool,
+};
+
+export async function main(argv) {
+  const args = parseArgs(argv);
+  const cmd = args._[0];
+  if (!cmd || args.flags.help || cmd === 'help') { console.log(HELP); return; }
+  const fn = COMMANDS[cmd];
+  if (!fn) { console.error(`Unknown command "${cmd}"`); console.log(HELP); process.exitCode = 1; return; }
+  try {
+    await fn(args);
+  } catch (e) {
+    console.error(`\nerror: ${e.message}\n`);
+    process.exitCode = 1;
+  }
+}
+
+if (isMain(import.meta.url)) await main(process.argv.slice(2));

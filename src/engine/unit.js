@@ -1,0 +1,253 @@
+import { Stats } from './stats.js';
+import { evalCalculation } from '../data/calc.js';
+
+/**
+ * A concrete champion build: champion + level + skill ranks + items + runes,
+ * resolved into a stat block and a set of evaluable abilities.
+ *
+ * Item and rune *stats* come straight from the dataset, so they are correct for
+ * whatever patch was built. Item and rune *behaviour* comes from the content
+ * registry (src/content), which references Riot's own data values by name so
+ * balance changes to those numbers flow through without a code edit.
+ */
+export class Unit {
+  constructor({
+    dataset,
+    champion,
+    level = 18,
+    ranks = { q: 5, w: 5, e: 5, r: 3 },
+    items = [],
+    runes = [],
+    shards = [],
+    registry = null,
+  }) {
+    this.dataset = dataset;
+    this.champion = typeof champion === 'string' ? dataset.champions[champion] : champion;
+    if (!this.champion) throw new Error(`Unknown champion: ${champion}`);
+    this.level = level;
+    this.ranks = ranks;
+    this.registry = registry;
+    this.constants = dataset.constants ?? {};
+
+    this.items = items.map((i) => this.#resolveItem(i));
+    this.runes = runes.map((r) => this.#resolveRune(r)).filter(Boolean);
+    this.shards = shards;
+
+    this.stats = new Stats(this.champion, level, this.constants);
+    this.#applyItemStats();
+    this.#applyShards();
+    this.#applyChampionModifiers();
+
+    /** Runtime state the content layer reads and writes during a sim. */
+    this.state = { buffs: new Map(), counters: new Map(), stacks: new Map() };
+    /** Effects contributed by items, runes and the champion's own kit. */
+    this.effects = registry ? registry.effectsFor(this) : [];
+    for (const e of this.effects) e.onBuild?.(this);
+  }
+
+  #resolveItem(i) {
+    const id = typeof i === 'object' ? i.id : i;
+    const item = this.dataset.items[id] ?? this.dataset.items[String(id)];
+    if (!item) throw new Error(`Unknown item id: ${id}`);
+    return item;
+  }
+
+  #resolveRune(r) {
+    const id = typeof r === 'object' ? r.id : r;
+    return this.dataset.runes.perks[id] ?? this.dataset.runes.perks[String(id)] ?? null;
+  }
+
+  #applyItemStats() {
+    for (const item of this.items) this.stats.addAll(item.stats);
+  }
+
+  #applyShards() {
+    for (const s of this.shards) {
+      if (typeof s === 'object') this.stats.addAll(s);
+    }
+  }
+
+  /**
+   * Champion-specific stat rules declared by a passive spec, read from Riot's
+   * own data values rather than hardcoded (Yasuo/Yone `CritDamageMod`).
+   */
+  #applyChampionModifiers() {
+    const spec = this.registry?.abilities?.get(this.champion.alias)?.abilities?.p;
+    if (!spec) return;
+    const dv = this.champion.passive?.dataValues ?? {};
+    if (spec.critDamageMod && Array.isArray(dv[spec.critDamageMod])) {
+      const arr = dv[spec.critDamageMod];
+      const v = arr[arr.length >= 7 ? 1 : 0];
+      if (typeof v === 'number' && v > 0) this.stats.critDamageMod = v;
+    }
+    this.autoAttackSplitSpec = spec.autoAttackSplit ?? null;
+  }
+
+  /**
+   * How an auto-attack's damage divides by type. Yone's passive publishes
+   * `MagicDamageSplit: 0.5`: half of every attack is magic damage, which
+   * changes both his mitigation and his damage profile.
+   */
+  autoAttackSplit() {
+    const spec = this.autoAttackSplitSpec;
+    if (!spec) return [{ type: 'physical', share: 1 }];
+    const dv = this.champion.passive?.dataValues ?? {};
+    const arr = dv[spec.dataValue];
+    const share = Array.isArray(arr) ? arr[arr.length >= 7 ? 1 : 0] : 0;
+    if (!(share > 0)) return [{ type: 'physical', share: 1 }];
+    return [
+      { type: 'physical', share: 1 - share },
+      { type: spec.type ?? 'magic', share },
+    ];
+  }
+
+  spell(slot) {
+    if (slot === 'p') return this.champion.passive;
+    return this.champion.spells.find((s) => s.slot === slot) ?? null;
+  }
+
+  rankOf(slot) {
+    if (slot === 'p') return 1;
+    const r = this.ranks[slot] ?? 1;
+    const spell = this.spell(slot);
+    return Math.min(r, spell?.maxRank ?? 5);
+  }
+
+  /** Cooldown of a slot after ability haste. */
+  cooldownOf(slot) {
+    const spell = this.spell(slot);
+    if (!spell?.cooldown?.length) return 0;
+    const rank = this.rankOf(slot);
+    const i = spell.cooldown.length >= 7 ? rank : rank - 1;
+    const base = spell.cooldown[Math.max(0, Math.min(i, spell.cooldown.length - 1))] ?? 0;
+    return this.stats.cooldown(base);
+  }
+
+  /**
+   * Evaluate a named calculation on one of this unit's spells.
+   * `target` lets %max-HP and %missing-HP formulas resolve against the victim.
+   */
+  evaluate(slot, calcName, { target = null, onGap = null, overrides = {} } = {}) {
+    const spell = this.spell(slot);
+    if (!spell) return null;
+    const calc = spell.calcs?.[calcName];
+    if (!calc) return null;
+
+    const selfStat = this.stats.accessor();
+    const targetStat = target?.accessor?.();
+
+    const ctx = {
+      rank: this.rankOf(slot),
+      level: this.level,
+      dataValues: spell.dataValues,
+      effectAmounts: spell.effectAmounts,
+      calcs: spell.calcs,
+      abilityResource: this.stats.totalOf('mana'),
+      cooldown: this.cooldownOf(slot),
+      onGap,
+      buffStacks: (name) => this.state.stacks.get(name) ?? overrides.stacks?.[name],
+      buffElapsed: (name) => overrides.elapsed?.[name] ?? 0,
+      conditionMet: (req) => overrides.conditions?.[req?.mBuffName] ?? undefined,
+      /**
+       * Health-family stats resolve against the *target*; everything else
+       * against the caster. This is what makes %max-HP abilities correct.
+       */
+      stat: (name, formula) => {
+        if (targetStat && ['maxHealth', 'currentHealth', 'missingHealth'].includes(name)) {
+          return targetStat(name, formula);
+        }
+        return selfStat(name, formula);
+      },
+    };
+    return evalCalculation(calc, ctx);
+  }
+
+  /**
+   * Damage produced by a named calculation, resolving percentage-based
+   * calculations against the target.
+   *
+   * Some calculations evaluate to a ratio rather than a damage number (Vayne's
+   * Silver Bolts yields 0.04, meaning 4% of the target's maximum health). The
+   * extractor records `isPercent`/`percentOf` from the tooltip, and this is
+   * where that ratio becomes damage.
+   */
+  abilityDamage(slot, calcName, {
+    target = null, onGap = null, percentOf = null, maxCalc = null, lerpBy = null,
+  } = {}) {
+    let raw = this.evaluate(slot, calcName, { target, onGap });
+    if (raw === null) return null;
+
+    /*
+     * Several kits scale a hit between a minimum and a maximum by some property
+     * of the target -- "increased based on enemy missing Health". Riot ships
+     * these as two separate calculations with no link between them, so the spec
+     * names both and the interpolation happens here.
+     */
+    if (maxCalc && lerpBy && target) {
+      const hi = this.evaluate(slot, maxCalc, { target, onGap });
+      if (hi !== null) {
+        const t = lerpBy === 'missingHealth'
+          ? (target.missingHealthPct?.() ?? 0)
+          : lerpBy === 'currentHealth'
+            ? 1 - (target.missingHealthPct?.() ?? 0)
+            : 0;
+        raw += (hi - raw) * Math.min(1, Math.max(0, t));
+      }
+    }
+
+    const spell = this.spell(slot);
+    const derived = spell?.damageCalcs?.find((c) => c.name === calcName);
+    /*
+     * A spec may supply `percentOf` explicitly. Champion passives need this:
+     * Riot ships them as prose with no damage-type markup, so the extractor
+     * cannot derive a percentage basis for them even when the calculation
+     * carries `mDisplayAsPercent` (Aatrox's passive evaluates to 0.10, meaning
+     * 10% of the target's maximum health).
+     */
+    const isPercent = derived?.isPercent ?? !!spell?.calcs?.[calcName]?.mDisplayAsPercent;
+    const meta = { isPercent, percentOf: percentOf ?? derived?.percentOf ?? null };
+    if (!meta.isPercent) return raw;
+
+    if (!meta.percentOf) {
+      onGap?.(`"${calcName}" is a percentage but its basis could not be derived`);
+      return raw;
+    }
+    if (!target) {
+      onGap?.(`"${calcName}" scales with target ${meta.percentOf} but no target was given`);
+      return 0;
+    }
+    const basis = target.accessor()(meta.percentOf, 'total');
+    return raw * basis;
+  }
+
+  /** Base attack damage per auto-attack, before crit and on-hit. */
+  autoAttackDamage() {
+    return this.stats.totalOf('attackDamage');
+  }
+
+  /** Seconds between auto-attacks. */
+  attackInterval() {
+    return 1 / this.stats.totalAttackSpeed();
+  }
+
+  /**
+   * Time from attack start to damage landing. Riot stores a per-champion offset
+   * from a 0.3 baseline; the window shortens as attack speed rises.
+   */
+  windupTime() {
+    const w = this.champion.attackWindup ?? 0.3;
+    return w / this.stats.totalAttackSpeed();
+  }
+
+  describe() {
+    return {
+      champion: this.champion.name,
+      level: this.level,
+      ranks: this.ranks,
+      items: this.items.map((i) => i.name),
+      runes: this.runes.map((r) => r.name),
+      stats: this.stats.snapshot(),
+      effects: this.effects.map((e) => e.name),
+    };
+  }
+}

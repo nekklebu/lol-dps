@@ -1,0 +1,136 @@
+/**
+ * The contract for hand-written behaviour.
+ *
+ * Design rule: a spec never hardcodes a number that Riot ships. It declares the
+ * data values it needs by Riot's own designer name (`AttackCount`,
+ * `RangedDamageMultiplier`, ...) and receives them from the dataset. A balance
+ * patch that changes Kraken Slayer from 3 attacks to 4 therefore needs no code
+ * change, and `requires` turns a *removed* value into a loud failure instead of
+ * a silent zero.
+ *
+ * Hooks (all optional) are called by the simulator:
+ *
+ *   onBuild(unit)                     one-off setup; conditional flat stats
+ *   onHit(ctx)      -> Damage[]       extra damage on a landed basic attack
+ *   onAbilityHit(ctx)-> Damage[]      extra damage when an ability hits
+ *   amps(ctx)       -> number[]       pre-mitigation amplifiers, e.g. [0.08]
+ *   postAmps(ctx)   -> number[]       post-mitigation multipliers
+ *   onDamage(ctx)                     reactive: stacks, resistance shred
+ *   tick(ctx, dt)                     periodic effects
+ *
+ * ctx = { unit, target, time, attackIndex, damage, source, sim }
+ */
+
+/** Confidence in a spec, surfaced by the coverage report. */
+export const CONFIDENCE = {
+  /** Behaviour hand-modelled and cross-checked against the live description. */
+  MODELED: 'modeled',
+  /** Stats only; the unique passive is not simulated. */
+  STATS_ONLY: 'stats-only',
+  /** Auto-derived from the formula AST with assumed semantics. */
+  DERIVED: 'derived',
+};
+
+const required = (spec, field) => {
+  if (spec[field] === undefined) {
+    throw new Error(`Spec "${spec.name ?? spec.id}" is missing required field "${field}"`);
+  }
+};
+
+/**
+ * Declare item behaviour.
+ *
+ * @param {object} spec
+ * @param {number} spec.id
+ * @param {string} spec.name              must match the live item name
+ * @param {string[]} [spec.requires]      data value names that must exist
+ * @param {string[]} [spec.assertText]    substrings that must appear in the live
+ *                                        description; a balance change that
+ *                                        invalidates the model fails the build
+ * @param {(unit:object, dv:object)=>object} spec.build
+ */
+export function defineItem(spec) {
+  required(spec, 'id');
+  required(spec, 'name');
+  return { kind: 'item', confidence: CONFIDENCE.MODELED, requires: [], assertText: [], ...spec };
+}
+
+/** Declare rune behaviour. Runes ship no structured values, so `assertText` is
+ *  the safety net: the constants a spec uses must still appear in the live
+ *  description or verification fails. */
+export function defineRune(spec) {
+  required(spec, 'id');
+  required(spec, 'name');
+  return { kind: 'rune', confidence: CONFIDENCE.MODELED, requires: [], assertText: [], ...spec };
+}
+
+/**
+ * Declare ability semantics. Damage *values* and *types* are auto-derived from
+ * the formula AST, so a spec only supplies what data cannot express: how many
+ * times a calculation lands, whether it can crit, and whether it applies
+ * on-hit effects.
+ *
+ * @param {object} spec
+ * @param {string} spec.champion   dataset alias, e.g. "caitlyn"
+ * @param {object} spec.abilities  slot -> { hits: HitSpec[], notes?, effect? }
+ *
+ * `effect(unit)` lets an ability contribute the same hooks an item can
+ * (`amps`, `tick`, `onHit`, `onBuild`). Some kit mechanics are amplifiers or
+ * auras rather than discrete hits and cannot be written as a `hits` entry.
+ */
+export function defineAbilities(spec) {
+  required(spec, 'champion');
+  required(spec, 'abilities');
+  return { kind: 'abilities', confidence: CONFIDENCE.MODELED, ...spec };
+}
+
+/**
+ * @typedef {object} HitSpec
+ * @property {string}  calc            calculation name in the dataset
+ * @property {number}  [instances]     how many times it lands (default 1)
+ * @property {boolean} [canCrit]       default false
+ * @property {boolean} [appliesOnHit]  triggers on-hit effects
+ * @property {number}  [onHitEffectiveness] partial on-hit, e.g. 0.5
+ * @property {string}  [type]          override the auto-derived damage type
+ * @property {object}  [dot]           { duration, ticks }
+ * @property {string}  [label]
+ * @property {'maxHealth'|'currentHealth'|'missingHealth'} [percentOf]
+ *   Required when a calculation returns a ratio and the basis cannot be derived
+ *   from tooltip markup -- which is always the case for champion passives.
+ * @property {'stated'|'inferred'} [typeSource]
+ *   Where the damage type came from. 'stated' means Riot's own text says it
+ *   outright; 'inferred' means it was supplied from game knowledge and should
+ *   be spot-checked. `lol-dps audit` lists every inferred type.
+ */
+
+/** A single damage instance produced by an effect. */
+export function damage({ amount, type, source, canCrit = false, appliesOnHit = false, tags = [] }) {
+  return { amount, type, source, canCrit, appliesOnHit, tags };
+}
+
+/** Helper: read a data value with a clear error if the name has gone away. */
+export function dv(values, name) {
+  const v = values?.[name];
+  if (v === undefined) {
+    throw new Error(`Data value "${name}" not present this patch`);
+  }
+  return v;
+}
+
+/**
+ * True when the caller is measuring the *ceiling* rather than simulating a
+ * fight.
+ *
+ * `potential damage` is defined as the most a build can produce with everything
+ * connecting, so a conditional effect must be treated as active: a threshold
+ * passive that never triggers because the dummy sits at full health is not a
+ * ceiling, it is an omission. The simulated number gates conditions normally,
+ * and the gap between the two is exactly how much of a build depends on its
+ * conditions being met.
+ */
+export const atCeiling = (ctx) => ctx?.ceiling === true;
+
+/** Ranged vs melee, which many item passives branch on. */
+export function isRanged(unit) {
+  return (unit.champion.stats.attackRange ?? 0) > 300;
+}

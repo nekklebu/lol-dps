@@ -1,0 +1,241 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createEngine } from '../src/index.js';
+import { evaluateBuild } from '../src/analysis/metrics.js';
+
+/**
+ * Regressions for bugs found by simulating Yunara, all of which were general
+ * rather than champion-specific.
+ */
+
+let engine;
+before(async () => { engine = await createEngine(); });
+
+test('no ability can be cast faster than its cooldown', () => {
+  // Yunara's W carries no cooldown field in Riot's data. Treating that as
+  // "ready immediately" let the simulator cast it on every step: 1800 casts in
+  // ten seconds, and a 29,000 DPS figure that looked authoritative.
+  const target = engine.target({ health: 2800, armor: 90, magicResist: 60, immortal: true });
+  const unit = engine.build({ champion: 'yunara', level: 18, items: [3031] });
+  const res = engine.simulate({ unit, target, duration: 10 });
+
+  for (const row of res.breakdown) {
+    if (!row.source.startsWith('W ') && !row.source.startsWith('R ')) continue;
+    assert.ok(row.hits <= 12,
+      `${row.source} landed ${row.hits} hits in 10s, which implies a runaway cast loop`);
+  }
+  assert.ok(res.dps < 5000, `implausible DPS ${res.dps}: a runaway cast loop is back`);
+});
+
+test('every champion simulates to a plausible DPS', () => {
+  // A blanket sanity bound across the roster: any champion exceeding it points
+  // at a structural bug (runaway casts, a mis-scaled percentage) rather than a
+  // balance outlier.
+  const target = engine.target({ health: 2800, armor: 90, magicResist: 60, immortal: true });
+  const bad = [];
+  for (const champ of Object.values(engine.dataset.champions)) {
+    const unit = engine.build({ champion: champ.alias, level: 18, items: [3031] });
+    const res = engine.simulate({ unit, target, duration: 10 });
+    if (!Number.isFinite(res.dps) || res.dps > 8000) {
+      bad.push(`${champ.name}: ${Math.round(res.dps)} DPS`);
+    }
+  }
+  assert.deepEqual(bad, [], `implausible DPS values:\n${bad.join('\n')}`);
+});
+
+test('a champion passive can contribute an amplifier effect', () => {
+  // Yunara's passive turns critical strikes into bonus magic damage scaling
+  // with ability power. It is not expressible as a `hits` entry, so without the
+  // kit effect hook it contributed nothing -- which silently deleted the entire
+  // reason to build ability power on her.
+  const target = engine.target({ health: 2500, armor: 100, magicResist: 60, immortal: true });
+
+  const measure = (ap) => {
+    const unit = engine.build({ champion: 'yunara', level: 18, items: [3031] });
+    unit.stats.add('abilityPower', ap);
+    unit.stats.add('critChance', 0.5);
+    unit.effects = engine.registry.effectsFor(unit);
+    const m = evaluateBuild(unit, target, { registry: engine.registry, duration: 10 });
+    const row = m.potentialBreakdown.find((r) => r.source.includes('Vow'));
+    return row?.total ?? 0;
+  };
+
+  const base = measure(0);
+  const withAp = measure(400);
+  assert.ok(base > 0, 'passive must contribute damage at zero ability power');
+  assert.ok(withAp > base * 2,
+    `passive must scale with ability power: ${base} -> ${withAp}`);
+});
+
+test('self-cast abilities keep their damage radius', () => {
+  // Self-centred abilities report castRange 0, so comparing radius against
+  // range rejected every one of them. 16 abilities were wrongly classified as
+  // single target, including Malphite's Ground Slam and Nasus's ultimate.
+  const cases = [['malphite', 'e'], ['nasus', 'r'], ['jax', 'r']];
+  for (const [alias, slot] of cases) {
+    const spell = engine.dataset.champions[alias].spells.find((s) => s.slot === slot);
+    assert.notEqual(spell.aoe.kind, 'single',
+      `${alias}.${slot} is centred on the caster and should not read as single target`);
+  }
+});
+
+test('an absurd radius is still rejected', () => {
+  // Shen's Twilight Assault reports castRadius 35000, which cannot be a blast
+  // radius; the absolute sanity bound must still catch it.
+  const q = engine.dataset.champions.shen.spells.find((s) => s.slot === 'q');
+  assert.equal(q.aoe.kind, 'single');
+});
+
+test('cross-spell tooltip references resolve to damage types', () => {
+  // Form-swap champions describe their abilities with @spell.Other:Calc@
+  // references. Matching only the bare form left Jayce, Gnar and Kha'Zix with
+  // no derived damage type at all.
+  for (const alias of ['jayce', 'gnar', 'khazix']) {
+    const champ = engine.dataset.champions[alias];
+    const typed = champ.spells.filter((s) => s.damageCalcs.length > 0);
+    assert.ok(typed.length > 0,
+      `${alias} should have at least one ability with a derived damage type`);
+  }
+});
+
+/* ─────────────────────────────────── amplifier scoping */
+
+test('amplifiers receive the damage type and source they are scoped by', () => {
+  // The hook originally received only { unit, target, time }. Scoped amplifiers
+  // therefore either over-applied to every damage type (Shadowflame raising
+  // physical damage) or silently returned nothing at all when they branched on
+  // source (Spear of Shojin contributing zero).
+  const target = engine.target({ health: 2000, armor: 0, magicResist: 0 });
+  target.currentHealth = 600; // below Shadowflame's health threshold
+
+  const ampFor = (itemId, name, type, source) => {
+    const unit = engine.build({ champion: 'kaisa', level: 18, items: [itemId] });
+    const effect = unit.effects.find((e) => e.name === name);
+    const out = effect?.amps?.({ unit, target, time: 5, type, source }) ?? [];
+    return out.length ? out[0] : 0;
+  };
+
+  // Shadowflame: magic and true only.
+  assert.ok(ampFor(4645, 'Shadowflame', 'magic', 'Auto Attack') > 0);
+  assert.ok(ampFor(4645, 'Shadowflame', 'true', 'Auto Attack') > 0);
+  assert.equal(ampFor(4645, 'Shadowflame', 'physical', 'Auto Attack'), 0,
+    'Shadowflame must not amplify physical damage');
+
+  // Abyssal Mask: magic only.
+  assert.ok(ampFor(8020, 'Abyssal Mask', 'magic', 'Auto Attack') > 0);
+  assert.equal(ampFor(8020, 'Abyssal Mask', 'physical', 'Auto Attack'), 0);
+  assert.equal(ampFor(8020, 'Abyssal Mask', 'true', 'Auto Attack'), 0);
+
+  // Spear of Shojin: abilities, never basic attacks.
+  assert.ok(ampFor(3161, 'Spear of Shojin', 'physical', 'Q Icathian Rain') > 0,
+    'Spear of Shojin must amplify ability damage');
+  assert.equal(ampFor(3161, 'Spear of Shojin', 'physical', 'Auto Attack'), 0);
+
+  // Hexoptics C44: basic attacks only.
+  assert.ok(ampFor(2523, 'Hexoptics C44', 'physical', 'Auto Attack') > 0);
+  assert.equal(ampFor(2523, 'Hexoptics C44', 'magic', 'Q Icathian Rain'), 0);
+});
+
+test('Shadowflame does not inflate a physical build', () => {
+  // End to end: adding Shadowflame to a purely physical build must not raise
+  // its physical damage, only whatever magic damage the kit already deals.
+  const target = engine.target({ health: 2000, armor: 50, magicResist: 50, immortal: true });
+  target.currentHealth = 500; // below the threshold
+
+  const physicalOnly = (items) => {
+    const unit = engine.build({ champion: 'caitlyn', level: 18, items });
+    const m = evaluateBuild(unit, target, { registry: engine.registry, duration: 10 });
+    return m.potentialBreakdown
+      .filter((r) => r.type === 'physical')
+      .reduce((a, r) => a + r.total, 0);
+  };
+
+  const withoutItem = physicalOnly([3031]);
+  const withItem = physicalOnly([3031, 4645]);
+  assert.ok(Math.abs(withItem - withoutItem) < 1,
+    `Shadowflame changed physical damage ${withoutItem} -> ${withItem}`);
+});
+
+/* ─────────────────────────────────── ceiling semantics */
+
+test('potential damage assumes situational conditions are met', () => {
+  // `potential damage` is defined as the ceiling: the most a build can produce
+  // with everything connecting. A threshold passive that never fires because
+  // the dummy sits at full health is not a ceiling, it is an omission.
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+
+  const ldr = engine.build({ champion: 'caitlyn', level: 18, items: [3036] });
+  const effect = ldr.effects.find((e) => e.name === "Lord Dominik's Regards");
+  const ctx = { unit: ldr, target, time: 1, type: 'physical', source: 'Auto Attack' };
+
+  const simulated = effect.amps({ ...ctx })[0] ?? 0;
+  const ceiling = effect.amps({ ...ctx, ceiling: true })[0] ?? 0;
+  assert.equal(simulated, 0, 'a dummy with no bonus health gives Giant Slayer nothing');
+  assert.ok(ceiling > 0, 'the ceiling must assume a target worth the item');
+});
+
+test('a ceiling does not bypass mechanical restrictions', () => {
+  // Assuming conditions are met must not erase what an item fundamentally is.
+  // Shadowflame amplifies magic and true damage; that is a property of the
+  // item, not a situation, so it stays scoped even at the ceiling.
+  const target = engine.target({ health: 2400, armor: 0, magicResist: 0, immortal: true });
+  const unit = engine.build({ champion: 'annie', level: 18, items: [4645] });
+  const effect = unit.effects.find((e) => e.name === 'Shadowflame');
+  const at = (type) => effect.amps({
+    unit, target, time: 1, type, source: 'Q Disintegrate', ceiling: true,
+  });
+
+  assert.ok(at('magic').length > 0, 'magic damage is amplified');
+  assert.deepEqual(at('physical'), [], 'physical damage must never be amplified');
+});
+
+test('conditional builds show a lower execution ratio', () => {
+  // The gap between potential and realised now carries meaning: it is how much
+  // of a build depends on its conditions actually being met.
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+
+  const ratio = (items, runes) => {
+    const unit = engine.build({ champion: 'caitlyn', level: 18, items, runes });
+    return evaluateBuild(unit, target, { registry: engine.registry, duration: 10 })
+      .executionRatio;
+  };
+
+  const plain = ratio([3031, 3006], []);
+  const conditional = ratio([3031, 3036, 4645], [8014]);
+  assert.ok(conditional < plain,
+    `a condition-heavy build should realise less of its ceiling: ${conditional} vs ${plain}`);
+});
+
+/* ─────────────────────────────────── rune page legality */
+
+test('recommended rune pages are legal', async () => {
+  const { optimizeRunes } = await import('../src/analysis/optimize.js');
+  const { validateRunePage } = await import('../src/analysis/runes.js');
+  // Runes were previously chosen from a flat pool, producing pages with two
+  // keystones, three trees, missing rows and no stat shards -- sets no player
+  // could equip, so any damage figure attached to them was meaningless.
+  const target = engine.target({ health: 2800, armor: 90, magicResist: 60, immortal: true });
+  for (const champ of ['caitlyn', 'annie', 'zed', 'yunara', 'darius']) {
+    const page = optimizeRunes({
+      engine, champion: champ, target, objective: 'damage', items: [3031],
+    });
+    const problems = validateRunePage(engine.dataset, page.runes);
+    assert.deepEqual(problems, [], `${champ} page is illegal: ${problems.join('; ')}`);
+
+    const kinds = page.layout.map((l) => l.kind);
+    assert.equal(kinds.filter((k) => k === 'keystone').length, 1,
+      `${champ} must take exactly one keystone`);
+    assert.equal(kinds.filter((k) => k === 'shard').length, 3,
+      `${champ} must take exactly three stat shards`);
+    assert.equal(kinds.filter((k) => k === 'minor').length, 5,
+      `${champ} must take three primary minors and two secondary minors`);
+  }
+});
+
+test('runes absent from every tree are not selectable', async () => {
+  const { selectableRunes } = await import('../src/analysis/runes.js');
+  // Predator exists in the perk data but sits in no current tree, so it cannot
+  // be equipped. It was previously chosen because placement was optional.
+  const selectable = selectableRunes(engine.dataset, engine.registry);
+  assert.ok(!selectable.includes(8124), 'Predator is not in any tree this patch');
+});

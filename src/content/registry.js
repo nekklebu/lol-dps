@@ -1,0 +1,212 @@
+import { CONFIDENCE } from './schema.js';
+import { ITEM_SPECS } from './items/index.js';
+import { RUNE_SPECS, UNMODELABLE_RUNES } from './runes/index.js';
+import { ABILITY_SPECS } from './abilities/index.js';
+import { canonicalItems, itemsWithPassive } from '../data/items-view.js';
+
+/**
+ * Binds hand-written behaviour specs to the live dataset.
+ *
+ * The registry is also the honesty layer: it knows which items/runes/abilities
+ * have a real behavioural model and which are running on stats alone, and
+ * reports that through `coverage()` so a result is never silently incomplete.
+ */
+/**
+ * Riot's description text carries stray double spaces and newlines
+ * ("7% extra  damage against champions"), so assertions are matched against a
+ * whitespace-normalised copy. Otherwise a spec fails for a typographic reason
+ * rather than a balance one, which would train the reader to ignore warnings.
+ */
+const flatten = (s = '') => s.replace(/\s+/g, ' ').trim().toLowerCase();
+
+export class Registry {
+  constructor(dataset) {
+    this.dataset = dataset;
+    this.items = new Map(ITEM_SPECS.map((s) => [s.id, s]));
+    this.runes = new Map(RUNE_SPECS.map((s) => [s.id, s]));
+    this.abilities = new Map(ABILITY_SPECS.map((s) => [s.champion, s]));
+    this.warnings = [];
+    this.#validate();
+  }
+
+  /**
+   * Fail loudly when a spec no longer matches the patch: a renamed data value,
+   * a removed item, or description text that no longer supports the model.
+   */
+  #validate() {
+    for (const [id, spec] of this.items) {
+      const item = this.dataset.items[id];
+      if (!item) {
+        this.warnings.push({ kind: 'item', id, issue: 'item no longer exists this patch' });
+        continue;
+      }
+      for (const key of spec.requires ?? []) {
+        if (item.dataValues[key] === undefined) {
+          this.warnings.push({
+            kind: 'item', id, name: item.name,
+            issue: `required data value "${key}" is missing this patch`,
+          });
+        }
+      }
+      for (const text of spec.assertText ?? []) {
+        if (!flatten(item.description).includes(flatten(text))) {
+          this.warnings.push({
+            kind: 'item', id, name: item.name,
+            issue: `description no longer contains "${text}" - behaviour may have changed`,
+          });
+        }
+      }
+    }
+    for (const [id, spec] of this.runes) {
+      const rune = this.dataset.runes.perks[id];
+      if (!rune) {
+        this.warnings.push({ kind: 'rune', id, issue: 'rune no longer exists this patch' });
+        continue;
+      }
+      for (const text of spec.assertText ?? []) {
+        if (!flatten(rune.longDesc).includes(flatten(text))) {
+          this.warnings.push({
+            kind: 'rune', id, name: rune.name,
+            issue: `description no longer contains "${text}" - values may have changed`,
+          });
+        }
+      }
+    }
+    for (const [alias, spec] of this.abilities) {
+      const champ = this.dataset.champions[alias];
+      if (!champ) {
+        this.warnings.push({ kind: 'abilities', id: alias, issue: 'champion not in dataset' });
+        continue;
+      }
+      for (const [slot, ability] of Object.entries(spec.abilities)) {
+        const spell = slot === 'p' ? champ.passive : champ.spells.find((s) => s.slot === slot);
+        if (!spell) {
+          this.warnings.push({ kind: 'abilities', id: `${alias}.${slot}`, issue: 'slot not found' });
+          continue;
+        }
+        for (const hit of ability.hits ?? []) {
+          if (!spell.calcs?.[hit.calc]) {
+            this.warnings.push({
+              kind: 'abilities', id: `${alias}.${slot}`, name: champ.name,
+              issue: `calculation "${hit.calc}" no longer exists - ability likely reworked`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  /** Instantiate every effect that applies to a built unit. */
+  effectsFor(unit) {
+    const out = [];
+    for (const item of unit.items) {
+      const spec = this.items.get(item.id);
+      if (!spec?.build) continue;
+      try {
+        const effect = spec.build(unit, item.dataValues, item);
+        if (effect) out.push({ name: item.name, source: `item:${item.id}`, ...effect });
+      } catch (e) {
+        this.warnings.push({ kind: 'item', id: item.id, name: item.name, issue: e.message });
+      }
+    }
+    /*
+     * Champion kit effects. A passive can contribute an amplifier or a periodic
+     * aura exactly as an item does -- Yunara's crit magic damage scales with
+     * ability power, and Mordekaiser's Darkness Rise is a damage aura. Neither
+     * can be expressed as a `hits` entry, and without this hook both were
+     * silently contributing nothing.
+     */
+    const kit = this.abilities.get(unit.champion.alias);
+    for (const [slot, ability] of Object.entries(kit?.abilities ?? {})) {
+      if (!ability.effect) continue;
+      try {
+        const effect = ability.effect(unit);
+        if (effect) {
+          out.push({
+            name: `${unit.champion.name} ${slot.toUpperCase()}`,
+            source: `champion:${unit.champion.alias}.${slot}`,
+            ...effect,
+          });
+        }
+      } catch (e) {
+        this.warnings.push({
+          kind: 'abilities', id: `${unit.champion.alias}.${slot}`, issue: e.message,
+        });
+      }
+    }
+
+    for (const rune of unit.runes) {
+      const spec = this.runes.get(rune.id);
+      if (!spec?.build) continue;
+      try {
+        const effect = spec.build(unit, rune);
+        if (effect) out.push({ name: rune.name, source: `rune:${rune.id}`, ...effect });
+      } catch (e) {
+        this.warnings.push({ kind: 'rune', id: rune.id, name: rune.name, issue: e.message });
+      }
+    }
+    return out;
+  }
+
+  /** Ability semantics for a slot, or a derived default when unmodelled. */
+  abilitySpec(alias, slot) {
+    const spec = this.abilities.get(alias);
+    const hand = spec?.abilities?.[slot];
+    if (hand) return { ...hand, confidence: CONFIDENCE.MODELED };
+
+    // Fall back to the auto-derived formula data: every calculation the tooltip
+    // marks as damage fires once, cannot crit, and applies no on-hit effects.
+    // Correct for a large share of abilities and explicitly low-confidence.
+    const champ = this.dataset.champions[alias];
+    const spell = slot === 'p' ? champ?.passive : champ?.spells?.find((s) => s.slot === slot);
+    if (!spell) return null;
+    const primary = spell.damageCalcs[0];
+    if (!primary) return null;
+    return {
+      hits: [{ calc: primary.name, type: primary.type, instances: 1, canCrit: false }],
+      confidence: CONFIDENCE.DERIVED,
+      derivedFrom: spell.damageCalcs.map((c) => c.name),
+    };
+  }
+
+  /**
+   * What is and is not modelled, so a user can see exactly how much of a result
+   * rests on hand-written behaviour versus raw stats.
+   */
+  coverage() {
+    // Canonical Summoner's Rift items only: see src/data/items-view.js for why
+    // the map flags alone are not enough to exclude mode variants.
+    const items = canonicalItems(this.dataset);
+    const needsSpec = itemsWithPassive(this.dataset);
+    const modeled = needsSpec.filter((i) => this.items.has(i.id));
+    const champions = Object.values(this.dataset.champions);
+    const modeledChamps = champions.filter((c) => this.abilities.has(c.alias));
+    // Exclude runes Riot ships with literal zero values: they cannot be
+    // modelled, so counting them as gaps would misreport the coverage.
+    const unmodellable = new Set(UNMODELABLE_RUNES);
+    const runesNeeding = Object.values(this.dataset.runes.perks)
+      .filter((r) => !unmodellable.has(r.id));
+    const modeledRunes = runesNeeding.filter((r) => this.runes.has(r.id));
+
+    return {
+      patch: this.dataset.patch,
+      items: {
+        total: items.length,
+        withPassive: needsSpec.length,
+        modeled: modeled.length,
+        unmodeled: needsSpec.filter((i) => !this.items.has(i.id)).map((i) => i.name),
+      },
+      champions: {
+        total: champions.length,
+        modeled: modeledChamps.length,
+        unmodeled: champions.filter((c) => !this.abilities.has(c.alias)).map((c) => c.name),
+      },
+      runes: {
+        total: runesNeeding.length,
+        modeled: modeledRunes.length,
+        unmodeled: runesNeeding.filter((r) => !this.runes.has(r.id)).map((r) => r.name),
+      },
+      warnings: this.warnings,
+    };
+  }
+}

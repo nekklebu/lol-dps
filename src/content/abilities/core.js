@@ -1,0 +1,348 @@
+import { defineAbilities } from '../schema.js';
+
+/**
+ * Ability semantics.
+ *
+ * Damage *values* and *types* for Q/W/E/R are auto-derived from Riot's formula
+ * ASTs and tooltip markup, so nothing here restates a number or a damage type
+ * unless it is overriding an auto-derivation.
+ *
+ * What these specs add is what the data cannot express:
+ *   - how many times a calculation actually lands
+ *   - whether it can critically strike
+ *   - whether it applies on-hit effects
+ *   - proc conditions (every Nth attack, empowered attacks, active states)
+ *
+ * Champion *passives* additionally need the calculation name and damage type
+ * supplied by hand, because Riot ships passives as plain prose with no
+ * `@Calculation@` placeholders and no damage-type markup.
+ *
+ * Flags:
+ *   everyNthAttack    fires on every Nth basic attack
+ *   onHitWhileActive  fires on every basic attack while the ability is up
+ *   empowersNextAttack  bonus damage folded into the next basic attack
+ */
+
+const SPECS = [];
+const add = (spec) => { SPECS.push(defineAbilities(spec)); };
+
+/* ═══════════════════════════════════════════════════════ crit marksmen */
+
+add({
+  champion: 'caitlyn',
+  abilities: {
+    p: {
+      hits: [{ calc: 'HeadShotBonusDamage', type: 'physical', canCrit: false, appliesOnHit: true }],
+      everyNthAttack: 6,
+      notes: 'Headshot damage scales with crit chance via the formula AST. The ' +
+             'attack counter shortens with attack speed and crit chance in game.',
+    },
+    q: { hits: [{ calc: 'InitialDamage', type: 'physical' }] },
+    e: { hits: [{ calc: 'NetDamage', type: 'magic' }] },
+    r: { hits: [{ calc: 'RTotalDamage', type: 'physical' }] },
+  },
+});
+
+add({
+  champion: 'jhin',
+  abilities: {
+    q: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    w: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    e: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    r: {
+      // Curtain Call fires four shots; the fourth is the empowered one.
+      hits: [{ calc: 'DamageCalc', type: 'physical', instances: 4, canCrit: true }],
+      notes: 'MaxIncreaseCalc covers the missing-health amplification on later shots.',
+    },
+  },
+});
+
+add({
+  champion: 'kaisa',
+  abilities: {
+    q: {
+      // Icathian Rain splits into missiles; the calc is per-missile.
+      hits: [{ calc: 'TotalIndividualMissileDamage', type: 'physical', instances: 6 }],
+      notes: 'Missiles beyond the first deal reduced damage against a single target.',
+    },
+    w: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+  },
+});
+
+add({
+  champion: 'ashe',
+  abilities: {
+    q: {
+      /** Ranger's Focus empowers basic attacks for its duration. */
+      hits: [{ calc: 'EmpoweredDamage', type: 'physical', appliesOnHit: true }],
+      onHitWhileActive: true,
+    },
+    w: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    r: { hits: [{ calc: 'RMainDamage', type: 'magic' }] },
+  },
+});
+
+add({
+  champion: 'missfortune',
+  abilities: {
+    q: { hits: [{ calc: 'TotalDamageTooltip', type: 'physical', canCrit: true }] },
+    e: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    r: {
+      // Bullet Time is a channel of repeated waves, each able to crit.
+      hits: [{ calc: 'PhysicalDamagePerWave', type: 'physical', instances: 12, canCrit: true }],
+      notes: 'Wave count scales with attack speed; 12 is the base channel.',
+    },
+  },
+});
+
+add({
+  champion: 'sivir',
+  abilities: {
+    q: { hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: false }] },
+    w: {
+      /** Ricochet bounces apply on-hit effects at reduced damage. */
+      hits: [{ calc: 'BounceDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
+      onHitWhileActive: true,
+      notes: 'Bounces hit additional targets; single-target value is the primary hit.',
+    },
+  },
+});
+
+add({
+  champion: 'draven',
+  abilities: {
+    q: {
+      /** Spinning Axe empowers the next attack and crits with it. */
+      hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
+      empowersNextAttack: true,
+      onHitWhileActive: true,
+    },
+    e: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    r: { hits: [{ calc: 'RCalculatedDamage', type: 'physical', instances: 2 }] },
+  },
+});
+
+add({
+  champion: 'lucian',
+  abilities: {
+    p: {
+      /** Lightslinger: every other attack fires a second, weaker shot. */
+      hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
+      everyNthAttack: 2,
+    },
+    q: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    w: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    r: { hits: [{ calc: 'DamagePerBullet', type: 'physical', instances: 22, canCrit: true }] },
+  },
+});
+
+add({
+  champion: 'tristana',
+  abilities: {
+    w: { hits: [{ calc: 'LandingDamage', type: 'magic' }] },
+    e: {
+      hits: [{ calc: 'ActiveDamage', type: 'physical' }],
+      notes: 'PassiveDamage applies per stacking attack before detonation.',
+    },
+    r: { hits: [{ calc: 'DamageCalc', type: 'magic' }] },
+  },
+});
+
+add({
+  champion: 'xayah',
+  abilities: {
+    q: { hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: true }] },
+    e: { hits: [{ calc: 'FeatherDamage', type: 'physical', instances: 5, canCrit: true }] },
+    r: { hits: [{ calc: 'Damage', type: 'physical', canCrit: true }] },
+  },
+});
+
+add({
+  champion: 'vayne',
+  abilities: {
+    q: {
+      hits: [{ calc: 'ADRatioBonus', type: 'physical', canCrit: true, appliesOnHit: true }],
+      empowersNextAttack: true,
+    },
+    w: {
+      /** Silver Bolts: every third hit deals % max health as true damage. */
+      hits: [{ calc: 'TotalDamage', type: 'true' }],
+      everyNthAttack: 3,
+    },
+    e: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    r: { hits: [], notes: 'Final Hour is stats and stealth only.' },
+  },
+});
+
+add({
+  champion: 'twitch',
+  abilities: {
+    e: {
+      hits: [{ calc: 'MaxPhysicalDamage', type: 'physical' }],
+      notes: 'Contaminate consumes Deadly Venom stacks; MaxPhysicalDamage is full stacks.',
+    },
+  },
+});
+
+/* ═══════════════════════════════════════════════════════ on-hit / bruiser */
+
+add({
+  champion: 'kogmaw',
+  abilities: {
+    w: {
+      /** Bio-Arcane Barrage adds % max health magic damage on-hit. */
+      hits: [{ calc: 'TotalHealthDamage', type: 'magic' }],
+      onHitWhileActive: true,
+    },
+    q: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    e: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    r: { hits: [{ calc: 'BaseDamageCalc', type: 'magic' }] },
+  },
+});
+
+add({
+  champion: 'varus',
+  abilities: {
+    w: {
+      /** Blighted Quiver adds flat magic damage on every attack. */
+      hits: [{ calc: 'OnHitDamage', type: 'magic' }],
+      onHitWhileActive: true,
+      notes: 'PercentHPPerStack applies when Q or R detonates Blight stacks.',
+    },
+    q: { hits: [{ calc: 'TotalDamageMax', type: 'physical' }] },
+    e: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    r: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+  },
+});
+
+add({
+  champion: 'masteryi',
+  abilities: {
+    p: {
+      hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: true }],
+      everyNthAttack: 3,
+      notes: 'Double Strike: every third attack strikes twice.',
+    },
+    q: {
+      hits: [{ calc: 'SingleTotalDamage', type: 'physical' }],
+      notes: 'Single-target value; SubesquentDamage covers additional bounces.',
+    },
+    e: {
+      /** Wuju Style adds true damage to every attack while active. */
+      hits: [{ calc: 'TotalDamage', type: 'true' }],
+      onHitWhileActive: true,
+    },
+    r: { hits: [], notes: 'Highlander grants attack and move speed only.' },
+  },
+});
+
+add({
+  champion: 'jax',
+  abilities: {
+    q: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    w: {
+      hits: [{ calc: 'TotalDamage', type: 'magic', appliesOnHit: true }],
+      empowersNextAttack: true,
+    },
+    e: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    r: {
+      hits: [{ calc: 'OnHitDamage', type: 'magic' }],
+      everyNthAttack: 3,
+      notes: 'Grandmaster-at-Arms: every third attack deals bonus magic damage.',
+    },
+  },
+});
+
+add({
+  champion: 'jinx',
+  abilities: {
+    q: {
+      hits: [{ calc: 'RocketDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
+      onHitWhileActive: true,
+      notes: 'Rockets replace basic attacks rather than adding a separate instance.',
+    },
+    w: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    e: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    r: {
+      hits: [{ calc: 'DamageFloor', type: 'physical' }],
+      notes: 'DamageMax applies at maximum travel against low-health targets.',
+    },
+  },
+});
+
+add({
+  champion: 'nasus',
+  abilities: {
+    q: {
+      /** Siphoning Strike is an empowered attack and applies on-hit. */
+      hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: false, appliesOnHit: true }],
+      empowersNextAttack: true,
+    },
+    e: {
+      hits: [{ calc: 'InitialDamage', type: 'magic' }],
+      notes: 'TotalDotDamage covers the full duration of Spirit Fire.',
+    },
+    r: { hits: [{ calc: 'DamageCalc', type: 'magic' }] },
+  },
+});
+
+add({
+  champion: 'trundle',
+  abilities: {
+    q: {
+      hits: [{ calc: 'TotalDamage', type: 'physical', appliesOnHit: true }],
+      empowersNextAttack: true,
+    },
+    r: { hits: [{ calc: 'TotalPercentHPDamage', type: 'magic' }] },
+  },
+});
+
+/* ═══════════════════════════════════════════════════════════════ mages */
+
+add({
+  champion: 'annie',
+  abilities: {
+    q: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    w: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    r: { hits: [{ calc: 'InitialBurstDamage', type: 'magic' }] },
+  },
+});
+
+add({
+  champion: 'brand',
+  abilities: {
+    q: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    w: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    e: { hits: [{ calc: 'EDamageCalc', type: 'magic' }] },
+    r: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+  },
+});
+
+/* ═══════════════════════════════════════════════════════════ assassins */
+
+add({
+  champion: 'talon',
+  abilities: {
+    q: { hits: [{ calc: 'LeapDamage', type: 'physical', canCrit: true, appliesOnHit: true }] },
+    w: {
+      // Rake passes out and back, hitting twice.
+      hits: [
+        { calc: 'TotalInitialDamage', type: 'physical' },
+        { calc: 'TotalReturnDamage', type: 'physical' },
+      ],
+    },
+    r: { hits: [{ calc: 'Damage', type: 'physical' }] },
+  },
+});
+
+add({
+  champion: 'khazix',
+  abilities: {
+    w: { hits: [{ calc: 'BaseDamage', type: 'physical' }] },
+    e: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
+    // Taste Their Fear carries no tooltip-classified damage calculation this
+    // patch, so it is deliberately left to the derived fallback.
+  },
+});
+
+export const ABILITY_SPECS = SPECS;

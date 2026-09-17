@@ -1,0 +1,134 @@
+import { Unit } from '../engine/unit.js';
+import { Target } from '../engine/target.js';
+import { Stats } from '../engine/stats.js';
+
+/**
+ * What the enemy actually threatens you with, and what they are resistant to.
+ *
+ * This is the grounding for every recommendation: the damage split is computed
+ * from the enemies' own ability damage types, which are auto-derived from
+ * Riot's tooltip markup rather than assumed from a champion's class. A "mage"
+ * who does half their damage physically shows up as such.
+ */
+
+/**
+ * Damage composition of a single champion's kit, weighted by the actual damage
+ * each ability produces at the given level rather than by ability count -- a
+ * champion with one big magic nuke and three small physical pokes is mostly
+ * magic damage, and counting abilities would say the opposite.
+ */
+export function championDamageProfile(dataset, registry, alias, opts = {}) {
+  const { level = 13 } = opts;
+  const champ = dataset.champions[alias];
+  if (!champ) throw new Error(`Unknown champion: ${alias}`);
+
+  const unit = new Unit({ dataset, registry, champion: alias, level });
+  // A neutral reference target so % max-health terms resolve sensibly.
+  const ref = new Target({
+    health: 2200, armor: 0, magicResist: 0,
+    constants: dataset.constants, immortal: true,
+  });
+
+  const byType = { physical: 0, magic: 0, true: 0 };
+  const abilities = [];
+
+  for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+    const spell = unit.spell(slot);
+    if (!spell) continue;
+    const spec = registry.abilitySpec(alias, slot);
+    const hits = spec?.hits?.length ? spec.hits : spell.damageCalcs.map(
+      (c) => ({ calc: c.name, type: c.type }));
+
+    for (const hit of hits) {
+      const v = unit.abilityDamage(slot, hit.calc, { target: ref, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy });
+      if (!v || !Number.isFinite(v) || v <= 0) continue;
+      const amount = v * (hit.instances ?? 1);
+      byType[hit.type] = (byType[hit.type] ?? 0) + amount;
+      abilities.push({ slot, calc: hit.calc, type: hit.type, amount });
+    }
+  }
+
+  // Auto-attacks count toward physical pressure.
+  const aa = unit.autoAttackDamage() * unit.stats.totalAttackSpeed() * 3;
+  byType.physical += aa;
+
+  const total = byType.physical + byType.magic + byType.true || 1;
+  return {
+    alias,
+    name: champ.name,
+    level,
+    physical: byType.physical / total,
+    magic: byType.magic / total,
+    true: byType.true / total,
+    totalDamage: total,
+    attackRange: champ.stats.attackRange,
+    abilities,
+  };
+}
+
+/** Defensive stats of an enemy at a level, optionally with items. */
+export function championDefenses(dataset, alias, { level = 13, items = [] } = {}) {
+  const champ = dataset.champions[alias];
+  const stats = new Stats(champ, level, dataset.constants);
+  for (const id of items) {
+    const item = dataset.items[id];
+    if (item) stats.addAll(item.stats);
+  }
+  return {
+    alias,
+    name: champ.name,
+    health: stats.totalOf('maxHealth'),
+    armor: stats.totalOf('armor'),
+    magicResist: stats.totalOf('magicResist'),
+  };
+}
+
+/**
+ * Aggregate threat from one or more enemies.
+ *
+ * Returns both what they deal (so you know which resistance to buy) and what
+ * they hold (so you know which penetration is worth buying).
+ */
+export function analyseThreat(dataset, registry, aliases, opts = {}) {
+  const { level = 13 } = opts;
+  const profiles = aliases.map((a) => championDamageProfile(dataset, registry, a, { level }));
+  const defenses = aliases.map((a) => championDefenses(dataset, a, { level }));
+
+  const totalDamage = profiles.reduce((a, p) => a + p.totalDamage, 0) || 1;
+  const share = (k) => profiles.reduce((a, p) => a + p[k] * p.totalDamage, 0) / totalDamage;
+
+  const avg = (arr, k) => arr.reduce((a, x) => a + x[k], 0) / (arr.length || 1);
+
+  return {
+    level,
+    enemies: profiles.map((p, i) => ({ ...p, ...defenses[i] })),
+    /** Share of incoming damage by type -- drives armour vs MR decisions. */
+    incoming: {
+      physical: share('physical'),
+      magic: share('magic'),
+      true: share('true'),
+    },
+    /** What the enemy holds -- drives penetration decisions. */
+    defenses: {
+      avgHealth: avg(defenses, 'health'),
+      avgArmor: avg(defenses, 'armor'),
+      avgMagicResist: avg(defenses, 'magicResist'),
+      maxHealth: Math.max(...defenses.map((d) => d.health)),
+    },
+  };
+}
+
+/**
+ * Turn a threat analysis into the target a build should be optimised against:
+ * a representative enemy carrying the team's average defenses.
+ */
+export function threatTarget(dataset, threat, opts = {}) {
+  return new Target({
+    name: opts.name ?? 'Enemy (team average)',
+    health: threat.defenses.avgHealth,
+    armor: threat.defenses.avgArmor,
+    magicResist: threat.defenses.avgMagicResist,
+    constants: dataset.constants,
+    immortal: opts.immortal !== false,
+  });
+}

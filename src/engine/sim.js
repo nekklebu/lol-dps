@@ -1,0 +1,276 @@
+import { computeDamage, expectedDamage } from './damage.js';
+
+/**
+ * Combat simulator.
+ *
+ * Event-driven over continuous time rather than fixed ticks, so attack speed
+ * breakpoints, windup and cooldowns land on their true timestamps instead of
+ * being rounded into a step.
+ *
+ * Crit is evaluated as an expectation by default. For comparing builds that is
+ * both what you want and strictly more informative than a sampled roll; pass
+ * `mode: 'random'` when the question is about variance rather than the mean.
+ */
+export class Simulation {
+  constructor({
+    unit,
+    target,
+    duration = 10,
+    rotation = ['q', 'w', 'e', 'r'],
+    useAutoAttacks = true,
+    mode = 'expected',
+    rng = Math.random,
+  }) {
+    this.unit = unit;
+    this.target = target;
+    this.duration = duration;
+    this.rotation = rotation;
+    this.useAutoAttacks = useAutoAttacks;
+    this.mode = mode;
+    this.rng = rng;
+    this.registry = unit.registry;
+  }
+
+  run() {
+    const { unit, target } = this;
+    target.reset();
+    unit.state.buffs.clear();
+    unit.state.counters.clear();
+
+    const events = [];
+    const gaps = [];
+    const breakdown = new Map();
+    const cooldowns = new Map();
+    let total = 0;
+    let attackIndex = 0;
+    let time = 0;
+    let nextAttack = 0;
+
+    const record = (source, amount, type) => {
+      if (!(amount > 0)) return;
+      const cur = breakdown.get(source) ?? { source, damage: 0, hits: 0, type };
+      cur.damage += amount;
+      cur.hits += 1;
+      breakdown.set(source, cur);
+      total += amount;
+      target.takeDamage(amount);
+    };
+
+    /**
+     * Pre-mitigation amplifiers contributed by every active effect.
+     *
+     * `type` and `source` must be passed: many amplifiers are scoped. Shadowflame
+     * and Abyssal Mask raise magic damage only, while Spear of Shojin raises
+     * ability damage but not attacks. Without these the scoped ones either
+     * over-applied to every damage type or, when they branched on source,
+     * silently returned nothing at all.
+     */
+    const collectAmps = (type, source) => {
+      const amps = [];
+      for (const e of unit.effects) {
+        if (!e.amps) continue;
+        amps.push(...(e.amps({ unit, target, time, type, source }) ?? []));
+      }
+      return amps;
+    };
+
+    const deal = ({ amount, type, source, canCrit = false }) => {
+      if (!(amount > 0)) return 0;
+      const amps = collectAmps(type, source);
+      const params = {
+        amount, type, attacker: unit.stats, target, amps,
+      };
+      let result;
+      if (canCrit && this.mode === 'expected') {
+        result = expectedDamage({ ...params, critChance: unit.stats.totalOf('critChance') });
+      } else {
+        const crit = canCrit && this.mode === 'random'
+          ? this.rng() < unit.stats.totalOf('critChance')
+          : false;
+        result = computeDamage({ ...params, crit });
+      }
+      record(source, result.final, type);
+      for (const e of unit.effects) e.onDamage?.({ unit, target, result, time, source });
+      return result.final;
+    };
+
+    /* ----------------------------------------------------------- abilities */
+
+    const abilitySpecs = {};
+    for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+      abilitySpecs[slot] = this.registry?.abilitySpec(unit.champion.alias, slot) ?? null;
+    }
+
+    /** Attack-triggered ability procs (Vayne W, Jax R, Yi passive, Headshot). */
+    const attackTriggers = [];
+    for (const [slot, spec] of Object.entries(abilitySpecs)) {
+      if (!spec) continue;
+      if (spec.everyNthAttack || spec.onHitWhileActive) {
+        for (const hit of spec.hits ?? []) {
+          attackTriggers.push({ slot, hit, every: spec.everyNthAttack ?? 1 });
+        }
+      }
+    }
+
+    const castAbility = (slot) => {
+      const spec = abilitySpecs[slot];
+      if (!spec || !(spec.hits ?? []).length) return false;
+      if (spec.everyNthAttack || spec.onHitWhileActive) return false; // attack-driven
+      const ready = cooldowns.get(slot) ?? 0;
+      if (time < ready) return false;
+
+      const spell = unit.spell(slot);
+      const label = `${slot.toUpperCase()} ${spell?.name ?? ''}`.trim();
+      for (const hit of spec.hits) {
+        const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy });
+        if (value === null) continue;
+        const instances = hit.instances ?? 1;
+        for (let i = 0; i < instances; i++) {
+          deal({ amount: value, type: hit.type, source: label, canCrit: hit.canCrit });
+        }
+        if (hit.appliesOnHit) applyOnHit();
+      }
+      for (const e of unit.effects) e.onAbilityCast?.({ unit, target, time });
+      /*
+       * An ability with no usable cooldown must never be spammable. Riot leaves
+       * some cooldowns at zero (toggles, chained casts, resource-gated
+       * abilities), and treating that as "ready again immediately" let one
+       * ability cast on every simulation step -- Yunara's W landed 1800 times
+       * in ten seconds and produced a 29,000 DPS figure. Cast it once instead
+       * and record the gap.
+       */
+      const cd = unit.cooldownOf(slot);
+      if (cd > 0) {
+        cooldowns.set(slot, time + cd);
+      } else {
+        cooldowns.set(slot, Infinity);
+        gaps.push(`${slot.toUpperCase()} has no cooldown in Riot data; cast once`);
+      }
+      events.push({ time, kind: 'ability', slot, label });
+      return true;
+    };
+
+    /* ------------------------------------------------------------- on-hit */
+
+    const applyOnHit = () => {
+      // Guinsoo's "applies On-Hit effects twice" multiplies genuine item on-hit
+      // effects. Rune procs such as Press the Attack are on-*attack* triggers,
+      // not on-hit effects, so they are deliberately excluded.
+      let multiplier = 1;
+      for (const e of unit.effects) {
+        if (e.onHitMultiplier) {
+          multiplier = Math.max(multiplier, e.onHitMultiplier({ unit, target, attackIndex, time }));
+        }
+      }
+      for (const e of unit.effects) {
+        if (!e.onHit) continue;
+        const repeats = e.source?.startsWith('item:') ? multiplier : 1;
+        const instances = e.onHit({ unit, target, time, attackIndex }) ?? [];
+        for (const d of instances) {
+          for (let i = 0; i < repeats; i++) {
+            deal({ ...d, source: d.source ?? e.name });
+          }
+        }
+      }
+    };
+
+    const autoAttack = () => {
+      attackIndex += 1;
+      const label = 'Auto Attack';
+      // Most attacks are wholly physical; a few champions convert part of every
+      // attack to another type (Yone's MagicDamageSplit), which changes which
+      // resistance applies to that share.
+      for (const part of unit.autoAttackSplit()) {
+        deal({
+          amount: unit.autoAttackDamage() * part.share,
+          type: part.type,
+          source: label,
+          canCrit: true,
+        });
+      }
+      applyOnHit();
+
+      // Attack-triggered ability procs.
+      for (const t of attackTriggers) {
+        if (attackIndex % t.every !== 0) continue;
+        const value = unit.abilityDamage(t.slot, t.hit.calc, { target, percentOf: t.hit.percentOf, maxCalc: t.hit.maxCalc, lerpBy: t.hit.lerpBy });
+        if (value === null) continue;
+        const spell = unit.spell(t.slot);
+        deal({
+          amount: value,
+          type: t.hit.type,
+          source: `${t.slot.toUpperCase()} ${spell?.name ?? ''}`.trim(),
+          canCrit: t.hit.canCrit,
+        });
+      }
+      /*
+       * Attacks that refund ability cooldowns (Navori Flickerblade). Applied
+       * to the live cooldown map so the next cast genuinely comes sooner,
+       * rather than being approximated as extra ability haste.
+       */
+      for (const e of unit.effects) {
+        if (!e.cooldownReductionOnHit) continue;
+        const frac = e.cooldownReductionOnHit({ unit, target, time, attackIndex });
+        if (!(frac > 0)) continue;
+        for (const [slot, ready] of cooldowns) {
+          if (slot === 'r') continue; // basic abilities only
+          const remaining = ready - time;
+          if (remaining > 0) cooldowns.set(slot, time + remaining * (1 - frac));
+        }
+      }
+
+      events.push({ time, kind: 'attack', index: attackIndex });
+    };
+
+    /* --------------------------------------------------------------- loop */
+
+    const step = 1 / 60;
+    while (time < this.duration && !target.isDead()) {
+      // Abilities are cast greedily in rotation priority order.
+      for (const slot of this.rotation) castAbility(slot);
+
+      if (this.useAutoAttacks && time >= nextAttack) {
+        autoAttack();
+        nextAttack = time + unit.attackInterval();
+      }
+
+      /*
+       * Periodic effects: damage auras (Sunfire) and damage-over-time burns
+       * (Blackfire). A tick hook may return damage instances, which are dealt
+       * like any other source so they appear in the breakdown by name.
+       */
+      for (const e of unit.effects) {
+        const ticked = e.tick?.({ unit, target, time }, step);
+        for (const d of ticked ?? []) deal({ ...d, source: d.source ?? e.name });
+      }
+      time += step;
+    }
+
+    const elapsed = Math.min(time, this.duration);
+    const rows = [...breakdown.values()].sort((a, b) => b.damage - a.damage);
+
+    return {
+      champion: unit.champion.name,
+      patch: unit.dataset.patch,
+      duration: elapsed,
+      totalDamage: total,
+      dps: elapsed > 0 ? total / elapsed : 0,
+      attacks: attackIndex,
+      killed: target.isDead(),
+      timeToKill: target.isDead() ? elapsed : null,
+      breakdown: rows.map((r) => ({
+        ...r,
+        share: total > 0 ? r.damage / total : 0,
+      })),
+      target: target.snapshot(),
+      stats: unit.stats.snapshot(),
+      gaps: [...new Set(gaps)],
+      events,
+    };
+  }
+}
+
+/** Convenience: run a sim and return just the summary numbers. */
+export function simulate(opts) {
+  return new Simulation(opts).run();
+}
