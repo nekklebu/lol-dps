@@ -95,13 +95,33 @@ export function potentialDamage(unit, target, opts = {}) {
 
     const targets = aoe ? expectedTargets(spell.aoe, opts) : 1;
 
+    /*
+     * When each instance lands. Amplifiers that ramp with time in combat --
+     * Liandry's, Riftmaker, Haunting Guise -- are zero at t=0 and reach their
+     * full value seconds later, while First Strike is the reverse and expires.
+     * Dealing every cast at t=0 and multiplying gave all three items an
+     * amplifier of exactly nothing, which is why they never survived a build
+     * search. On-hit effects below already time each instance; abilities and
+     * attacks now do the same.
+     */
+    const castTimes = [];
+    if (attackDriven) {
+      const n = attackCount(unit, duration, spec);
+      const as = unit.stats.totalAttackSpeed();
+      for (let i = 1; i <= n; i++) castTimes.push(as > 0 ? i / as : 0);
+    } else {
+      for (let c = 0; c < casts; c++) castTimes.push(cd > 0 ? c * cd : 0);
+    }
+
     for (const hit of spec.hits) {
       const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy });
       if (!value) continue;
-      const instances = (hit.instances ?? 1) * (attackDriven ? attackCount(unit, duration, spec) : casts);
+      const instances = (hit.instances ?? 1) * castTimes.length;
       const label = `${slot.toUpperCase()} ${spell.name ?? ''}`.trim();
-      const per = deal(value, hit.type, hit.canCrit, label, 0);
-      const st = per * instances;
+      let st = 0;
+      for (const at of castTimes) {
+        st += deal(value, hit.type, hit.canCrit, label, at) * (hit.instances ?? 1);
+      }
       const full = st * (attackDriven ? 1 : targets);
       singleTarget += st;
       total += full;
@@ -121,8 +141,13 @@ export function potentialDamage(unit, target, opts = {}) {
   /* auto-attacks at full uptime */
   const attacks = Math.floor(duration * unit.stats.totalAttackSpeed());
   for (const part of unit.autoAttackSplit()) {
-    const per = deal(unit.autoAttackDamage() * part.share, part.type, true, 'Auto Attack', 0);
-    const sum = per * attacks;
+    // Timed per attack for the same reason as abilities above.
+    const as = unit.stats.totalAttackSpeed();
+    let sum = 0;
+    for (let i = 1; i <= attacks; i++) {
+      sum += deal(unit.autoAttackDamage() * part.share, part.type, true,
+        'Auto Attack', as > 0 ? i / as : 0);
+    }
     if (!(sum > 0)) continue;
     singleTarget += sum;
     total += sum;
