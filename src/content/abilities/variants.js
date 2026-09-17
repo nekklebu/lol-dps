@@ -49,7 +49,6 @@ export const ABILITY_VARIANTS = {
   /* Ferocity, held casts and elemental choices: one resolution per cast. */
   rengar: { q: { QTotalDamage: ['EmpoweredQTotalDamage'] } },
   pantheon: { q: { HoldDamageCalc: ['TapDamageCalc', 'EmpoweredDamageCalc'] } },
-  qiyana: { r: { Damage: ['MissingHealthDamageRock'] } },
   ziggs: { r: { EmpoweredDamage: ['BlastDamage'] } },
 
   /*
@@ -109,6 +108,11 @@ export const ABILITY_VARIANTS = {
   karthus: { q: { QSingleTargetDamage: ['QDamage'] } },
   varus: { w: { OnHitDamage: ['MaxPercentHPPerStack', 'MaxQEmpowerPercentHP'] } },
   mel: { r: { PassiveStackDamage: ['UltStackDamage', 'UltFlatDamage', 'PassiveFlatDamage'] } },
+
+  /* Isolation, element and target count: one of them applies to a given cast. */
+  khazix: { q: { IsoDamage: ['BaseDamage'] } },
+  qiyana: { r: { Damage: ['MissingHealthDamageRock'] }, q: { VanillaDamage: ['TremorDamage'] } },
+  shaco: { w: { AoEDamage: ['STDamage'] } },
 };
 
 /**
@@ -150,6 +154,7 @@ export const ABILITY_EXTRA_HITS = {
    * Viktor's aftershock.
    */
   aurelionsol: {
+    q: [{ calc: 'BurstDamage', type: 'magic' }],
     r: [
       { calc: 'R2Damage', type: 'magic' },
       { calc: 'ShockwaveDamage', type: 'magic' },
@@ -164,6 +169,20 @@ export const ABILITY_EXTRA_HITS = {
   viktor: { e: [{ calc: 'AftershockDamage', type: 'magic' }] },
   /* A return trip and two on-cast actives, all landing alongside the first. */
   ekko: { q: [{ calc: 'RecallDamage', type: 'magic' }] },
-  kassadin: { w: [{ calc: 'ActiveDamage', type: 'magic' }] },
   fizz: { w: [{ calc: 'ActiveDamage', type: 'magic' }] },
+
+  /*
+   * Bonus components that land with the ability rather than replacing part of
+   * it: Lillia's true-damage bonus, Kassadin's ultimate bonus, Aurelion Sol's
+   * burst on top of his channel, Taliyah's detonation, Lulu's returning missile
+   * and Tristana's on-hit passive.
+   */
+  lillia: { q: [{ calc: 'BonusTrueDamage', type: 'true' }] },
+  kassadin: {
+    w: [{ calc: 'ActiveDamage', type: 'magic' }],
+    r: [{ calc: 'BonusDamage', type: 'magic' }],
+  },
+  taliyah: { e: [{ calc: 'DetonationDamage', type: 'magic' }] },
+  lulu: { q: [{ calc: 'BonusMissileDamage', type: 'magic' }] },
+  tristana: { e: [{ calc: 'PassiveDamage', type: 'magic' }] },
 };
