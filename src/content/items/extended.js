@@ -204,7 +204,7 @@ add({
 
 const defensive = (id, name, assertText, notes) => add({
   id, name, assertText: [assertText],
-  build: () => ({ notes, singleTargetContribution: 0 }),
+  build: () => ({ notes }),
 });
 
 defensive(3072, 'Bloodthirster', 'Shield',

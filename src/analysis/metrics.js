@@ -435,7 +435,18 @@ export function sustain(unit, target, opts = {}) {
   const fromOnHitHealing = (unit.effects ?? [])
     .reduce((a, e) => a + (e.onHitHealing > 0 ? e.onHitHealing * attacks : 0), 0);
 
-  const total = fromOnHitHealing + fromLifeSteal + fromOmnivamp + fromSpellVamp
+  /*
+   * Healing and shielding an item provides in its own right: Bloodthirster's
+   * shield from excess lifesteal, Cryptbloom's nova on a takedown. Several such
+   * items were registered as "survivability only" stubs and then contributed no
+   * survivability, because nothing collected it.
+   */
+  const fromItemSustain = (unit.effects ?? []).reduce((a, e) => {
+    const v = e.sustainAmount?.({ unit, target, duration, totalDamage, aaDamage });
+    return a + (Number.isFinite(v) && v > 0 ? v : 0);
+  }, 0);
+
+  const total = fromItemSustain + fromOnHitHealing + fromLifeSteal + fromOmnivamp + fromSpellVamp
     + regenPerSec * duration + kit.total;
 
   return {
@@ -584,7 +595,16 @@ export function evaluateBuild(unit, target, opts = {}) {
     rotation: opts.rotation ?? ['q', 'w', 'e', 'r'],
   });
   const potential = potentialDamage(unit, target, { ...opts, duration });
-  const surv = survivability(unit, target, opts);
+  /*
+   * Survivability is a capability metric in the same sense as potential damage:
+   * how much this build could absorb. It is therefore measured at the ceiling,
+   * so an item whose defensive effect is conditional -- Cryptbloom's nova on a
+   * takedown, Sterak's on dropping low -- counts toward it. Measured on the
+   * realised unit those items contributed nothing anywhere, which is how
+   * several came to be registered as survivability-only stubs that supplied no
+   * survivability.
+   */
+  const surv = survivability(forContext(unit, { duration, ceiling: true }), target, opts);
   const profile = damageProfile(unit, target, { ...opts, duration });
   const gold = buildGold(unit);
 

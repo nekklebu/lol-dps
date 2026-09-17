@@ -1,4 +1,4 @@
-import { defineItem, damage, isRanged } from '../schema.js';
+import { defineItem, damage, isRanged, conditionOn } from '../schema.js';
 
 /**
  * Items whose passive damage is read from Riot's own formula ASTs.
@@ -274,6 +274,77 @@ add({
         const v = u.itemDamage(3146, 'ActiveDamage', { target });
         return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Lightning Bolt' })] : [];
       },
+    };
+  },
+});
+
+/* ═════════════════════════════════════════════════ cleave and area damage */
+
+add({
+  id: 3077,
+  name: 'Tiamat',
+  requires: ['Cooldown', 'CleaveRadius'],
+  assertText: ['Cleave', 'Crescent'],
+  build(unit, dv) {
+    return {
+      /*
+       * Cleave strikes enemies around the target and Crescent is an area active
+       * on a ten second cooldown. Both magnitudes are in the item's own
+       * calculations, but the item was registered as a stub reading "adds
+       * nothing single-target" -- true of the primary target and false of the
+       * item, which is bought precisely for the enemies beside it.
+       */
+      extraTargets: 2,
+      onHit: ({ unit: u, time }) => {
+        const out = [];
+        const cleave = u.itemDamage(3077, 'PrimaryDamage');
+        if (cleave > 0) {
+          // Dealt to the enemies beside the target, not to the target itself.
+          out.push(damage({ amount: cleave * 2, type: 'physical', source: 'Cleave' }));
+        }
+        const last = u.state.counters.get('tiamatCrescent') ?? -Infinity;
+        if (time - last >= dv.Cooldown) {
+          const active = u.itemDamage(3077, isRanged(u) ? 'RangedItemCalcValue' : 'MeleeItemCalcValue');
+          if (active > 0) {
+            u.state.counters.set('tiamatCrescent', time);
+            out.push(damage({ amount: active * 3, type: 'physical', source: 'Crescent' }));
+          }
+        }
+        return out;
+      },
+    };
+  },
+});
+
+/* ══════════════════════════════════════════════ item healing and shields */
+
+add({
+  id: 3072,
+  name: 'Bloodthirster',
+  requires: ['Threshold'],
+  assertText: ['Shield'],
+  build(unit, dv) {
+    return {
+      /*
+       * Ichorshield turns lifesteal above the health cap into a shield. It was
+       * registered as "survivability only" and then contributed no
+       * survivability, because nothing collected an item's own sustain.
+       */
+      sustainAmount: ({ unit: u }) => u.itemDamage(3072, 'OvershieldCalc') ?? 0,
+    };
+  },
+});
+
+add({
+  id: 3137,
+  name: 'Cryptbloom',
+  requires: ['BaseHeal', 'HealAPRatio'],
+  assertText: ['heal'],
+  build(unit, dv) {
+    return {
+      /** Life from Death heals on a takedown; a condition, so the ceiling assumes it. */
+      sustainAmount: ({ unit: u }) => (conditionOn(u, 'cryptbloomTakedown')
+        ? (u.itemDamage(3137, 'TotalHealAmount') ?? 0) : 0),
     };
   },
 });

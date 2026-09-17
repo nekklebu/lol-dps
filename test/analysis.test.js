@@ -411,7 +411,8 @@ test('content declares no field the engine never reads', () => {
    * This catches the class at authoring time instead.
    */
   const contentDir = new URL('../src/content/', import.meta.url);
-  const engineDirs = ['../src/engine/', '../src/analysis/'];
+  // The CLI is a legitimate consumer too: coverage keys are read there.
+  const engineDirs = ['../src/engine/', '../src/analysis/', '../src/cli/'];
 
   const read = (dirUrl) => {
     const out = [];

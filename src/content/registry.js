@@ -6,7 +6,7 @@ const BEHAVIOUR_KEYS = [
   'onHit', 'amps', 'tick', 'onBuild', 'onAbilityHit', 'onAbilityCast', 'onDamage',
   'onHitMultiplier', 'extraTargets', 'attackSpeedBonusPct', 'onHitHealing',
   'incomingAttackReduction', 'incomingCritReduction', 'incomingAttackFlatBlock',
-  'enemyAttackSpeedReduction', 'cooldownReductionOnHit',
+  'enemyAttackSpeedReduction', 'cooldownReductionOnHit', 'sustainAmount',
 ];
 
 import { canonicalItems, itemsWithPassive } from '../data/items-view.js';
