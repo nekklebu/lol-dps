@@ -1,5 +1,6 @@
 import { computeDamage, expectedDamage } from './damage.js';
 import { attackUptimeFor } from './uptime.js';
+import { ENGINE_ASSUMPTIONS } from './constants.js';
 
 /**
  * Combat simulator.
@@ -165,7 +166,9 @@ export class Simulation {
       const castTime = spell?.castTime ?? 0;
       if (castTime > 0) nextAttack = Math.max(nextAttack, time + castTime);
 
-      for (const e of unit.effects) e.onAbilityCast?.({ unit, target, time });
+      // `slot` matters: Sheen arms on any cast, but Fiendhunter's Opening
+      // Barrage arms only on the ultimate.
+      for (const e of unit.effects) e.onAbilityCast?.({ unit, target, time, slot });
       /*
        * An ability with no usable cooldown must never be spammable. Riot leaves
        * some cooldowns at zero (toggles, chained casts, resource-gated
@@ -266,7 +269,22 @@ export class Simulation {
 
       if (this.useAutoAttacks && time >= nextAttack) {
         autoAttack();
-        nextAttack = time + unit.attackInterval() / Math.max(0.01, uptime);
+        /*
+         * Windowed attack-speed buffs -- Fiendhunter's Opening Barrage, Hail of
+         * Blades -- speed up a handful of attacks rather than the whole fight.
+         * Adding them to the stat block instead made them permanent, which for
+         * a three-attack window on a forty-five second cooldown overstates them
+         * by an order of magnitude.
+         */
+        let bonusPct = 0;
+        for (const e of unit.effects) {
+          bonusPct += e.attackSpeedBonusPct?.({ unit, target, time, attackIndex }) ?? 0;
+        }
+        const as = bonusPct > 0
+          ? Math.min(ENGINE_ASSUMPTIONS.attackSpeedCap,
+            unit.stats.totalAttackSpeed() + bonusPct * unit.stats.base.attackSpeedRatio)
+          : unit.stats.totalAttackSpeed();
+        nextAttack = time + (as > 0 ? 1 / as : unit.attackInterval()) / Math.max(0.01, uptime);
       }
 
       /*

@@ -1,4 +1,4 @@
-import { defineItem, damage, atCeiling, conditionOn } from '../schema.js';
+import { defineItem, damage, atCeiling } from '../schema.js';
 
 /**
  * Items whose value is periodic damage, ability procs, or amplification.
@@ -238,28 +238,73 @@ add({
 add({
   id: 2512,
   name: 'Fiendhunter Bolts',
-  requires: ['NumberOfAttacks', 'CritModifier', 'BonusAS'],
-  assertText: ['Critically Strike'],
+  requires: ['NumberOfAttacks', 'CritModifier', 'BonusAS', 'BonusTrueDamage',
+    'Duration', 'Cooldown'],
+  assertText: ['Critically Strike', 'bonus true damage'],
   build(unit, dv) {
+    /** Is the Opening Barrage window live for this attack? */
+    const windowOpen = (ctx) => {
+      const { unit: u, time, attackIndex } = ctx;
+      // At the ceiling the window is assumed open for its first attacks; the
+      // potential path has no cast timeline to arm it from.
+      if (atCeiling(ctx)) return attackIndex <= dv.NumberOfAttacks;
+      const w = u.state.buffs.get('fiendhunter');
+      return !!w && time <= w.until && w.used < dv.NumberOfAttacks;
+    };
+
     return {
       /**
-       * Opening Barrage guarantees the next few attacks critically strike at
-       * reduced effectiveness after an ultimate cast, so it is a conditional
-       * window rather than a standing bonus.
+       * Opening Barrage: after an ultimate, the next few attacks are faster and
+       * are guaranteed to critically strike at reduced effectiveness -- or, if
+       * they were going to critically strike anyway, deal bonus true damage
+       * instead.
+       *
+       * The window is three attacks inside eight seconds on a forty-five second
+       * cooldown, so the attack speed belongs to those attacks and not to the
+       * stat block; granting it permanently overstated the item badly.
        */
-      onBuild(u) {
-        if (conditionOn(u, 'fiendhunterActive')) u.stats.add('attackSpeedPct', dv.BonusAS);
+      onAbilityCast({ unit: u, time, slot }) {
+        if (slot !== 'r') return;
+        const last = u.state.counters.get('fiendhunterLast') ?? -Infinity;
+        if (time - last < dv.Cooldown) return;
+        u.state.counters.set('fiendhunterLast', time);
+        u.state.buffs.set('fiendhunter', { until: time + dv.Duration, used: 0 });
       },
+
+      attackSpeedBonusPct: (ctx) => (windowOpen(ctx) ? dv.BonusAS : 0),
+
       onHit: (ctx) => {
-        const { unit: u, attackIndex } = ctx;
-        if (!atCeiling(ctx) && !u.config?.fiendhunterActive) return [];
-        if (attackIndex > dv.NumberOfAttacks) return [];
-        const bonus = (u.stats.critMultiplier() - 1) * dv.CritModifier;
-        return [damage({
-          amount: u.stats.totalOf('attackDamage') * bonus,
-          type: 'physical',
-          source: 'Opening Barrage',
-        })];
+        const { unit: u } = ctx;
+        if (!windowOpen(ctx)) return [];
+        const w = u.state.buffs.get('fiendhunter');
+        if (w) w.used += 1;
+
+        /*
+         * Which half of the passive applies depends on whether the attack was
+         * already going to critically strike, so it is split by crit chance
+         * rather than assuming one branch. The previous model always took the
+         * guaranteed-crit branch, which on the full-crit builds this item is
+         * bought for added a second crit bonus on top of an attack that had
+         * already critically struck, and never read BonusTrueDamage at all.
+         */
+        const crit = Math.min(1, u.stats.totalOf('critChance'));
+        const ad = u.stats.totalOf('attackDamage');
+        const out = [];
+        if (crit > 0) {
+          out.push(damage({
+            amount: ad * dv.BonusTrueDamage * crit,
+            type: 'true',
+            source: 'Opening Barrage',
+          }));
+        }
+        if (crit < 1) {
+          out.push(damage({
+            amount: ad * (u.stats.critMultiplier() - 1) * dv.CritModifier * (1 - crit),
+            type: 'physical',
+            source: 'Opening Barrage',
+          }));
+        }
+        return out;
       },
     };
   },
