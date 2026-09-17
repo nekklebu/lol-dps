@@ -272,10 +272,36 @@ export function extractSpell(binSpell, ddSpell, cdSpell, slot) {
   const roles = rolesFromDescription(desc);
   const calcs = m.mSpellCalculations ?? {};
 
+  /*
+   * Form variants. A transforming champion's second form carries its own
+   * calculation on the same spell -- Gnar's MiniTotalDamage beside
+   * MegaTotalDamage -- but only the form the tooltip describes gets a damage
+   * role, so the other was invisible. The prefixes are Riot's own and the
+   * pairing is only applied when a sibling with the identical remainder is
+   * already typed, so nothing is classified on the strength of its name alone.
+   */
+  const FORM_PREFIXES = [['Mini', 'Mega'], ['Human', 'Spider'], ['Human', 'Cougar']];
+  const formPartner = (name) => {
+    for (const [a, b] of FORM_PREFIXES) {
+      if (name.startsWith(a)) return b + name.slice(a.length);
+      if (name.startsWith(b)) return a + name.slice(b.length);
+    }
+    return null;
+  };
+  for (const name of Object.keys(calcs)) {
+    if (roles[name]) continue;
+    const partner = formPartner(name);
+    if (partner && roles[partner]?.kind === 'damage') {
+      roles[name] = { ...roles[partner], formVariantOf: partner };
+    }
+  }
+
   const damageCalcs = Object.keys(calcs)
     .filter((n) => roles[n]?.kind === 'damage')
     .map((n) => {
       const entry = { name: n, type: roles[n].role };
+      // Alternatives rather than additions: a champion is in one form at a time.
+      if (roles[n].formVariantOf) entry.formVariantOf = roles[n].formVariantOf;
       if (calcs[n]?.mDisplayAsPercent) {
         entry.isPercent = true;
         entry.percentOf = percentBasisFrom(desc, n);
@@ -329,6 +355,61 @@ export function extractSpell(binSpell, ddSpell, cdSpell, slot) {
   };
 }
 
+/**
+ * Fold a transforming champion's second form into the slot it shares.
+ *
+ * Riot gives the second form its own bin entry rather than listing it in the
+ * character record, so the extractor never reached it: Elise's spider Q damage
+ * lives in `EliseSpiderQCast` and Jayce's ranged Q in `JayceShockBlast`, and
+ * both were simply absent. The slot is recoverable from the icon filename,
+ * which is named `<alias><form><slot>` or `<alias><slot>_<form>`.
+ *
+ * Only entries whose icon begins with the champion's own alias are considered,
+ * because unrelated spells do appear in a champion's bin -- Jayce's carries one
+ * with a Jhin icon. The merged calculations are marked as form variants, so the
+ * evaluator takes the higher form rather than adding the two together.
+ */
+function mergeAlternateForms(alias, bin, binSpells, dd, spells) {
+  const primary = new Set((dd?.spells ?? []).map((s) => (s.id ?? '').toLowerCase()));
+  const a = String(alias).toLowerCase();
+
+  for (const [key, obj] of Object.entries(bin)) {
+    const spell = obj?.mSpell;
+    if (!spell) continue;
+    const name = key.split('/').pop();
+    if (primary.has(name.toLowerCase())) continue;
+    const calcs = spell.mSpellCalculations ?? {};
+    if (!Object.keys(calcs).length) continue;
+
+    const icon = String((spell.mImgIconName ?? [])[0] ?? '').split('/').pop();
+    const stem = icon.replace(/\.(dds|png)$/i, '');
+    if (!stem.toLowerCase().startsWith(a)) continue;
+
+    // A slot letter that ends the name or is followed by a separator.
+    const rest = stem.slice(a.length);
+    const matches = [...rest.matchAll(/([QWER])(?=$|[^a-z])/g)];
+    if (!matches.length) continue;
+    const slot = matches[matches.length - 1][1].toLowerCase();
+
+    const target = spells.find((sp) => sp.slot === slot);
+    if (!target) continue;
+
+    for (const [calcName, calc] of Object.entries(calcs)) {
+      const merged = target.calcs[calcName] ? `${name}_${calcName}` : calcName;
+      if (target.calcs[merged]) continue;
+      target.calcs[merged] = calc;
+      // Type it from the slot's existing damage, which the tooltip already
+      // classified; a form variant deals the same kind of damage as its twin.
+      const twin = target.damageCalcs[0];
+      if (twin && /damage/i.test(calcName) && !/cap|tooltip|monster|minion/i.test(calcName)) {
+        target.damageCalcs.push({
+          name: merged, type: twin.type, formVariantOf: twin.name,
+        });
+      }
+    }
+  }
+}
+
 /** Build the full normalised champion record. */
 export function extractChampion({ alias, bin, dd, cd }) {
   const recKey = Object.keys(bin).find((k) => /CharacterRecords\/Root$/.test(k));
@@ -346,6 +427,8 @@ export function extractChampion({ alias, bin, dd, cd }) {
     const cdS = (cd?.spells ?? []).find((x) => x.spellKey === SLOTS[i]);
     spells.push(extractSpell(bs, s, cdS, SLOTS[i]));
   });
+
+  mergeAlternateForms(alias, bin, binSpells, dd, spells);
 
   /*
    * Passive: no ddragon spell entry, so it has to be found in the bin.

@@ -186,7 +186,7 @@ export class Simulation {
       const label = `${slot.toUpperCase()} ${spell?.name ?? ''}`.trim();
       let dealtThisCast = false;
       for (const hit of spec.hits) {
-        const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy });
+        const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives });
         if (value === null) continue;
         const instances = hit.instances ?? 1;
         for (let i = 0; i < instances; i++) {
@@ -284,7 +284,7 @@ export class Simulation {
       // Attack-triggered ability procs.
       for (const t of attackTriggers) {
         if (attackIndex % t.every !== 0) continue;
-        const value = unit.abilityDamage(t.slot, t.hit.calc, { target, percentOf: t.hit.percentOf, maxCalc: t.hit.maxCalc, lerpBy: t.hit.lerpBy });
+        const value = unit.abilityDamage(t.slot, t.hit.calc, { target, percentOf: t.hit.percentOf, maxCalc: t.hit.maxCalc, lerpBy: t.hit.lerpBy, alternatives: t.hit.alternatives });
         if (value === null) continue;
         const spell = unit.spell(t.slot);
         deal({

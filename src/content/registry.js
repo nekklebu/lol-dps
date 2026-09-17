@@ -169,8 +169,24 @@ export class Registry {
     if (!spell) return null;
     const primary = spell.damageCalcs[0];
     if (!primary) return null;
+    /*
+     * A transforming champion is in one form at a time, so the forms are
+     * alternatives rather than additions. Potential damage is defined as the
+     * most a kit can produce, which makes the higher form the right answer for
+     * it; `alternatives` carries the other so the evaluator can take the
+     * maximum rather than summing or ignoring it.
+     */
+    const alternatives = spell.damageCalcs
+      .filter((c) => c.formVariantOf === primary.name)
+      .map((c) => c.name);
     return {
-      hits: [{ calc: primary.name, type: primary.type, instances: 1, canCrit: false }],
+      hits: [{
+        calc: primary.name,
+        type: primary.type,
+        instances: 1,
+        canCrit: false,
+        ...(alternatives.length ? { alternatives } : {}),
+      }],
       confidence: CONFIDENCE.DERIVED,
       derivedFrom: spell.damageCalcs.map((c) => c.name),
     };
@@ -247,9 +263,13 @@ export class Registry {
     const dualForm = champions.filter((c) => Object.values(c.spells ?? {})
       .filter((sp) => / \/ /.test(sp.name ?? '')).length >= 2)
       .filter((c) => {
-        // Lee Sin's recast damage is on the same spell, so he is not affected.
+        /*
+         * Covered when the slot carries a second damage source: either a form
+         * variant merged from the other form's bin entry, or a recast on the
+         * same spell, which is Lee Sin's case and not a gap at all.
+         */
         const covered = Object.values(c.spells ?? {}).some((sp) => (sp.damageCalcs ?? [])
-          .some((d) => /recast|empowered|mega|spider|cougar|hammer/i.test(d.name ?? d)));
+          .some((d) => d.formVariantOf || /recast|empowered/i.test(d.name ?? d)));
         return !covered;
       })
       .map((c) => c.name);

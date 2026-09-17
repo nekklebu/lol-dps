@@ -201,7 +201,19 @@ export class Unit {
    */
   abilityDamage(slot, calcName, {
     target = null, onGap = null, percentOf = null, maxCalc = null, lerpBy = null,
+    alternatives = [],
   } = {}) {
+    /*
+     * Form variants are alternatives, not additions: a transforming champion is
+     * in one form at a time. Potential damage is the most a kit can produce, so
+     * the higher form is the one that counts.
+     */
+    if (alternatives.length) {
+      const options = [calcName, ...alternatives]
+        .map((n) => this.abilityDamage(slot, n, { target, onGap, percentOf, maxCalc, lerpBy }))
+        .filter((v) => Number.isFinite(v));
+      return options.length ? Math.max(...options) : null;
+    }
     let raw = this.evaluate(slot, calcName, { target, onGap });
     if (raw === null) return null;
 
