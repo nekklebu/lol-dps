@@ -21,22 +21,31 @@ test('base stats grow on the curve', () => {
     round(s.ad + s.adPerLevel * 17));
 });
 
-test('base crit damage is 175%, derived from the map constant not hardcoded', () => {
-  assert.equal(engine.dataset.constants.bonusCriticalDamage, 0.25);
+test('base crit damage is 200%, taken from the champion record', () => {
+  /*
+   * These two tests previously asserted 175%, reducing the record's 2.0 by the
+   * map's `BonusCriticalDamage`. They passed, and they were wrong: a Yunara
+   * critical strike measured in the practice tool at level 3 deals 119 against
+   * a base attack damage of 59.4, which is exactly 200%.
+   *
+   * They are the clearest example of what an internal-consistency test cannot
+   * do. Both encoded a belief, both agreed with the code, and only a number
+   * from the game could tell either of them they were wrong.
+   */
   const unit = engine.build({ champion: 'caitlyn', level: 18 });
-  assert.equal(round(unit.stats.critMultiplier()), 1.75);
+  assert.equal(engine.dataset.champions.caitlyn.critDamageMultiplier, 2);
+  assert.equal(round(unit.stats.critMultiplier()), 2);
 });
 
-test('Infinity Edge adds its crit damage on top of the 175% base', () => {
+test('Infinity Edge adds its crit damage on top of the 200% base', () => {
   const unit = engine.build({ champion: 'caitlyn', level: 18, items: [3031] });
   const ie = engine.dataset.items[3031];
-  assert.equal(round(unit.stats.critMultiplier()), round(1.75 + ie.stats.critDamage));
+  assert.equal(round(unit.stats.critMultiplier()), round(2 + ie.stats.critDamage));
 });
 
 test("Ashe's crits deal no bonus damage", () => {
-  // Ashe is the one champion whose record crit multiplier is 1.0. The map's
-  // bonus-crit reduction must apply to the bonus portion, or she would end up
-  // below 100% and crits would *reduce* her damage.
+  // Ashe is the one champion whose record crit multiplier is 1.0, so her crits
+  // deal no bonus damage. Taking the record as it stands keeps that right.
   assert.equal(engine.dataset.champions.ashe.critDamageMultiplier, 1);
   const ashe = engine.build({ champion: 'ashe', level: 18 });
   assert.equal(round(ashe.stats.critMultiplier()), 1);

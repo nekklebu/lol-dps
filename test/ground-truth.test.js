@@ -110,3 +110,94 @@ test('measured: the penetration reading pins the item stat it depends on', () =>
   assert.equal(shoes.stats.flatMagicPen, 12,
     'the measured 70 requires 12 flat magic penetration, not 18');
 });
+
+/**
+ * Yunara, measured the same way. Scenarios A and D matched; B and C did not,
+ * and between them they moved two things that every build in the tool depends
+ * on.
+ */
+
+const yunara = (level, ranks, items = [], config = {}) => engine.build({
+  champion: 'yunara', level, ranks, items, config,
+});
+
+test('measured: a critical strike is 200% of attack damage, not 175%', () => {
+  /*
+   * Observed: a Yunara critical strike at level 3 with a Needlessly Large Rod
+   * and a Cloak of Agility deals 119 physical and 38 magic.
+   *
+   * 119 against a base attack damage of 59.4 is exactly 200%. The model reduced
+   * the record's 2.0 by the map constant to reach the familiar 175%, so every
+   * critical strike it produced was 12.5% light -- and two tests asserted that
+   * reduction and passed.
+   *
+   * The 38 magic is two sources that both fire on a critical strike: her
+   * passive converting 16.5% of it, and her Q passive, which lands on every
+   * attack whether the active is up or not.
+   */
+  const target = dummy(0, 0);
+  const unit = yunara(3, { q: 1, w: 1, e: 1, r: 0 },
+    [itemId('Needlessly Large Rod'), itemId('Cloak of Agility')],
+    { yunaraQActive: false });
+
+  const crit = unit.autoAttackDamage() * unit.stats.critMultiplier();
+  const physical = dealt(unit, crit, 'physical', target);
+  assert.ok(Math.abs(physical - 119) <= 1, `crit physical ${physical.toFixed(1)}, measured 119`);
+
+  const amp = unit.evaluate('p', 'Calc_Damage_Amp', { target: null });
+  const magic = dealt(unit, crit * amp, 'magic', target)
+    + dealt(unit, unit.abilityDamage('q', 'Calc_Passive_Damage', { target }), 'magic', target);
+  assert.ok(Math.abs(magic - 38) <= 1, `crit magic ${magic.toFixed(1)}, measured 38`);
+});
+
+test('measured: a per-second calculation is a rate, not the size of a tick', () => {
+  /*
+   * Observed: a tick of Yunara's W field reads 8. `Calc_Damage_Per_Second`
+   * evaluates to 33, which the model treated as one tick and then counted
+   * twice. The field ticks four times a second for a quarter of the rate each,
+   * and lasts one second, so the whole burn is one Calc_Damage_Per_Second.
+   *
+   * Her W was reading 121 where it should read 88.
+   */
+  const target = dummy(0, 0);
+  const unit = yunara(3, { q: 1, w: 1, e: 1, r: 0 });
+  const perSecond = dealt(
+    unit, unit.abilityDamage('w', 'Calc_Damage_Per_Second', { target }), 'magic', target);
+
+  assert.ok(Math.abs(perSecond / 4 - 8) <= 1, `a tick is ${(perSecond / 4).toFixed(1)}, measured 8`);
+
+  const spec = engine.registry.abilitySpec('yunara', 'w');
+  const total = spec.hits.reduce((sum, h) => sum
+    + dealt(unit, unit.abilityDamage('w', h.calc, { target }), h.type, target) * (h.instances ?? 1), 0);
+  assert.ok(Math.abs(total - 88) <= 1, `W totals ${total.toFixed(1)}, expected 88`);
+});
+
+test('measured: Yunara on-hit and the empowered W match the game', () => {
+  /*
+   * Observed: at level 1 with one point in Q, an attack deals 55 physical and
+   * 5 magic with the active down and 55 and 10 with it up, and attack speed
+   * goes 0.650 to 0.780. At level 6 the R-empowered W deals 160.
+   *
+   * Both matched first time. The Q reading confirms the passive and active
+   * halves are separate on-hit components rather than one replacing the other,
+   * and the W reading confirms an ability that had been entirely absent from
+   * the model until it was raised as a gap.
+   */
+  const target = dummy(0, 0);
+  const off = yunara(1, { q: 1, w: 0, e: 0, r: 0 }, [], { yunaraQActive: false });
+  const on = yunara(1, { q: 1, w: 0, e: 0, r: 0 });
+
+  assert.ok(Math.abs(dealt(off, off.autoAttackDamage(), 'physical', target) - 55) <= 1);
+  assert.ok(Math.abs(
+    dealt(off, off.abilityDamage('q', 'Calc_Passive_Damage', { target }), 'magic', target) - 5) <= 1);
+  assert.ok(Math.abs(
+    dealt(on, on.abilityDamage('q', 'Calc_Passive_Damage', { target }), 'magic', target)
+    + dealt(on, on.abilityDamage('q', 'Calc_Damage', { target }), 'magic', target) - 10) <= 1);
+  assert.ok(Math.abs(off.stats.totalAttackSpeed() - 0.650) <= 0.005);
+  assert.ok(Math.abs(on.stats.totalAttackSpeed() - 0.780) <= 0.005);
+
+  const ult = yunara(6, { q: 3, w: 1, e: 1, r: 1 });
+  const empowered = dealt(
+    ult, ult.abilityDamage('r', 'Calc_RW_Damage', { target }), 'magic', target);
+  assert.ok(Math.abs(empowered - 160) <= 1, `empowered W ${empowered.toFixed(1)}, measured 160`);
+});

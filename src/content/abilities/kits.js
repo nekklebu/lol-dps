@@ -86,10 +86,19 @@ add('yunara', {
   },
 
   w: {
-    /** Arc of Judgment: an impact plus a damage-over-time field. */
+    /**
+     * Arc of Judgment: an impact plus a field that burns over time.
+     *
+     * `Calc_Damage_Per_Second` is a rate, not the size of a tick. Measured in
+     * the practice tool a tick reads 8, against the 33 this treated as one
+     * instance and then counted twice -- the field ticks four times a second
+     * for a quarter of the rate each. Its damage is the rate across
+     * `Linger_Duration`, which is one second, so the whole burn is one
+     * `Calc_Damage_Per_Second` and the model was counting two.
+     */
     hits: [
       { calc: 'Calc_Damage_Initial', type: 'magic' },
-      { calc: 'Calc_Damage_Per_Second', type: 'magic', instances: 2 },
+      { calc: 'Calc_Damage_Per_Second', type: 'magic' },
     ],
     notes: 'Transcendent State replaces this with Arc of Ruin, whose damage ' +
            'lives on R as Calc_RW_Damage.',

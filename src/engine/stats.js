@@ -142,17 +142,20 @@ export class Stats {
   }
 
   /**
-   * Crit multiplier. The champion record stores 2.0 (200%); the map constant
-   * `BonusCriticalDamage` reduces the *bonus* portion, producing the familiar
-   * 175%. Applying it to the bonus rather than the total is what keeps Ashe
-   * (record value 1.0 -> crits deal no bonus damage) correct at 100%.
-   * Item crit damage is additive on top.
+   * Crit multiplier, taken from the champion record as it stands.
+   *
+   * This used to reduce the bonus portion by the map's `BonusCriticalDamage`,
+   * turning the recorded 2.0 into the long-familiar 175%. Measured in the
+   * practice tool, a Yunara critical strike at level 3 deals 119 against a base
+   * attack damage of 59.4 -- exactly 200%, so the reduction was wrong and every
+   * critical strike in the model was 12.5% light.
+   *
+   * Ashe stays correct without it: her record value is 1.0, so her crits deal
+   * no bonus damage either way. Item crit damage is additive on top.
    */
   critMultiplier() {
     const recorded = this.champion.critDamageMultiplier ?? 2;
-    const reduction = this.constants.bonusCriticalDamage ?? 0.25;
-    const innateBonus = Math.max(0, recorded - 1) * (1 - reduction);
-    return (1 + innateBonus + this.bonus.critDamage) * this.critDamageMod;
+    return (recorded + this.bonus.critDamage) * this.critDamageMod;
   }
 
   /** Apply ability haste to a base cooldown. */
