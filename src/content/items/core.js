@@ -113,7 +113,11 @@ add({
         }
         if (splash > 0) {
           out.push(damage({
-            amount: splash, type: 'physical',
+            // Dealt to each enemy behind the target, so it counts for the two
+            // extra targets this item declares -- the effect that declares
+            // `extraTargets` is excluded from its own multiplier and accounts
+            // for them itself, as Runaan's bolts and the hydras do.
+            amount: splash * 2, type: 'physical',
             source: empowered ? 'Titanic Crescent (splash)' : 'Cleave (splash)',
           }));
         }

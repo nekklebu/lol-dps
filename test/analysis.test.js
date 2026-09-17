@@ -687,3 +687,33 @@ test('declared variants raise only the ceiling; extra hits raise both', () => {
   assert.equal(akaliE.hits.length, 2, 'both casts are counted');
   assert.ok(akaliE.hits.some((h) => h.calc === 'E2DamageCalc'));
 });
+
+test('every hydra deals its cleave', () => {
+  /*
+   * Stridebreaker, Profane Hydra and Ravenous Hydra each declared extra targets
+   * and no damage, so the cleave they are bought for contributed nothing and
+   * the active was a note in the spec. Titanic Hydra emitted its splash once
+   * rather than for each extra target it declares, which put it below the
+   * others despite being the one with a second empowered cleave.
+   *
+   * They cost within a few hundred gold of one another and do the same job, so
+   * a large spread between them is a modelling fault rather than a balance
+   * observation.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const id = (n) => Object.values(engine.dataset.items).find((i) => i.name === n).id;
+  const base = evaluateBuild(
+    engine.build({ champion: 'darius', level: 18, items: [] }),
+    target, { duration: 10, registry: engine.registry },
+  ).potentialDps;
+
+  const values = ['Titanic Hydra', 'Profane Hydra', 'Ravenous Hydra', 'Stridebreaker']
+    .map((n) => evaluateBuild(
+      engine.build({ champion: 'darius', level: 18, items: [id(n)] }),
+      target, { duration: 10, registry: engine.registry },
+    ).potentialDps);
+
+  for (const v of values) assert.ok(v > base * 1.5, 'a hydra must add substantial area damage');
+  assert.ok(Math.max(...values) / Math.min(...values) < 1.5,
+    `hydras should land in one band, got ${values.map((v) => v.toFixed(0)).join(', ')}`);
+});

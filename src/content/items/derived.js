@@ -514,5 +514,75 @@ add({
   },
 });
 
+/* ═════════════════════════════════════════════════════════ hydra cleave */
+
+/**
+ * The hydras. Each declared `extraTargets` and no damage at all, so the cleave
+ * they exist for contributed nothing and the active was a note. Both magnitudes
+ * are in the item's own calculations: `MeleeItemCalcValue` is the cleave that
+ * strikes everyone nearby on every attack, and the slash is the active on its
+ * cooldown.
+ *
+ * The cleave is emitted for the extra targets only, because the primary target
+ * is hit by the attack itself, in the same way Runaan's bolts are handled.
+ */
+const hydra = (id, name, activeCalc, activeSource, assertText) => add({
+  id,
+  name,
+  requires: ['CleaveRadius', 'Cooldown'],
+  assertText: [assertText],
+  build(unit, dv) {
+    return {
+      extraTargets: 2,
+      onHit: ({ unit: u, time }) => {
+        const out = [];
+        const cleave = u.itemDamage(id, isRanged(u) ? 'RangedItemCalcValue' : 'MeleeItemCalcValue');
+        if (cleave > 0) {
+          out.push(damage({ amount: cleave * 2, type: 'physical', source: 'Cleave' }));
+        }
+        const last = u.state.counters.get(`hydra${id}`) ?? -Infinity;
+        if (time - last >= dv.Cooldown) {
+          const slash = u.itemDamage(id, activeCalc);
+          if (slash > 0) {
+            u.state.counters.set(`hydra${id}`, time);
+            // The active strikes everything around the holder, primary included.
+            out.push(damage({ amount: slash * 3, type: 'physical', source: activeSource }));
+          }
+        }
+        return out;
+      },
+    };
+  },
+});
+
+hydra(6631, 'Stridebreaker', 'SlashDamage', 'Breaking Shockwave', 'Cleave');
+hydra(6698, 'Profane Hydra', 'SlashDamageBase', 'Heretical Cleave', 'Cleave');
+hydra(3074, 'Ravenous Hydra', 'PrimaryDamage', 'Ravenous Crescent', 'Cleave');
+
+add({
+  id: 3084,
+  name: 'Heartsteel',
+  requires: ['PerTargetCooldown'],
+  assertText: ['max Health as bonus physical damage'],
+  build(unit, dv) {
+    return {
+      /*
+       * Colossal Consumption, read from `DamageProcCalc` rather than rebuilt
+       * from the base and health ratio by hand. The two differ -- 279 against
+       * 261 on the same build -- and Riot's own calculation is the one that
+       * follows a patch.
+       */
+      onHit: ({ unit: u, time }) => {
+        const last = u.state.counters.get('heartsteel') ?? -Infinity;
+        if (time - last < dv.PerTargetCooldown) return [];
+        const v = u.itemDamage(3084, 'DamageProcCalc');
+        if (!(v > 0)) return [];
+        u.state.counters.set('heartsteel', time);
+        return [damage({ amount: v, type: 'physical', source: 'Colossal Consumption' })];
+      },
+    };
+  },
+});
+
 export const ITEM_SPECS = ITEMS;
 export const UNMODELABLE_ITEMS = [];
