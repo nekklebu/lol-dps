@@ -440,7 +440,29 @@ export function optimizeRunes(p) {
  * build path on top of them.
  */
 export function recommend(p) {
-  const runePass = optimizeRunes(p);
-  const buildPass = optimizeBuild({ ...p, runes: runePass.runes });
+  let runePass = optimizeRunes(p);
+  let buildPass = optimizeBuild({ ...p, runes: runePass.runes });
+
+  /*
+   * The first page is chosen for a build that does not exist yet -- whatever
+   * items the caller passed, usually none -- so it is picked for a level 18
+   * champion holding nothing. Which keystone is best depends heavily on the
+   * finished build: an attack speed page and a burst page want different
+   * things, and the gap was invisible while the scorer was inert and returned
+   * the same page for every objective anyway.
+   *
+   * So the page is chosen again against the build it produced, and the build
+   * re-run if that changed anything. One extra round is enough in practice;
+   * the pair settles rather than oscillating, and the guard below stops it
+   * either way.
+   */
+  const refined = optimizeRunes({ ...p, items: buildPass.items });
+  const same = refined.runes.length === runePass.runes.length
+    && refined.runes.every((id, i) => id === runePass.runes[i]);
+  if (!same) {
+    runePass = refined;
+    buildPass = optimizeBuild({ ...p, runes: runePass.runes });
+  }
+
   return { runes: runePass, build: buildPass };
 }
