@@ -724,9 +724,11 @@ async function cmdOptimize(args) {
     duration: num(args.flags.duration, 10),
     style: args.flags.style ?? 'auto',
     maxGold: num(args.flags.gold, Infinity),
+    config: parseConfigFlag(args.flags.config),
     rotation: list(args.flags.rotation).length ? list(args.flags.rotation) : undefined,
     style: args.flags.style ?? 'auto',
     maxGold: num(args.flags.gold, Infinity),
+    config: parseConfigFlag(args.flags.config),
   });
 
   if (args.flags.json) { console.log(JSON.stringify(res, null, 2)); return; }
@@ -752,6 +754,7 @@ async function cmdRecommend(args) {
     rotation: list(args.flags.rotation).length ? list(args.flags.rotation) : undefined,
     style: args.flags.style ?? 'auto',
     maxGold: num(args.flags.gold, Infinity),
+    config: parseConfigFlag(args.flags.config),
   });
 
   if (args.flags.json) { console.log(JSON.stringify(res, null, 2)); return; }

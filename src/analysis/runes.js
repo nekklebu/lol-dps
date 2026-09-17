@@ -85,7 +85,7 @@ function bestPageForPair(ctx, primary, secondary) {
 
   const make = (runes) => new Unit({
     dataset: engine.dataset, registry: engine.registry, champion, level, items, runes,
-    config: { duration },
+    config: { ...(p.config ?? {}), duration },
   });
   const score = (runes) => {
     try {
@@ -191,7 +191,7 @@ export function optimizeRunePage(p) {
   const modelled = new Set(selectableRunes(dataset, registry));
 
   const baseline = evaluateBuild(
-    new Unit({ dataset, registry, champion, level, items, runes: [], config: { duration } }),
+    new Unit({ dataset, registry, champion, level, items, runes: [], config: { ...(p.config ?? {}), duration } }),
     target, { duration, rotation, registry });
 
   const ctx = {
@@ -210,7 +210,7 @@ export function optimizeRunePage(p) {
   }
 
   const finalUnit = new Unit({
-    dataset, registry, champion, level, items, runes: best.runes, config: { duration },
+    dataset, registry, champion, level, items, runes: best.runes, config: { ...(p.config ?? {}), duration },
   });
   const metrics = evaluateBuild(finalUnit, target, { duration, rotation, registry });
 

@@ -749,3 +749,20 @@ test('situational context is reachable and changes the numbers', () => {
   });
   assert.ok(stacked.stats.totalOf('attackDamage') > unstacked.stats.totalOf('attackDamage'));
 });
+
+test('situational context reaches the build search', () => {
+  /*
+   * The search built every candidate unit with the window length alone and
+   * dropped the rest of the context, so a recommendation asked for at a quarter
+   * health was computed for a champion at full. Olaf is the clearest case: his
+   * passive is attack speed from missing health, so the whole build should look
+   * different.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const at = (config) => optimizeBuild({
+    engine, champion: 'olaf', target, objective: 'damage', slots: 2, beam: 2, config,
+  }).best.potentialDps;
+
+  assert.ok(at({ selfHealthPct: 0.25 }) > at({}) * 1.1,
+    'a wounded Olaf should be given a different answer from a healthy one');
+});

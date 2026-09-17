@@ -103,6 +103,13 @@ export function optimizeBuild(p) {
     locked = [], runes = [], level = 18, duration = 10, rotation,
     candidates: providedCandidates, requireBoots = true, style = 'auto',
     maxGold = Infinity,
+    /*
+     * Situational context, forwarded to every unit the search builds. The
+     * search used to construct them with the window length alone, so a
+     * caller asking for a recommendation at a quarter health got one for a
+     * champion at full.
+     */
+    config = {},
   } = p;
   const { dataset, registry } = engine;
   const obj = OBJECTIVES[objective];
@@ -126,7 +133,7 @@ export function optimizeBuild(p) {
     .filter((i) => !reserveBootsSlot || !isBoots(i));
 
   const make = (items) => new Unit({
-    dataset, registry, champion, level, items, runes, config: { duration },
+    dataset, registry, champion, level, items, runes, config: { ...config, duration },
   });
   /*
    * Weight effective health by the damage the enemy actually deals. The
