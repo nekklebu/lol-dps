@@ -784,7 +784,13 @@ async function cmdRecommend(args) {
   console.log('\ngrounding: every number above is produced by the simulator against');
   console.log(`the stated target. Objectives available: ${Object.keys(OBJECTIVES).join(', ')}.`);
   const unmodelled = engine.registry.coverage();
-  console.log(`Coverage caveat: ${unmodelled.items.modeled}/${unmodelled.items.withPassive} item ` +
+  /*
+   * Behaviour, not registration. This printed `modeled`, which counts an
+   * item whose spec only documents why it is not modelled -- so every
+   * recommendation carried a 162/162 claim while 69 of those items did
+   * nothing. `coverage` was corrected and this line was missed.
+   */
+  console.log(`Coverage caveat: ${unmodelled.items.withBehaviour}/${unmodelled.items.withPassive} item ` +
     `passives and ${unmodelled.runes.modeled}/${unmodelled.runes.total} runes have behaviour models; ` +
     'items without one contribute their stats only.');
   console.log();
