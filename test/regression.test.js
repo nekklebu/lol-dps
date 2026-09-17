@@ -411,3 +411,39 @@ test("Runaan's carries a kit's on-hit damage but not an attack modifier", () => 
   assert.ok(asheBolts < asheAlone * 1.35,
     `Ranger's Focus is an attack modifier and must not triple: ${asheAlone.toFixed(0)} -> ${asheBolts.toFixed(0)}`);
 });
+
+test('a champion casts one ability at a time', () => {
+  /*
+   * Every ready ability used to go off in the same instant. Each cast pushed
+   * the next auto-attack to `time + castTime` with Math.max, so four 0.25s
+   * casts at t=0 cost 0.25s of attack time between them instead of a full
+   * second -- and `--rotation`, documented as a priority order, could not
+   * change anything, because nothing was ever chosen over anything else.
+   */
+  const target = engine.target({ health: 20000, armor: 100, magicResist: 50, immortal: true });
+  const unit = () => engine.build({ champion: 'lux', level: 18, items: [3031, 3089] });
+
+  // One second fits one 0.25s cast plus its follow-up, not the whole kit.
+  const leadQ = engine.simulate({ unit: unit(), target, duration: 1, rotation: ['q', 'w', 'e', 'r'] });
+  const leadR = engine.simulate({ unit: unit(), target, duration: 1, rotation: ['r', 'e', 'q', 'w'] });
+  assert.notEqual(leadQ.totalDamage.toFixed(2), leadR.totalDamage.toFixed(2),
+    'rotation priority must decide what gets cast when the window is too short for everything');
+
+  // Given enough time, priority stops mattering: everything is cast either way.
+  const longQ = engine.simulate({ unit: unit(), target, duration: 10, rotation: ['q', 'w', 'e', 'r'] });
+  const longR = engine.simulate({ unit: unit(), target, duration: 10, rotation: ['r', 'e', 'q', 'w'] });
+  assert.equal(longQ.totalDamage.toFixed(2), longR.totalDamage.toFixed(2),
+    'over a long window every ability is cast regardless of priority');
+
+  // No two casts may overlap.
+  const casts = engine.simulate({ unit: unit(), target, duration: 10, rotation: ['q', 'w', 'e', 'r'] })
+    .events.filter((ev) => ev.kind === 'ability')
+    .sort((a, b) => a.time - b.time);
+  assert.ok(casts.length >= 3, `expected several casts to check, got ${casts.length}`);
+  for (let i = 1; i < casts.length; i++) {
+    const prev = engine.dataset.champions.lux.spells.find((sp) => sp.slot === casts[i - 1].slot);
+    const gap = casts[i].time - casts[i - 1].time;
+    assert.ok(gap >= (prev?.castTime ?? 0) - 1e-9,
+      `casts overlapped: ${casts[i - 1].slot} at ${casts[i - 1].time} then ${casts[i].slot} ${gap}s later`);
+  }
+});

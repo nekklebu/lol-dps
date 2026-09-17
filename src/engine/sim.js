@@ -72,6 +72,14 @@ export class Simulation {
     };
     let time = 0;
     let nextAttack = 0;
+    /*
+     * A champion casts one ability at a time. Without this clock every ready
+     * ability went off in the same instant: four casts at t=0 each pushed
+     * `nextAttack` to t+0.25 rather than to t+1.0, so a full rotation cost a
+     * quarter of the attack time it really costs, and `--rotation` could not
+     * matter because nothing ever had to be chosen over anything else.
+     */
+    let busyUntil = 0;
 
     const record = (source, amount, type) => {
       if (!(amount > 0)) return;
@@ -143,6 +151,8 @@ export class Simulation {
       const spec = abilitySpecs[slot];
       if (!spec || !(spec.hits ?? []).length) return false;
       if (spec.everyNthAttack || spec.onHitWhileActive) return false; // attack-driven
+      // Still mid-cast: this is what makes rotation priority mean anything.
+      if (time < busyUntil) return false;
       const ready = cooldowns.get(slot) ?? 0;
       if (time < ready) return false;
 
@@ -217,7 +227,10 @@ export class Simulation {
        * champion cast and attacked in the same instant, for free.
        */
       const castTime = spell?.castTime ?? 0;
-      if (castTime > 0) nextAttack = Math.max(nextAttack, time + castTime);
+      if (castTime > 0) {
+        busyUntil = time + castTime;
+        nextAttack = Math.max(nextAttack, busyUntil);
+      }
 
       // `slot` matters: Sheen arms on any cast, but Fiendhunter's Opening
       // Barrage arms only on the ultimate.
