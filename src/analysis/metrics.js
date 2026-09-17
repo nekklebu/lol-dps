@@ -1,5 +1,6 @@
 import { computeDamage, expectedDamage } from '../engine/damage.js';
 import { simulate } from '../engine/sim.js';
+import { Unit } from '../engine/unit.js';
 
 /**
  * Build-evaluation metrics.
@@ -367,6 +368,26 @@ export function survivability(unit, target, opts = {}) {
   };
 }
 
+/**
+ * A copy of a build whose situational context is resolved for a window of a
+ * different length. Ramping effects (Conqueror's stacks, Dark Harvest, any
+ * `reachableStacks` caller) are applied once at build time, so changing the
+ * window after the fact does not change them.
+ */
+function rebuildForWindow(unit, duration) {
+  if ((unit.config?.duration ?? 10) === duration) return unit;
+  return new Unit({
+    dataset: unit.dataset,
+    champion: unit.champion,
+    level: unit.level,
+    ranks: unit.ranks,
+    items: unit.items.map((i) => i.id),
+    runes: unit.runes.map((r) => r.id),
+    registry: unit.registry,
+    config: { ...unit.config, duration },
+  });
+}
+
 /* ─────────────────────────────────────────────────────── combined view */
 
 /** Gold spent on a build. */
@@ -387,8 +408,18 @@ export function evaluateBuild(unit, target, opts = {}) {
   const profile = damageProfile(unit, target, { ...opts, duration });
   const gold = buildGold(unit);
 
-  // Burst: one rotation with no cooldown repeats, the assassin-facing number.
-  const burst = potentialDamage(unit, target, { ...opts, duration: 3 });
+  /*
+   * Burst: one rotation with no cooldown repeats, the assassin-facing number.
+   *
+   * The unit is rebuilt for the shorter window rather than merely being asked
+   * for a 3-second total. Ramping effects resolve in `onBuild`, against
+   * `config.duration`, so a unit built for a ten-second fight has already
+   * banked its full stack count -- Conqueror arrived at burst scoring with all
+   * twelve stacks and won comparisons it should lose by construction, since a
+   * three-second window is exactly the case it has not yet ramped in.
+   */
+  const burstUnit = rebuildForWindow(unit, 3);
+  const burst = potentialDamage(burstUnit, target, { ...opts, duration: 3 });
 
   return {
     champion: unit.champion.name,

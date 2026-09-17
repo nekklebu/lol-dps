@@ -113,7 +113,15 @@ add({
        * At max stacks, every attack deals bonus adaptive damage, increased by
        * 1% per 1% bonus attack speed.
        */
-      onHit: ({ unit: u }) => {
+      onHit: ({ unit: u, attackIndex }) => {
+        /*
+         * Only once the stacks are actually there. Lethal Tempo gains one stack
+         * per attack, so the bonus cannot apply before the maxStacks-th attack
+         * -- a mechanical gate, not a situational one, and so it holds even at
+         * the ceiling. Firing it from the first attack handed a full-ramp bonus
+         * to three-second burst windows the rune never reaches.
+         */
+        if ((attackIndex ?? Infinity) < maxStacks) return [];
         const base = byLevel(lo, hi, u.level);
         const bonusAs = u.stats.bonusOf('attackSpeed') / u.stats.base.attackSpeedRatio;
         return [damage({
