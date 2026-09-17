@@ -47,6 +47,14 @@ export function candidateItems(dataset, registry, alias, opts = {}) {
   let magical = profile.magic >= 0.3;
   if (style === 'ad' || style === 'crit') { physical = true; magical = false; }
   else if (style === 'ap') { physical = false; magical = true; }
+  /*
+   * `hybrid` opens both halves of the shop at once. The derived filter picks a
+   * side from the kit's damage profile, which for a champion dealing 96% magic
+   * removes every attack damage item before the search begins -- so a build
+   * mixing on-hit magic with attack speed and critical strike could not be
+   * found even when it is the better one.
+   */
+  else if (style === 'hybrid') { physical = true; magical = true; }
 
   return canonicalItems(dataset).filter((i) => {
     if (i.requiredChampion) return false;

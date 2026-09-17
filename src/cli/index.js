@@ -835,7 +835,9 @@ flags
   --ranks q/w/e/r      skill ranks (default 5/5/5/3)
   --items a,b,c        items by name or id ("Infinity Edge" or 3031)
   --runes a,b          runes by name or id
-  --style ad|ap|crit   force the item pool instead of deriving it from the kit
+  --style ad|ap|crit|hybrid
+                       force the item pool instead of deriving it from the kit;
+                       hybrid opens both halves at once
   --vs-items a,b       items every enemy carries (default: none, see below)
   --gold N             cap the build's total cost
   --config k=v,...     situational context: selfHealthPct, legendStacks,

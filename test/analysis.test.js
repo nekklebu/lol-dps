@@ -825,3 +825,33 @@ test('damage aimed at other enemies never lands on a single target', () => {
   assert.ok(m.potentialBreakdown.some((r) => r.source === 'Bolts'),
     'but it belongs in the multi-target total');
 });
+
+test('hybrid opens both halves of the shop without disturbing single-type kits', () => {
+  /*
+   * The derived filter picks a side from the kit's damage profile, which for a
+   * champion dealing 96% magic removes every attack damage item before the
+   * search starts -- so Yunara, whose autos are physical and whose on-hit
+   * passive scales with attack damage, could not be given the mixed build that
+   * beats both pure ones.
+   *
+   * It stays opt-in rather than becoming the default because the filter earns
+   * its place elsewhere: see the Lux note below.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const run = (champion, style) => optimizeBuild({
+    engine, champion, target, objective: 'dps', slots: 4, beam: 3, style,
+  });
+
+  // Champions with one clear damage type are unaffected by opening both.
+  for (const champion of ['annie', 'caitlyn', 'darius']) {
+    assert.deepEqual(
+      run(champion, 'hybrid').itemNames, run(champion, 'auto').itemNames,
+      `${champion} should get the same build either way`,
+    );
+  }
+
+  // Yunara is the case it exists for, and mixing beats either pure pool.
+  const hybrid = run('yunara', 'hybrid').best.potentialDps;
+  assert.ok(hybrid > run('yunara', 'ap').best.potentialDps);
+  assert.ok(hybrid > run('yunara', 'ad').best.potentialDps);
+});
