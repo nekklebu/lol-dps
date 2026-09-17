@@ -2,7 +2,7 @@ import { CONFIDENCE } from './schema.js';
 import { ITEM_SPECS } from './items/index.js';
 import { RUNE_SPECS, UNMODELABLE_RUNES } from './runes/index.js';
 import { ABILITY_SPECS } from './abilities/index.js';
-import { ABILITY_VARIANTS } from './abilities/variants.js';
+import { ABILITY_VARIANTS, ABILITY_EXTRA_HITS } from './abilities/variants.js';
 
 const BEHAVIOUR_KEYS = [
   'onHit', 'amps', 'tick', 'onBuild', 'onAbilityHit', 'onAbilityCast', 'onDamage',
@@ -198,6 +198,19 @@ export class Registry {
     if (!spell) return null;
     const primary = spell.damageCalcs[0];
     if (!primary) return null;
+
+    /*
+     * Second casts the derived path would otherwise drop: it takes only the
+     * first calculation, so half of Lee Sin's Q and both of Akali's recasts
+     * went uncounted.
+     */
+    const extra = (ABILITY_EXTRA_HITS[alias]?.[slot] ?? []).map((h) => ({
+      calc: h.calc,
+      type: h.type,
+      instances: 1,
+      canCrit: false,
+      ...(h.variants ? { alternatives: h.variants } : {}),
+    }));
     /*
      * A transforming champion is in one form at a time, so the forms are
      * alternatives rather than additions. Potential damage is defined as the
@@ -215,7 +228,7 @@ export class Registry {
         instances: 1,
         canCrit: false,
         ...(alternatives.length ? { alternatives } : {}),
-      }],
+      }, ...extra],
       confidence: CONFIDENCE.DERIVED,
       derivedFrom: spell.damageCalcs.map((c) => c.name),
     };

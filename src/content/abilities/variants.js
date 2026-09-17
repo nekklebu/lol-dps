@@ -39,3 +39,31 @@ export const ABILITY_VARIANTS = {
   graves: { r: { Damage: ['FalloffDamage'] } },
   udyr: { q: { OnHitDamage: ['Q2TotalOnHitHPDamage'] } },
 };
+
+/**
+ * Second casts, which land *in addition to* the first rather than instead of
+ * it: Akali's recast shuriken and her ultimate's second strike, Lee Sin's
+ * Resonating Strike, Swain's Demonflare, Shaco's clone explosion.
+ *
+ * These slots have no hand spec, so the derived path takes only the first
+ * damage calculation and the rest of the ability goes uncounted. Listed here
+ * rather than added automatically, because the difference between a second cast
+ * and an alternative casting is not in the data: taking every calculation on a
+ * spell would double-count Renekton's empowered strike, and taking only the
+ * first loses half of Lee Sin's Q.
+ *
+ * `variants` on an entry names alternatives of that same extra hit -- Akali's
+ * second ultimate cast scales with the target's missing health, so its maximum
+ * belongs to the ceiling in the same way an empowered strike does.
+ */
+export const ABILITY_EXTRA_HITS = {
+  akali: {
+    e: [{ calc: 'E2DamageCalc', type: 'magic' }],
+    r: [{ calc: 'Cast2DamageMin', type: 'magic', variants: ['Cast2DamageMax'] }],
+  },
+  leesin: {
+    q: [{ calc: 'RecastDamage', type: 'physical', variants: ['EmpoweredDamage'] }],
+  },
+  swain: { r: [{ calc: 'DemonflareDamageTotal', type: 'magic' }] },
+  shaco: { r: [{ calc: 'ExplosionTotalDamage', type: 'magic' }] },
+};
