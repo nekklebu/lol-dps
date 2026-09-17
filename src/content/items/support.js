@@ -1,4 +1,5 @@
 import { defineItem, damage, isRanged } from '../schema.js';
+import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
  * Remaining Summoner's Rift items: utility, support, tank, and the handful of
@@ -31,7 +32,7 @@ add({
        * configurable and defaults to 6 attacks.
        */
       onHit: ({ unit: u, attackIndex }) => {
-        const every = u.config?.energizedInterval ?? 6;
+        const every = u.config?.energizedInterval ?? ENGINE_ASSUMPTIONS.energizedAttacks;
         if (attackIndex % every !== 0) return [];
         return [damage({
           amount: dv.BonusDamage, type: 'magic', source: 'Sharpshooter',

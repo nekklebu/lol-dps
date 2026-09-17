@@ -36,6 +36,18 @@ export const ENGINE_ASSUMPTIONS = {
    */
   minutesAtLevel: (level) => Math.max(0, ((level - 1) / 17) * 30),
 
+  /**
+   * Attacks needed to charge an Energized proc.
+   *
+   * Energized runs on a stack system -- Statikk Shiv grants nine bonus stacks
+   * per attack, implying a threshold -- but neither the threshold nor the base
+   * rate appears anywhere in the item data, so this is an assumption. It sets
+   * how often Stormrazor, Rapid Firecannon, Statikk Shiv and Voltaic Cyclosword
+   * proc, which is most of what those four items do, and it was a bare literal
+   * repeated across five files. Override with `config.energizedInterval`.
+   */
+  energizedAttacks: 6,
+
   /** Resistance -> damage multiplier, including the negative-resistance branch. */
   resistMultiplier: (r) => (r >= 0 ? 100 / (100 + r) : 2 - 100 / (100 - r)),
 };

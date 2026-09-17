@@ -1,4 +1,5 @@
 import { defineItem, damage, isRanged } from '../schema.js';
+import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
  * Extended item specs.
@@ -333,7 +334,7 @@ add({
        * attacks; Electroshock grants extra stacks, shortening it in practice.
        */
       onHit: ({ unit: u, attackIndex }) => {
-        const every = u.config?.energizedInterval ?? 6;
+        const every = u.config?.energizedInterval ?? ENGINE_ASSUMPTIONS.energizedAttacks;
         if (attackIndex % every !== 0) return [];
         return [damage({
           amount: dv.ChainDamage, type: 'magic', source: 'Electrospark',

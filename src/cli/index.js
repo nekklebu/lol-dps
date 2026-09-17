@@ -3,6 +3,7 @@ import { createEngine, loadDataset } from '../index.js';
 import { buildDataset } from '../data/build-dataset.js';
 import { verify } from '../../tools/verify.js';
 import { isMain } from '../data/util.js';
+import { ENGINE_ASSUMPTIONS } from '../engine/constants.js';
 import { printAudit } from './audit.js';
 import { inactiveConditions, exclusiveConflicts } from './conditions.js';
 import { resolveCanonicalItem } from '../data/items-view.js';
@@ -337,6 +338,21 @@ async function cmdCoverage(args) {
   }
   console.log(`  runes modelled                ${c.runes.modeled}/${c.runes.total}` +
     ` (${pct(c.runes.modeled, c.runes.total)}%)\n`);
+  /*
+   * The engine's declared assumptions. `constants.js` says this command
+   * lists them, so that it does. These are the values Riot does not publish
+   * anywhere and the model therefore chooses -- the places where a number
+   * is mine rather than theirs, which is exactly what a reader auditing
+   * this needs to see.
+   */
+  console.log('\nEngine assumptions (not present in Riot data):');
+  for (const [k, v] of Object.entries(ENGINE_ASSUMPTIONS)) {
+    if (typeof v === 'function') continue;
+    console.log(`  ${pad(k, 28)} ${v}`);
+  }
+  console.log(`  ${pad('attack uptime floors', 28)} ranged 0.20 / melee 0.35, ceiling 0.95`);
+  console.log(`  ${pad('AoE target anchor', 28)} 2.5 targets at 250 radius`);
+
 
   if (args.flags.list) {
     console.log('Unmodelled champions:\n  ' + c.champions.unmodeled.join(', ') + '\n');

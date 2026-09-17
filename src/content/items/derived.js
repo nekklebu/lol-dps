@@ -1,4 +1,5 @@
 import { defineItem, damage, isRanged, conditionOn } from '../schema.js';
+import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
  * Items whose passive damage is read from Riot's own formula ASTs.
@@ -161,7 +162,7 @@ const energized = (id, name, calcName, type, source) => add({
        * configurable and defaults to six attacks. The damage itself is exact.
        */
       onHit: ({ unit: u, attackIndex }) => {
-        const every = u.config?.energizedInterval ?? 6;
+        const every = u.config?.energizedInterval ?? ENGINE_ASSUMPTIONS.energizedAttacks;
         if (attackIndex % every !== 0) return [];
         const v = u.itemDamage(id, calcName);
         return v > 0 ? [damage({ amount: v, type, source })] : [];
@@ -180,7 +181,7 @@ add({
   build(unit, dv) {
     return {
       onHit: ({ unit: u, attackIndex }) => {
-        const every = u.config?.energizedInterval ?? 6;
+        const every = u.config?.energizedInterval ?? ENGINE_ASSUMPTIONS.energizedAttacks;
         if (attackIndex % every !== 0) return [];
         return [damage({
           amount: dv.BonusDamage, type: 'magic', source: 'Sharpshooter',

@@ -1,4 +1,5 @@
 import { defineItem, damage, isRanged, atCeiling, conditionOn, CONFIDENCE } from '../schema.js';
+import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
  * Item behaviour specs.
@@ -445,7 +446,7 @@ add({
        * and defaults to 6 attacks.
        */
       onHit: ({ target, attackIndex, unit: u }) => {
-        const every = u.config?.energizedInterval ?? 6;
+        const every = u.config?.energizedInterval ?? ENGINE_ASSUMPTIONS.energizedAttacks;
         if (attackIndex % every !== 0) return [];
         return [damage({
           amount: target.currentHealth * pct,
