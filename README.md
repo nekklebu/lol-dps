@@ -10,8 +10,29 @@ fails loudly when a patch invalidates something.
 
 ```bash
 npm run data                       # build the dataset from the current patch
+npm run ui                         # comparison UI on http://localhost:5173
 node src/cli/index.js sim caitlyn --items "Infinity Edge,Blade of The Ruined King"
 ```
+
+## The UI
+
+`npm run ui` serves a comparison board: builds side by side, a scoreboard of
+potential damage, realised DPS, burst and survivability, and the keystone table.
+Change an item, a rune or the fight length and every figure recomputes.
+
+It runs this engine, not a copy of it. The page imports the same modules the CLI
+imports and evaluates them in a worker, so there is no second model to keep in
+sync -- which is why nothing under `src/engine`, `src/content` or `src/analysis`
+may import `node:` anything.
+
+The server maps `/src/...` to the working tree and `/dataset.json` to the newest
+built patch, so the page always runs the code and the data on disk right now:
+`npm run data`, reload, and it is on the new patch. That is the reason it is a
+local server rather than a hosted page -- a hosted copy pins a dataset, and a
+pinned dataset is wrong the moment Riot ships.
+
+`node tools/build-ui.js <dir>` stages the same page as a static bundle, for when
+a snapshot needs to go somewhere else.
 
 ---
 

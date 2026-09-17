@@ -8,6 +8,7 @@
   },
   "scripts": {
     "data": "node src/data/build-dataset.js",
+    "ui": "node tools/serve-ui.js",
     "test": "node --test \"test/*.test.js\"",
     "verify": "node tools/verify.js"
   },
