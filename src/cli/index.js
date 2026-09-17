@@ -603,7 +603,9 @@ async function cmdOptimize(args) {
     beam: num(args.flags.beam, 4),
     level: num(args.flags.level, 18),
     duration: num(args.flags.duration, 10),
+    style: args.flags.style ?? 'auto',
     rotation: list(args.flags.rotation).length ? list(args.flags.rotation) : undefined,
+    style: args.flags.style ?? 'auto',
   });
 
   if (args.flags.json) { console.log(JSON.stringify(res, null, 2)); return; }
@@ -627,6 +629,7 @@ async function cmdRecommend(args) {
     level: num(args.flags.level, 18),
     duration: num(args.flags.duration, 10),
     rotation: list(args.flags.rotation).length ? list(args.flags.rotation) : undefined,
+    style: args.flags.style ?? 'auto',
   });
 
   if (args.flags.json) { console.log(JSON.stringify(res, null, 2)); return; }
@@ -696,6 +699,7 @@ flags
   --ranks q/w/e/r      skill ranks (default 5/5/5/3)
   --items a,b,c        items by name or id ("Infinity Edge" or 3031)
   --runes a,b          runes by name or id
+  --style ad|ap|crit   force the item pool instead of deriving it from the kit
   --duration N         seconds to simulate (default 10)
   --rotation q,w,e,r   ability priority order
   --no-auto            abilities only, no auto-attacks
@@ -765,6 +769,7 @@ async function cmdKeystones(args) {
     const res = optimizeBuild({
       engine, champion: alias, target, objective,
       slots: num(args.flags.slots, 6), beam: num(args.flags.beam, 3), level, duration, rotation,
+      style: args.flags.style ?? 'auto',
     });
     items = res.items;
     itemNote = `optimizer's ${objective} build`;

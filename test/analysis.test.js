@@ -260,3 +260,22 @@ test('every purchase reports what it gained, and zero means a dead slot', () => 
       'a zero-gain slot on a magic build should coincide with fully stripped MR');
   }
 });
+
+test('style forces the item pool instead of deriving it from the kit', () => {
+  const ap = candidateItems(engine.dataset, engine.registry, 'yunara', { style: 'ap' });
+  const ad = candidateItems(engine.dataset, engine.registry, 'yunara', { style: 'ad' });
+  const crit = candidateItems(engine.dataset, engine.registry, 'yunara', { style: 'crit' });
+  const has = (pool, stat) => pool.some((i) => i.stats[stat]);
+
+  // Yunara deals ~96% magic damage, so the derived pool holds no AD items at
+  // all; the override is the only way to ask what her AD build would look like.
+  const auto = candidateItems(engine.dataset, engine.registry, 'yunara');
+  assert.ok(!auto.some((i) => i.stats.critChance), 'derived pool has no crit items');
+  assert.ok(has(ad, 'attackDamage'), 'ad pool must contain attack damage');
+  assert.ok(has(crit, 'critChance'), 'crit pool must contain crit');
+  assert.ok(has(ap, 'abilityPower'), 'ap pool must contain ability power');
+
+  // crit narrows further than ad: a pure-lethality item is an assassin buy.
+  const lethalityOnly = (i) => i.stats.lethality && !i.stats.critChance;
+  assert.ok(!crit.some(lethalityOnly), 'crit pool excludes lethality-only items');
+});

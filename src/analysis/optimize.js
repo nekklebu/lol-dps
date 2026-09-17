@@ -32,10 +32,21 @@ export { OBJECTIVES, validateRunePage };
  * does not get offered crit items, because crit cannot apply to that damage.
  */
 export function candidateItems(dataset, registry, alias, opts = {}) {
-  const { includeDefensive = true, minGold = 800, level = 18 } = opts;
+  const { includeDefensive = true, minGold = 800, level = 18, style = 'auto' } = opts;
   const profile = championDamageProfile(dataset, registry, alias, { level });
-  const physical = profile.physical >= 0.4;
-  const magical = profile.magic >= 0.3;
+
+  /*
+   * Which halves of the shop are open. Normally this follows the kit's own
+   * damage profile, because an AD item is useless to a kit that deals no
+   * physical damage. `style` overrides that to answer the other question --
+   * "what would the AD build actually look like" -- which the derived filter
+   * cannot express, since for a 96%-magic kit it removes every AD item before
+   * the search begins.
+   */
+  let physical = profile.physical >= 0.4;
+  let magical = profile.magic >= 0.3;
+  if (style === 'ad' || style === 'crit') { physical = true; magical = false; }
+  else if (style === 'ap') { physical = false; magical = true; }
 
   return canonicalItems(dataset).filter((i) => {
     if (i.requiredChampion) return false;
@@ -56,6 +67,15 @@ export function candidateItems(dataset, registry, alias, opts = {}) {
           && !physical && !s.abilityPower) return false;
       if ((s.abilityPower || s.flatMagicPen || s.percentMagicPen)
           && !magical && !s.attackDamage) return false;
+      /*
+       * `crit` narrows further to what a crit carry actually buys: the item has
+       * to carry crit itself, or the attack damage and attack speed that crit
+       * multiplies. Lethality and armour penetration are AD but belong to the
+       * assassin build, and would otherwise fill the slots.
+       */
+      if (style === 'crit'
+        && !(s.critChance || s.attackDamage || s.attackSpeedPct)) return false;
+      if (style === 'crit' && !s.critChance && (s.lethality || s.percentArmorPen)) return false;
       return true;
     }
     return includeDefensive && !!defensive;
@@ -81,13 +101,13 @@ export function optimizeBuild(p) {
   const {
     engine, champion, target, objective = 'damage', slots = 6, beam = 4,
     locked = [], runes = [], level = 18, duration = 10, rotation,
-    candidates: providedCandidates, requireBoots = true,
+    candidates: providedCandidates, requireBoots = true, style = 'auto',
   } = p;
   const { dataset, registry } = engine;
   const obj = OBJECTIVES[objective];
   if (!obj) throw new Error(`Unknown objective "${objective}". Have: ${Object.keys(OBJECTIVES).join(', ')}`);
 
-  const all = providedCandidates ?? candidateItems(dataset, registry, champion, { level });
+  const all = providedCandidates ?? candidateItems(dataset, registry, champion, { level, style });
 
   /*
    * Boots occupy a slot of their own. Every real build buys exactly one pair,
