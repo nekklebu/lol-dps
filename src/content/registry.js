@@ -218,9 +218,19 @@ export class Registry {
      * it; `alternatives` carries the other so the evaluator can take the
      * maximum rather than summing or ignoring it.
      */
-    const alternatives = spell.damageCalcs
-      .filter((c) => c.formVariantOf === primary.name)
-      .map((c) => c.name);
+    /*
+     * Declared variants apply to derived slots too. Most champions with an
+     * empowered casting have no hand spec for that slot, so applying the table
+     * only to hand specs left Evelynn, Fizz, Kayn and Aatrox exactly as they
+     * were.
+     */
+    const declaredAlts = ABILITY_VARIANTS[alias]?.[slot]?.[primary.name] ?? [];
+    const alternatives = [
+      ...spell.damageCalcs
+        .filter((c) => c.formVariantOf === primary.name)
+        .map((c) => c.name),
+      ...declaredAlts,
+    ];
     return {
       hits: [{
         calc: primary.name,

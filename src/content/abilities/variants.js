@@ -38,6 +38,28 @@ export const ABILITY_VARIANTS = {
   },
   graves: { r: { Damage: ['FalloffDamage'] } },
   udyr: { q: { OnHitDamage: ['Q2TotalOnHitHPDamage'] } },
+
+  /*
+   * LeBlanc's ultimate mimics whichever ability she cast last, so the four
+   * mimicked payloads are alternatives of one another. Heimerdinger's upgrades
+   * one turret ability per cast, which is the same shape.
+   */
+  leblanc: { r: { RQ1Damage: ['RWDamage', 'RE1Damage', 'RE2Damage'] } },
+  heimerdinger: { r: { QUltDamage: ['QUltDamageBeam', 'WUltDamage', 'WUltTotalDamage', 'EUltDamage'] } },
+
+  /* Ferocity, held casts and elemental choices: one resolution per cast. */
+  rengar: { q: { QTotalDamage: ['EmpoweredQTotalDamage'] } },
+  pantheon: { q: { HoldDamageCalc: ['TapDamageCalc', 'EmpoweredDamageCalc'] } },
+  qiyana: { r: { Damage: ['MissingHealthDamageRock'] } },
+  ziggs: { r: { EmpoweredDamage: ['BlastDamage'] } },
+
+  /*
+   * Terrain bonuses. Hitting a wall replaces the ordinary result rather than
+   * adding to it, so these are the empowered value of the same cast.
+   */
+  zeri: { w: { TotalDamage: ['WallDamage'] } },
+  briar: { e: { Damage: ['WallHitDamage'] } },
+  gnar: { r: { Damage: ['WallDamage'] } },
 };
 
 /**
@@ -66,4 +88,7 @@ export const ABILITY_EXTRA_HITS = {
   },
   swain: { r: [{ calc: 'DemonflareDamageTotal', type: 'magic' }] },
   shaco: { r: [{ calc: 'ExplosionTotalDamage', type: 'magic' }] },
+  /* A delayed explosion and a lingering zone, both on top of the first hit. */
+  sylas: { q: [{ calc: 'ExplosionDamage', type: 'magic' }] },
+  irelia: { r: [{ calc: 'ZoneDamage', type: 'magic' }] },
 };
