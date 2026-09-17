@@ -663,3 +663,51 @@ test('attack speed always moves the ceiling, at every window length', async () =
       `${duration}s: attack speed must beat magic penetration on a 7%-magic kit`);
   }
 });
+
+test('a proc on a cooldown lands once per cooldown, not once per trigger', () => {
+  /*
+   * Bastionbreaker's Shaped Charge has a twenty second cooldown, published as a
+   * `Cooldown` data value. The ability hook fired every effect on every ability
+   * that landed, under a comment asserting "the cooldown-gated ones gate
+   * themselves" -- they do not -- so a four-ability rotation produced four
+   * procs of a passive that can produce one in twenty seconds.
+   *
+   * The gate is keyed on the damage instance rather than the item, because one
+   * item's published cooldown governs one named part of it and not the rest. A
+   * hydra's Cleave is its passive splash on every attack while the Crescent
+   * beside it is on a cooldown; Blade of the Ruined King's fifteen seconds
+   * belong to Clawing Shadows, a slow that deals no damage whatsoever. Those
+   * on-hits must keep firing every attack.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const itemId = (name) => Object.values(engine.dataset.items)
+    .filter((i) => i.name === name && i.id < 100000)
+    .sort((a, b) => a.id - b.id)[0].id;
+
+  const rowsFor = (items, match) => evaluateBuild(
+    engine.build({ champion: 'kled', level: 18, items }), target,
+    { duration: 10, registry: engine.registry },
+  ).potentialBreakdown.filter((r) => match.test(r.source));
+
+  const charge = rowsFor([itemId('Bastionbreaker'), 3031], /Shaped Charge/);
+  assert.equal(charge.length, 1,
+    `Shaped Charge should appear once in ten seconds, got ${charge.length}`);
+
+  // A twenty second cooldown cannot fire twice as often in twice the window.
+  const once = charge[0].total;
+  const longer = evaluateBuild(
+    engine.build({ champion: 'kled', level: 18, items: [itemId('Bastionbreaker'), 3031] }),
+    target, { duration: 40, registry: engine.registry },
+  ).potentialBreakdown.filter((r) => /Shaped Charge/.test(r.source))
+    .reduce((n, r) => n + r.total, 0);
+  assert.ok(longer > once && longer <= once * 3.5,
+    `40s should fit about three procs, not one per ability: ${once} -> ${longer}`);
+
+  // The ungated half of a mixed item must be untouched.
+  const cleave = rowsFor([itemId('Ravenous Hydra')], /^Cleave$/);
+  assert.ok(cleave.length === 1 && cleave[0].total > 0,
+    'a hydra cleaves on every attack; its cooldown belongs to the Crescent');
+  const mist = rowsFor([itemId('Blade of The Ruined King')], /Mist/);
+  assert.ok(mist.length === 1 && mist[0].total > 0,
+    "Mist's Edge is an on-hit; the published cooldown belongs to Clawing Shadows");
+});

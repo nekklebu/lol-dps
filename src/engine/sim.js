@@ -73,6 +73,21 @@ export class Simulation {
     let time = 0;
     let nextAttack = 0;
     /*
+     * When each cooldown-gated proc may land again, keyed by the damage's own
+     * source. Per source rather than per item because one item emits both: a
+     * hydra's Cleave is ungated and the Crescent beside it is not.
+     */
+    const procReady = new Map();
+    const procIsReady = (d, fallback, at) => {
+      const icd = d.internalCooldown ?? 0;
+      if (!(icd > 0)) return true;
+      const key = `${d.source ?? fallback}|${d.type}`;
+      const ready = procReady.get(key);
+      if (ready !== undefined && at < ready - 1e-9) return false;
+      procReady.set(key, at + icd);
+      return true;
+    };
+    /*
      * A champion casts one ability at a time. Without this clock every ready
      * ability went off in the same instant: four casts at t=0 each pushed
      * `nextAttack` to t+0.25 rather than to t+1.0, so a full rotation cost a
@@ -217,7 +232,10 @@ export class Simulation {
         for (const e of unit.effects) {
           if (!e.onAbilityHit) continue;
           const out = e.onAbilityHit({ unit, target, time, source: label }) ?? [];
-          for (const d of out) deal({ ...d, source: d.source ?? e.name });
+          for (const d of out) {
+            if (!procIsReady(d, e.name, time)) continue;
+            deal({ ...d, source: d.source ?? e.name });
+          }
         }
       }
       /*
@@ -275,6 +293,7 @@ export class Simulation {
           // target, so a bolt fired at an additional enemy reaches nobody.
           if (d.extraTargetsOnly) continue;
           for (let i = 0; i < repeats; i++) {
+            if (!procIsReady(d, e.name, time)) break;
             deal({ ...d, source: d.source ?? e.name });
           }
         }

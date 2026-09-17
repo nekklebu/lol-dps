@@ -72,6 +72,25 @@ export function potentialDamage(unit, target, opts = {}) {
   const critChance = unit.stats.totalOf('critChance');
 
   /*
+   * A cooldown-gated proc lands once, then not again until its cooldown is up.
+   *
+   * Nothing enforced this: the comment on the ability hook said "the
+   * cooldown-gated ones gate themselves" and they do not. Fourteen items were
+   * firing a timed proc on every single attack or cast -- Umbral Glaive's
+   * ninety second Blackout eleven times in ten seconds, Hextech Gunblade's
+   * sixty second bolt eleven times, Bastionbreaker's twenty second Shaped
+   * Charge once per ability that landed.
+   */
+  const nextReady = new Map();
+  const ready = (key, time, icd) => {
+    if (!(icd > 0)) return true;
+    const at = nextReady.get(key);
+    if (at !== undefined && time < at - 1e-9) return false;
+    nextReady.set(key, time + icd);
+    return true;
+  };
+
+  /*
    * Extra targets granted by the build, needed before the ability loop because
    * attack-driven abilities are on-hit effects and reach them too.
    */
@@ -192,9 +211,10 @@ export function potentialDamage(unit, target, opts = {}) {
             unit, target, time: c.time, source: slotLabel, ceiling: true,
           }) ?? [];
           for (const d of out) {
+            const k = `${d.source ?? e.name}|${d.type}`;
+            if (!ready(k, c.time, d.internalCooldown)) continue;
             const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, c.time) * c.weight;
             if (!(v > 0)) continue;
-            const k = `${d.source ?? e.name}|${d.type}`;
             const cur = byKey.get(k) ?? { sum: 0, n: 0 };
             cur.sum += v; cur.n += c.weight;
             byKey.set(k, cur);
@@ -263,9 +283,10 @@ export function potentialDamage(unit, target, opts = {}) {
         unit, target, time: a.time, attackIndex: a.index, ceiling: true,
       }) ?? [];
       for (const d of out) {
+        const key = `${d.source ?? e.name}|${d.type}|${d.extraTargetsOnly ? 'aoe' : 'st'}`;
+        if (!ready(key, a.time, d.internalCooldown)) continue;
         const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, a.time) * a.weight;
         if (!(v > 0)) continue;
-        const key = `${d.source ?? e.name}|${d.type}|${d.extraTargetsOnly ? 'aoe' : 'st'}`;
         byKey.set(key, (byKey.get(key) ?? 0) + v);
       }
     }

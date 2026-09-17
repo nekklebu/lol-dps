@@ -114,8 +114,26 @@ export function damage({
    * instance at the call site did nothing until it was named here.
    */
   extraTargetsOnly = false,
+  /*
+   * Seconds this particular damage must wait before it can land again.
+   *
+   * It belongs on the damage instance rather than the effect, because an item's
+   * published `Cooldown` governs one named part of it and not the rest. A
+   * hydra's Cleave is its passive splash on every attack while the Crescent
+   * beside it is on a ten second cooldown; Blade of the Ruined King's fifteen
+   * seconds belong to Clawing Shadows, a slow that deals no damage at all, and
+   * gating Mist's Edge with it would be wrong twice over. Gating by item would
+   * be wrong in both directions.
+   *
+   * Riot publishes the number as a `Cooldown` data value; it is read from there
+   * rather than typed in, so a balance change follows automatically.
+   */
+  internalCooldown = 0,
 }) {
-  return { amount, type, source, canCrit, appliesOnHit, tags, extraTargetsOnly };
+  return {
+    amount, type, source, canCrit, appliesOnHit, tags, extraTargetsOnly,
+    internalCooldown,
+  };
 }
 
 /** Helper: read a data value with a clear error if the name has gone away. */
