@@ -144,6 +144,27 @@ export const atCeiling = (ctx) => ctx?.ceiling === true;
  */
 export const conditionOn = (unit, key) => unit.config?.[key] ?? unit.config?.ceiling === true;
 
+/**
+ * A rune's own condition, which is assumed met unless explicitly disabled.
+ *
+ * A rune is a deliberate choice about how a fight will go: you take Dark
+ * Harvest to execute, Hail of Blades for its opening window, Cheap Shot against
+ * a team that immobilises. Gating those on the ceiling flag scored every
+ * conditional keystone at exactly zero in the realised numbers, so a DPS
+ * ranking could only ever return the unconditional ones -- Hail of Blades has
+ * the best burst of any keystone and could never win a DPS comparison.
+ *
+ * Mechanical limits are not conditions and still apply: cooldowns, stack
+ * accrual and per-attack indexes stay real, so a rune still cannot fire more
+ * often than the game allows it to.
+ *
+ * Pass `{ <key>: false }` in config to model the case where it does not connect.
+ */
+export const runeActive = (ctxOrUnit, key) => {
+  const config = ctxOrUnit?.config ?? ctxOrUnit?.unit?.config ?? null;
+  return config?.[key] !== false;
+};
+
 /** Ranged vs melee, which many item passives branch on. */
 export function isRanged(unit) {
   return (unit.champion.stats.attackRange ?? 0) > 300;

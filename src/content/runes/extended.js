@@ -1,4 +1,4 @@
-import { defineRune, damage, isRanged, atCeiling, conditionOn } from '../schema.js';
+import { defineRune, damage, isRanged, runeActive } from '../schema.js';
 import { parse, tryParse, byLevel, offCooldown, adaptiveType, ADAPTIVE_AP_PER_AD } from './core.js';
 
 /**
@@ -79,11 +79,11 @@ add({
     return {
       onBuild(u) {
         // The burst window is short; enable it explicitly rather than assuming it.
-        if (conditionOn(u, 'hailOfBladesActive')) u.stats.add('attackSpeedPct', asBonus);
+        if (runeActive(u, 'hailOfBladesActive')) u.stats.add('attackSpeedPct', asBonus);
       },
       onHit: (ctx) => {
         const { unit: u, attackIndex } = ctx;
-        if (!atCeiling(ctx) && !u.config?.hailOfBladesActive) return [];
+        if (!runeActive(ctx, 'hailOfBladesActive')) return [];
         if (attackIndex > attacks) return [];
         return [damage({
           amount: byLevel(lo, hi, u.level)
@@ -124,7 +124,7 @@ add({
       onHit: (ctx) => {
         const { unit: u } = ctx;
         if (u.state.counters.get('predator')) return [];
-        if (!atCeiling(ctx) && !u.config?.predatorActive) return [];
+        if (!runeActive(ctx, 'predatorActive')) return [];
         u.state.counters.set('predator', 1);
         return [damage({
           amount: byLevel(lo, hi, u.level)
@@ -150,7 +150,7 @@ add({
       /** Requires immobilising a champion, so it is off unless declared. */
       onHit: (ctx) => {
         const { unit: u, time } = ctx;
-        if (!atCeiling(ctx) && !u.config?.immobilisedTarget) return [];
+        if (!runeActive(ctx, 'immobilisedTarget')) return [];
         if (!offCooldown(u, 'aftershock', time, cd)) return [];
         return [damage({
           amount: byLevel(lo, hi, u.level)
@@ -199,7 +199,7 @@ add({
       /** Requires gaining a shield, so it is conditional on the build. */
       onHit: (ctx) => {
         const { unit: u } = ctx;
-        if (!atCeiling(ctx) && !u.config?.shieldActive) return [];
+        if (!runeActive(ctx, 'shieldActive')) return [];
         return [damage({
           amount: byLevel(lo, hi, u.level)
             + u.stats.bonusOf('maxHealth') * (hpRatio / 100),
@@ -291,7 +291,7 @@ add({
     return {
       /** Only active in the river, so it is off unless declared. */
       onBuild(u) {
-        if (!conditionOn(u, 'inRiver')) return;
+        if (!runeActive(u, 'inRiver')) return;
         const force = byLevel(lo, hi, u.level);
         if (adaptiveType(u) === 'physical') u.stats.add('attackDamage', force);
         else u.stats.add('abilityPower', force * ADAPTIVE_AP_PER_AD);

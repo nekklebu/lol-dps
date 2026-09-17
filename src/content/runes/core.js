@@ -1,4 +1,5 @@
-import { defineRune, damage, isRanged, atCeiling } from '../schema.js';
+import { defineRune, damage, isRanged, runeActive } from '../schema.js';
+import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
  * Rune behaviour specs.
@@ -170,7 +171,8 @@ add({
       onHit: (ctx) => {
         const { unit: u, target, time } = ctx;
         const hpPct = target.maxHealth > 0 ? target.currentHealth / target.maxHealth : 1;
-        if (!atCeiling(ctx) && hpPct >= threshold / 100) return [];
+        // Assumed executable: that is what the rune is taken for.
+        if (!runeActive(ctx, 'darkHarvestExecutable') && hpPct >= threshold / 100) return [];
         if (!offCooldown(u, 'darkHarvest', time, cd)) return [];
         const souls = u.config?.darkHarvestSouls ?? 0;
         const amount = base + perSoul * souls
@@ -248,7 +250,7 @@ add({
     return {
       onHit: (ctx) => {
         const { unit: u, time } = ctx;
-        if (!atCeiling(ctx) && !u.config?.suddenImpactActive) return [];
+        if (!runeActive(ctx, 'suddenImpactActive')) return [];
         if (!offCooldown(u, 'suddenImpact', time, cd)) return [];
         return [damage({
           amount: byLevel(lo, hi, u.level), type: 'true', source: 'Sudden Impact',
@@ -269,7 +271,7 @@ add({
       /** Requires the target to be impaired; off unless the caller says so. */
       onHit: (ctx) => {
         const { unit: u, time } = ctx;
-        if (!atCeiling(ctx) && !u.config?.targetImpaired) return [];
+        if (!runeActive(ctx, 'targetImpaired')) return [];
         if (!offCooldown(u, 'cheapShot', time, cd)) return [];
         return [damage({ amount: byLevel(lo, hi, u.level), type: 'true', source: 'Cheap Shot' })];
       },
@@ -305,7 +307,7 @@ add({
       'amp and threshold');
     return {
       amps: (ctx) => {
-        if (atCeiling(ctx)) return [pct / 100];
+        if (runeActive(ctx, 'coupDeGraceInRange')) return [pct / 100];
         const hpPct = ctx.target.maxHealth > 0
           ? ctx.target.currentHealth / ctx.target.maxHealth : 1;
         return hpPct < threshold / 100 ? [pct / 100] : [];
@@ -324,7 +326,7 @@ add({
       'amp and threshold');
     return {
       amps: (ctx) => {
-        if (atCeiling(ctx)) return [pct / 100];
+        if (runeActive(ctx, 'cutDownInRange')) return [pct / 100];
         const hpPct = ctx.target.maxHealth > 0
           ? ctx.target.currentHealth / ctx.target.maxHealth : 1;
         return hpPct > threshold / 100 ? [pct / 100] : [];
@@ -343,8 +345,8 @@ add({
       rune, /below (\d+)% health[\s\S]*?Max damage gained at (\d+)% health/i, 'health window');
     return {
       amps: (ctx) => {
-        // A ceiling takes the maximum of the range, reached at low health.
-        if (atCeiling(ctx)) return [hi / 100];
+        // Takes the maximum of the range, reached at low health.
+        if (runeActive(ctx, 'lastStandInRange')) return [hi / 100];
         const hpPct = ctx.unit.config?.selfHealthPct ?? 1;
         if (hpPct >= startPct / 100) return [];
         const t = Math.min(1, (startPct / 100 - hpPct) / ((startPct - maxPct) / 100));
@@ -421,7 +423,9 @@ add({
        * per-tier values are read from the rune's own table.
        */
       onBuild(u) {
-        const minutes = u.config?.gameMinutes ?? 0;
+        // Defaults to the clock implied by the champion's level: a rune bought
+        // for late-game scaling must not be scored as though the game just began.
+        const minutes = u.config?.gameMinutes ?? ENGINE_ASSUMPTIONS.minutesAtLevel(u.level);
         const tier = Math.floor(minutes / 10);
         if (tier < 1) return;
         const rows = [...flatten(rune.longDesc).matchAll(/(\d+) min:\s*\+?\s*(\d+) AP or (\d+) AD/gi)];
