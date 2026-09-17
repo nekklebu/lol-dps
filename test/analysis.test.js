@@ -903,3 +903,42 @@ test('a larger candidate pool never produces a worse build', () => {
     }
   }
 });
+
+test('a build never holds two items from one exclusivity group', () => {
+  /*
+   * Riot caps each item group with `mMaxGroupOwnable`. The armour-penetration
+   * family -- Terminus, Lord Dominik's Regards, Mortal Reminder, Black Cleaver,
+   * Last Whisper, Serylda's Grudge -- shares one capped at a single item, which
+   * their tooltips call Fatality.
+   *
+   * None of it was extracted, so the search paired them freely and recommended
+   * builds that cannot be bought. Every recommendation is checked rather than
+   * that one family, because the same cap governs 307 other groups.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+
+  // The family exists and is capped, or the rest of this proves nothing.
+  const named = (n) => Object.values(engine.dataset.items)
+    .filter((i) => i.name === n && i.id < 100000).sort((a, b) => a.id - b.id)[0];
+  const shared = named('Terminus').itemGroups.filter((g) => g.max === 1)
+    .map((g) => g.group)
+    .filter((g) => named("Lord Dominik's Regards").itemGroups.some((h) => h.group === g));
+  assert.ok(shared.length > 0, 'Terminus and Lord Dominik share a capped group');
+
+  for (const champion of ['yunara', 'caitlyn', 'darius']) {
+    for (const objective of ['damage', 'dps', 'burst']) {
+      const r = optimizeBuild({
+        engine, champion, target, objective, slots: 6, beam: 3,
+      });
+      const held = new Map();
+      for (const id of r.items) {
+        for (const { group, max } of engine.dataset.items[id].itemGroups ?? []) {
+          const n = (held.get(group) ?? 0) + 1;
+          held.set(group, n);
+          assert.ok(n <= max,
+            `${champion}/${objective} holds ${n} of group ${group}, which allows ${max}`);
+        }
+      }
+    }
+  }
+});

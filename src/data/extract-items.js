@@ -52,6 +52,27 @@ export async function extractItems(patch) {
     getJSON(cdragon.itemsBin(patch.cdragon), { label: 'items.cdtb.bin.json' }),
   ]);
   const cdById = new Map(cdItems.map((i) => [i.id, i]));
+
+  /*
+   * Mutually exclusive item families. Riot lists each item's groups in
+   * `mItemGroups` and caps each group with `mMaxGroupOwnable`: Terminus, Lord
+   * Dominik's Regards, Mortal Reminder, Black Cleaver, Last Whisper and
+   * Serylda's Grudge all share the LastWhisper group at one, which is the
+   * Fatality keyword on their tooltips.
+   *
+   * None of this was extracted, so the optimizer paired them and recommended
+   * builds that cannot be bought. `Default` carries no cap and is unlimited, as
+   * are the groups that omit the field.
+   */
+  const groupLimits = {};
+  for (const [key, value] of Object.entries(bin)) {
+    if (value?.__type !== 'ItemGroup') continue;
+    const limit = value.mMaxGroupOwnable;
+    if (limit === undefined) continue;
+    groupLimits[key.split('/').pop()] = limit;
+    if (value.mItemGroupID) groupLimits[value.mItemGroupID] = limit;
+  }
+
   const out = {};
 
   for (const [idStr, dd] of Object.entries(ddItems.data)) {
@@ -99,6 +120,11 @@ export async function extractItems(patch) {
       // Kept raw so the coverage report can show exactly what a spec must model.
       rawDescription: cd?.description ?? dd.description ?? '',
       hasActive: /(?:^|\n)\s*Active|UNIQUE - Active/i.test(cd?.description ?? ''),
+      /** Exclusivity groups this item belongs to, with how many may be owned. */
+      itemGroups: (raw?.mItemGroups ?? [])
+        .map((g) => g.split('/').pop())
+        .filter((g) => groupLimits[g] !== undefined)
+        .map((g) => ({ group: g, max: groupLimits[g] })),
     };
   }
   return out;

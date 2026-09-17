@@ -218,6 +218,8 @@ export function optimizeBuild(p) {
         if (node.items.includes(item.id)) continue;
         // One pair of boots is enough.
         if (isBoots(item) && node.items.some((id) => isBoots(dataset.items[id]))) continue;
+        // Fatality and its kin: one item per capped group.
+        if (!groupsAllow(dataset, node.items, item)) continue;
         const items = [...node.items, item.id];
         if (!affordable(items)) continue;
         let metrics;
@@ -246,6 +248,7 @@ export function optimizeBuild(p) {
   if (reserveBootsSlot) {
     let bestBoots = null;
     for (const boot of bootsPool) {
+      if (!groupsAllow(dataset, best.items, boot)) continue;
       const items = [...best.items, boot.id];
       if (Number.isFinite(maxGold) && buildGold(make(items)) > maxGold) continue;
       let metrics;
@@ -366,6 +369,26 @@ function resistsAfterPenetration(unit, target) {
  * the canonical list granting 40 or more flat move speed is a pair of boots, so
  * that is the test.
  */
+/**
+ * Whether a build may add this item without breaking an exclusivity group.
+ *
+ * Riot caps each item group with `mMaxGroupOwnable`; the armour-penetration
+ * family -- Terminus, Lord Dominik's Regards, Mortal Reminder, Black Cleaver,
+ * Last Whisper, Serylda's Grudge -- shares one capped at a single item, which
+ * their tooltips call Fatality. The search knew nothing about it and was
+ * recommending pairs of them, so those builds could not be bought at all.
+ */
+function groupsAllow(dataset, items, candidate) {
+  for (const { group, max } of candidate.itemGroups ?? []) {
+    let held = 0;
+    for (const id of items) {
+      if ((dataset.items[id]?.itemGroups ?? []).some((g) => g.group === group)) held += 1;
+    }
+    if (held >= max) return false;
+  }
+  return true;
+}
+
 const isBoots = (item) => !!item
   && ((item.tags ?? []).includes('Boots') || (item.stats?.moveSpeedFlat ?? 0) >= 40);
 
