@@ -267,17 +267,17 @@
       moves the moment you swap an item, a rune or the fight length.
     </p>
     <div class="context">
-      <span class="label">Both builds face</span>
+      <span class="label">Both builds face an itemised enemy</span>
       <div class="field">
         <input type="number" id="hp" value="2400" style="width:74px" aria-label="target health">
         <span class="suffix">HP</span>
       </div>
       <div class="field">
-        <input type="number" id="armor" value="100" style="width:58px" aria-label="target armour">
+        <input type="number" id="armor" value="180" style="width:58px" aria-label="target armour">
         <span class="suffix">armour</span>
       </div>
       <div class="field">
-        <input type="number" id="mr" value="50" style="width:58px" aria-label="target magic resist">
+        <input type="number" id="mr" value="110" style="width:58px" aria-label="target magic resist">
         <span class="suffix">MR</span>
       </div>
       <div class="field">
@@ -392,13 +392,21 @@ const runeByName = new Map();
 let builds = [];
 let nextId = 1;
 
+/*
+ * The default enemy carries items, because this page exists to choose them.
+ * Against a practice dummy's bare 50 magic resist a single Void Staff strips
+ * the target to zero, after which every penetration item scores identically
+ * and the slot falls to a tiebreak. 180 armour and 110 magic resist is the
+ * roster's own median at level 18 -- 107 and 58 with nothing bought -- plus
+ * one median resistance item each.
+ */
 const ctx = () => ({
   level: +$('#level').value || 18,
   duration: +$('#duration').value || 10,
   target: {
     health: +$('#hp').value || 2400,
-    armor: +$('#armor').value || 100,
-    magicResist: +$('#mr').value || 50,
+    armor: +$('#armor').value || 180,
+    magicResist: +$('#mr').value || 110,
   },
 });
 

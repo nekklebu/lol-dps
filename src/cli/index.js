@@ -100,7 +100,29 @@ function buildUnitFromFlags(engine, args) {
  * whole enemy team). With several, the target carries the team's average
  * defenses and the threat analysis drives defensive recommendations.
  */
-function buildTargetFromFlags(engine, args) {
+/**
+ * The bare practice dummy, and the enemy a recommendation is made against.
+ *
+ * They are not the same target and should not be. `sim` and `metrics` answer
+ * "what does this do", which is measured against the training dummy the
+ * ground-truth numbers were taken from. `optimize` and `recommend` answer
+ * "what should I buy", and that question is meaningless against 50 magic
+ * resist: a single Void Staff strips it to zero, after which every magic
+ * penetration item in the shop scores identically and the slot is decided by a
+ * tiebreak. It is why Spellslinger's Shoes lost to Void Staff here while real
+ * builds run the boots as their only penetration item -- at 100 magic resist
+ * the simulator agrees with the players, 3,960 burst against 3,499.
+ *
+ * The itemised figures are the roster's own: a level 18 champion averages 107
+ * armour and 58 magic resist with nothing bought, and the median resistance
+ * item in this patch carries 75 armour or 55 magic resist. One item each,
+ * rounded. Nothing here is invented -- `lol-dps threat` will print the real
+ * numbers for a real team, and `--vs` beats any default.
+ */
+const DUMMY_TARGET = { health: 2400, armor: 100, magicResist: 50 };
+const ITEMISED_TARGET = { health: 2400, armor: 180, magicResist: 110 };
+
+function buildTargetFromFlags(engine, args, defaults = DUMMY_TARGET) {
   const vs = list(args.flags.vs);
   const level = num(args.flags['target-level'], 18);
 
@@ -125,9 +147,9 @@ function buildTargetFromFlags(engine, args) {
     return target;
   }
   return engine.target({
-    health: num(args.flags.hp, 2400),
-    armor: num(args.flags.armor, 100),
-    magicResist: num(args.flags.mr, 50),
+    health: num(args.flags.hp, defaults.health),
+    armor: num(args.flags.armor, defaults.armor),
+    magicResist: num(args.flags.mr, defaults.magicResist),
     /*
      * Bonus health matters: Giant Slayer, Titanic Hydra and Eclipse all scale
      * on it. A synthetic dummy has none unless told otherwise, which silently
@@ -712,7 +734,7 @@ function printRecommendation(engine, res, args) {
 async function cmdOptimize(args) {
   const engine = await createEngine(args.flags.patch);
   const alias = resolveChampion(engine.dataset, args._[1]);
-  const target = buildTargetFromFlags(engine, args);
+  const target = buildTargetFromFlags(engine, args, ITEMISED_TARGET);
   const runes = list(args.flags.runes).map((t) => resolveRune(engine.dataset, t));
   const locked = list(args.flags.locked).map((t) => resolveItem(engine.dataset, t));
 
@@ -743,7 +765,7 @@ async function cmdOptimize(args) {
 async function cmdRecommend(args) {
   const engine = await createEngine(args.flags.patch);
   const alias = resolveChampion(engine.dataset, args._[1]);
-  const target = buildTargetFromFlags(engine, args);
+  const target = buildTargetFromFlags(engine, args, ITEMISED_TARGET);
 
   /*
    * `--locked` is documented in the shared flag list and was read by
