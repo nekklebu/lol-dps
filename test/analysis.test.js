@@ -589,3 +589,36 @@ test('defensive builds respond to the enemy damage split', () => {
   assert.ok(adTeam.armour > adTeam.magic,
     `against a physical team the build should favour armour (got ${adTeam.armour} armour vs ${adTeam.magic} MR)`);
 });
+
+test('enemy penetration lowers what a point of resistance is worth', () => {
+  /*
+   * Effective health was computed as though nobody penetrates, so armour and
+   * magic resistance were valued identically against a team holding Void Staff
+   * and one holding nothing. Against heavy penetration, raw health is the
+   * better buy, and the search should say so.
+   */
+  const build = (items) => {
+    const threat = analyseThreat(engine.dataset, engine.registry,
+      ['ahri', 'lux', 'veigar', 'brand', 'thresh'], { level: 18, items });
+    const target = threatTarget(engine.dataset, threat, { immortal: true });
+    target.threat = threat;
+    return {
+      threat,
+      r: optimizeBuild({
+        engine, champion: 'malphite', target, objective: 'survivability', slots: 4, beam: 3,
+      }),
+    };
+  };
+
+  const voidStaff = Object.values(engine.dataset.items).find((i) => i.name === 'Void Staff').id;
+  const bare = build([]);
+  const pen = build([voidStaff]);
+
+  assert.equal(bare.threat.defenses.avgPercentMagicPen, 0, 'unitemised enemies penetrate nothing');
+  assert.ok(pen.threat.defenses.avgPercentMagicPen > 0.2, 'Void Staff is counted');
+  assert.ok(
+    pen.r.best.survivability.effectiveDamageAbsorbed
+      < bare.r.best.survivability.effectiveDamageAbsorbed,
+    'the same champion survives less against penetration',
+  );
+});

@@ -1,6 +1,7 @@
 import { Unit } from '../engine/unit.js';
 import { Target } from '../engine/target.js';
 import { Stats } from '../engine/stats.js';
+import { ENGINE_ASSUMPTIONS } from '../engine/constants.js';
 
 /**
  * What the enemy actually threatens you with, and what they are resistant to.
@@ -94,6 +95,17 @@ export function championDefenses(dataset, alias, { level = 13, items = [] } = {}
      */
     bonusHealth: stats.bonusOf?.('health') ?? Math.max(0, stats.totalOf('maxHealth')
       - new Stats(champ, level, dataset.constants).totalOf('maxHealth')),
+    /*
+     * What this enemy carries that cuts through resistances. Your own armour
+     * and magic resistance are worth less against a team holding Void Staff,
+     * and that was not being accounted for at all -- effective health was
+     * computed as though nobody penetrates.
+     */
+    flatArmorPen: (stats.totalOf('flatArmorPen') ?? 0)
+      + (stats.totalOf('lethality') ?? 0) * ENGINE_ASSUMPTIONS.lethalityToFlatPen,
+    percentArmorPen: stats.totalOf('percentArmorPen') ?? 0,
+    flatMagicPen: stats.totalOf('flatMagicPen') ?? 0,
+    percentMagicPen: stats.totalOf('percentMagicPen') ?? 0,
     itemised: items.length > 0,
   };
 }
@@ -134,6 +146,10 @@ export function analyseThreat(dataset, registry, aliases, opts = {}) {
     defenses: {
       avgHealth: avg(defenses, 'health'),
       avgBonusHealth: avg(defenses, 'bonusHealth'),
+      avgFlatArmorPen: avg(defenses, 'flatArmorPen'),
+      avgPercentArmorPen: avg(defenses, 'percentArmorPen'),
+      avgFlatMagicPen: avg(defenses, 'flatMagicPen'),
+      avgPercentMagicPen: avg(defenses, 'percentMagicPen'),
       /** Whether these enemies were given items at all; see championDefenses. */
       itemised: defenses.some((d) => d.itemised),
       avgArmor: avg(defenses, 'armor'),

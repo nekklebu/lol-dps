@@ -137,6 +137,14 @@ export function optimizeBuild(p) {
   const split = target.threat ? {
     physicalShare: target.threat.incoming.physical,
     magicShare: target.threat.incoming.magic,
+    /*
+     * And the penetration they carry, which decides how much a point of
+     * resistance is actually worth against this team.
+     */
+    flatPen: Math.max(target.threat.defenses.avgFlatArmorPen ?? 0,
+      target.threat.defenses.avgFlatMagicPen ?? 0),
+    percentPen: Math.max(target.threat.defenses.avgPercentArmorPen ?? 0,
+      target.threat.defenses.avgPercentMagicPen ?? 0),
   } : {};
 
   const evaluate = (items) => evaluateBuild(make(items), target, {
