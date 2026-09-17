@@ -360,7 +360,7 @@ export function optimizeBuild(p) {
  * The target's effective armour and magic resistance against a finished build,
  * after that build's reduction and penetration are applied.
  */
-function resistsAfterPenetration(unit, target) {
+export function resistsAfterPenetration(unit, target) {
   const bonus = unit.stats.snapshotBonus?.() ?? {
     percentArmorPen: unit.stats.totalOf('percentArmorPen'),
     flatArmorPen: unit.stats.totalOf('flatArmorPen'),

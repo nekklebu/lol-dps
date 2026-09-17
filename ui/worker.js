@@ -10,7 +10,8 @@ import { Registry } from './src/content/registry.js';
 import { Unit } from './src/engine/unit.js';
 import { Target } from './src/engine/target.js';
 import { evaluateBuild } from './src/analysis/metrics.js';
-import { optimizeBuild, recommend } from './src/analysis/optimize.js';
+import { optimizeBuild, recommend, resistsAfterPenetration }
+  from './src/analysis/optimize.js';
 import { optimizeRunePage, buildRuneIndex } from './src/analysis/runes.js';
 import { canonicalItems } from './src/data/items-view.js';
 
@@ -80,6 +81,13 @@ function evaluate(s, ctx) {
   const unit = unitOf(s, ctx);
   const m = evaluateBuild(unit, target, { duration: ctx.duration, registry });
   return {
+    /*
+     * What the target has left once this build's penetration is applied. A zero
+     * here is the whole reason a slot can look arbitrary: with nothing left to
+     * strip, another point of penetration is worth exactly nothing, and the
+     * search picks among items that all score the same.
+     */
+    resists: resistsAfterPenetration(unit, target),
     potential: m.potentialDps,
     realised: m.realisedDps,
     burst: m.burstDamage,

@@ -167,6 +167,11 @@
     font-family: var(--font-num); font-size: 11px; color: var(--muted);
   }
   .statgrid b { color: var(--ink); font-weight: 500; }
+  .statgrid s { color: var(--faint); text-decoration: line-through; }
+  .warn-note {
+    margin-top: 5px; font-size: 11px; line-height: 1.4; color: var(--warn);
+    border-left: 2px solid var(--warn); padding-left: 7px;
+  }
 
   details summary {
     cursor: pointer; list-style: none; font-size: 12px; color: var(--accent); font-weight: 500;
@@ -495,6 +500,39 @@ function renderScoreboard() {
     mix.appendChild(td);
   });
   tbody.appendChild(mix);
+
+  /*
+   * What the target has left to resist.
+   *
+   * Without this the page could recommend magic penetration boots on a build
+   * that has already stripped the target to zero magic resistance, with nothing
+   * on screen to say the slot was decided among items worth identically
+   * nothing. The dummy ships with 50 MR, which a single Void Staff erases.
+   */
+  const resist = el('tr');
+  resist.appendChild(el('th', 'metric-name',
+    '<div class="metric-title">Left to resist</div>'
+    + '<div class="metric-def">The target\u2019s armour and MR after this build\u2019s penetration.</div>'));
+  builds.forEach((b) => {
+    const td = el('td', 'val');
+    const r = b.metrics?.resists;
+    if (r) {
+      const p = b.metrics.profile;
+      const dead = [];
+      if (r.armor <= 0.01 && p.physical > 0.02) dead.push('armour');
+      if (r.magicResist <= 0.01 && p.magic > 0.02) dead.push('MR');
+      td.innerHTML = `<div class="statgrid">
+        <span>armour <b>${fmt(Math.max(0, r.armor))}</b> <s>${fmt(r.baseArmor)}</s></span>
+        <span>MR <b>${fmt(Math.max(0, r.magicResist))}</b> <s>${fmt(r.baseMagicResist)}</s></span>
+      </div>` + (dead.length
+        ? `<div class="warn-note">${dead.join(' and ')} already at zero &mdash; more `
+          + `${dead.length > 1 ? 'penetration' : dead[0] === 'MR' ? 'magic penetration' : 'armour penetration'}`
+          + ` buys nothing here. Raise the target to compare those items.</div>`
+        : '');
+    }
+    resist.appendChild(td);
+  });
+  tbody.appendChild(resist);
 
   /* resulting stats */
   const stats = el('tr');
