@@ -677,6 +677,13 @@ export function evaluateBuild(unit, target, opts = {}) {
    * twelve stacks and won comparisons it should lose by construction, since a
    * three-second window is exactly the case it has not yet ramped in.
    */
+  /*
+   * Burst is single-target. It is the number for killing a priority target, so
+   * counting a hydra cleaving the enemies beside them makes it mean something
+   * else: on the multi-target total an attack damage build won burst on Ahri
+   * and Veigar, and on the single-target figure ability power wins on both, by
+   * a margin, which is what a burst mage is.
+   */
   const burst = potentialDamage(unit, target, { ...opts, duration: 3 });
 
   return {
@@ -695,7 +702,7 @@ export function evaluateBuild(unit, target, opts = {}) {
     aoeMultiplier: potential.aoeMultiplier,
     /** How much of the ceiling the simulated rotation actually realises. */
     executionRatio: potential.perSecond > 0 ? sim.dps / potential.perSecond : 0,
-    burstDamage: burst.potential,
+    burstDamage: burst.singleTarget,
 
     damageProfile: profile,
     survivability: surv,

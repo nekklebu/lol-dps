@@ -536,17 +536,30 @@ const hydra = (id, name, activeCalc, activeSource, assertText) => add({
       extraTargets: 2,
       onHit: ({ unit: u, time }) => {
         const out = [];
+        /*
+         * Cleave strikes the enemies *around* the target, not the target, so it
+         * lands on the extra targets only. Emitted as ordinary on-hit damage it
+         * was dealt to a single dummy that no cleave can reach -- the same
+         * fault Runaan's bolts had, in the three items that share their shape.
+         */
         const cleave = u.itemDamage(id, isRanged(u) ? 'RangedItemCalcValue' : 'MeleeItemCalcValue');
         if (cleave > 0) {
-          out.push(damage({ amount: cleave * 2, type: 'physical', source: 'Cleave' }));
+          out.push(damage({
+            amount: cleave * 2, type: 'physical', source: 'Cleave', extraTargetsOnly: true,
+          }));
         }
         const last = u.state.counters.get(`hydra${id}`) ?? -Infinity;
         if (time - last >= dv.Cooldown) {
           const slash = u.itemDamage(id, activeCalc);
           if (slash > 0) {
             u.state.counters.set(`hydra${id}`, time);
-            // The active strikes everything around the holder, primary included.
-            out.push(damage({ amount: slash * 3, type: 'physical', source: activeSource }));
+            // The active strikes everything around the holder, the target
+            // included, so one share lands on it and two on its neighbours.
+            out.push(damage({ amount: slash, type: 'physical', source: activeSource }));
+            out.push(damage({
+              amount: slash * 2, type: 'physical', source: `${activeSource} (splash)`,
+              extraTargetsOnly: true,
+            }));
           }
         }
         return out;

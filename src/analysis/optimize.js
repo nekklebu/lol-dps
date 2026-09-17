@@ -36,17 +36,27 @@ export function candidateItems(dataset, registry, alias, opts = {}) {
   const profile = championDamageProfile(dataset, registry, alias, { level });
 
   /*
-   * Which halves of the shop are open. Normally this follows the kit's own
-   * damage profile, because an AD item is useless to a kit that deals no
-   * physical damage. `style` overrides that to answer the other question --
-   * "what would the AD build actually look like" -- which the derived filter
-   * cannot express, since for a 96%-magic kit it removes every AD item before
-   * the search begins.
+   * Both halves of the shop are open by default, and the objective decides.
+   *
+   * This used to pick a side from the kit's damage profile, which removed every
+   * attack damage item before the search began for a champion dealing 96% magic
+   * -- so Yunara, whose autos are physical and whose passive converts critical
+   * strikes, could not be given the mixed build that beats either pure one.
+   *
+   * The filter was there to stop nonsense like an attack damage Lux, and the
+   * objective does that better: asked for burst, the open pool picks her
+   * Shadowflame and Rabadon's build unchanged, because ability power genuinely
+   * wins burst for her. Asked for sustained damage it picks hydras, which
+   * genuinely is more damage over ten seconds against one target. That is the
+   * metric answering the question put to it rather than a filter deciding in
+   * advance what a champion is allowed to build.
+   *
+   * `style` still narrows deliberately, for asking what one pool alone can do.
    */
-  let physical = profile.physical >= 0.4;
-  let magical = profile.magic >= 0.3;
-  if (style === 'ad' || style === 'crit') { physical = true; magical = false; }
-  else if (style === 'ap') { physical = false; magical = true; }
+  let physical = true;
+  let magical = true;
+  if (style === 'ad' || style === 'crit') { magical = false; }
+  else if (style === 'ap') { physical = false; }
   /*
    * `hybrid` opens both halves of the shop at once. The derived filter picks a
    * side from the kit's damage profile, which for a champion dealing 96% magic
@@ -54,7 +64,7 @@ export function candidateItems(dataset, registry, alias, opts = {}) {
    * mixing on-hit magic with attack speed and critical strike could not be
    * found even when it is the better one.
    */
-  else if (style === 'hybrid') { physical = true; magical = true; }
+
 
   return canonicalItems(dataset).filter((i) => {
     if (i.requiredChampion) return false;

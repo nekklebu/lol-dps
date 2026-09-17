@@ -117,7 +117,7 @@ add({
             // extra targets this item declares -- the effect that declares
             // `extraTargets` is excluded from its own multiplier and accounts
             // for them itself, as Runaan's bolts and the hydras do.
-            amount: splash * 2, type: 'physical',
+            amount: splash * 2, type: 'physical', extraTargetsOnly: true,
             source: empowered ? 'Titanic Crescent (splash)' : 'Cleave (splash)',
           }));
         }

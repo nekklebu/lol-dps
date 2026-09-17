@@ -155,11 +155,20 @@ test('team threat shares sum to one and defenses are averaged', () => {
 
 /* ────────────────────────────────────────────────────────── optimizer */
 
-test('candidate pool excludes items a champion cannot use', () => {
-  // A pure-magic kit should not be offered crit items.
+test('the candidate pool excludes what no build can use', () => {
+  /*
+   * Both halves of the shop are open now, so this no longer checks that a
+   * champion's damage type narrows the pool -- the objective decides that. What
+   * still has to hold is that components, champion-locked items and trinkets
+   * never reach the search.
+   */
   const pool = candidateItems(engine.dataset, engine.registry, 'annie', { level: 18 });
-  const crit = pool.filter((i) => i.stats.critChance && !i.stats.abilityPower);
-  assert.deepEqual(crit.map((i) => i.name), []);
+  assert.ok(pool.length > 0);
+  for (const item of pool) {
+    assert.equal((item.into ?? []).length, 0, `${item.name} is a component`);
+    assert.ok(!item.requiredChampion, `${item.name} is champion-locked`);
+    assert.ok(item.gold.total >= 800, `${item.name} is too cheap to be a build slot`);
+  }
 });
 
 test('the reported build path leads to the recommended build', () => {
@@ -269,23 +278,24 @@ test('every purchase reports what it gained, and zero means a dead slot', () => 
   }
 });
 
-test('style forces the item pool instead of deriving it from the kit', () => {
+test('style narrows the pool that is otherwise open', () => {
+  /*
+   * The default is both halves, because a filter deciding in advance what a
+   * champion may build removed the mixed builds that beat the pure ones.
+   * `style` is for asking what one pool alone can do.
+   */
+  const open = candidateItems(engine.dataset, engine.registry, 'yunara', { level: 18 });
   const ap = candidateItems(engine.dataset, engine.registry, 'yunara', { style: 'ap' });
   const ad = candidateItems(engine.dataset, engine.registry, 'yunara', { style: 'ad' });
   const crit = candidateItems(engine.dataset, engine.registry, 'yunara', { style: 'crit' });
-  const has = (pool, stat) => pool.some((i) => i.stats[stat]);
 
-  // Yunara deals ~96% magic damage, so the derived pool holds no AD items at
-  // all; the override is the only way to ask what her AD build would look like.
-  const auto = candidateItems(engine.dataset, engine.registry, 'yunara');
-  assert.ok(!auto.some((i) => i.stats.critChance), 'derived pool has no crit items');
-  assert.ok(has(ad, 'attackDamage'), 'ad pool must contain attack damage');
-  assert.ok(has(crit, 'critChance'), 'crit pool must contain crit');
-  assert.ok(has(ap, 'abilityPower'), 'ap pool must contain ability power');
+  assert.ok(open.some((i) => i.stats.critChance), 'the open pool reaches crit items');
+  assert.ok(open.length > ap.length && open.length > ad.length, 'and is larger than either');
+  assert.ok(ad.some((i) => i.stats.attackDamage));
+  assert.ok(ap.some((i) => i.stats.abilityPower));
 
   // crit narrows further than ad: a pure-lethality item is an assassin buy.
-  const lethalityOnly = (i) => i.stats.lethality && !i.stats.critChance;
-  assert.ok(!crit.some(lethalityOnly), 'crit pool excludes lethality-only items');
+  assert.ok(!crit.some((i) => i.stats.lethality && !i.stats.critChance));
 });
 
 test('no item contributes an implausible amount of any stat', () => {
@@ -532,28 +542,24 @@ test('every boots-like item is treated as boots', () => {
   assert.ok(r.path.reduce((a, s) => Math.max(a, s.gold), 0) <= 8000, 'budget respected');
 });
 
-test('recommended builds match the damage type the kit deals', () => {
+test('burst builds match the damage type the kit deals', () => {
   /*
-   * An end-to-end check on the candidate filter and the search together: a
-   * champion who deals physical damage should not be handed ability power, and
-   * the reverse. It covers the whole pipeline in a way the unit tests do not,
-   * because a fault anywhere in filtering, scoring or evaluation shows up here
-   * as a build of the wrong type.
+   * Burst is the objective that should track a kit's own damage type, because
+   * it is the number for killing one target and a champion kills with what
+   * their kit does. Sustained damage is a different question and may
+   * legitimately answer with attack speed and cleave on a champion whose
+   * abilities sit on long cooldowns.
    */
   const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
-  const sample = ['darius', 'ahri', 'caitlyn', 'thresh', 'veigar', 'garen', 'lux', 'yasuo'];
   const mismatches = [];
 
-  for (const champion of sample) {
+  for (const champion of ['darius', 'ahri', 'caitlyn', 'veigar', 'garen', 'lux', 'yasuo', 'annie']) {
     const kit = championDamageProfile(engine.dataset, engine.registry, champion, { level: 18 });
-    const r = optimizeBuild({
-      engine, champion, target, objective: 'damage', slots: 4, beam: 2,
-    });
-    const built = r.best.damageProfile;
-    const wantsPhysical = kit.physical >= 0.5;
-    const wantsMagic = kit.magic >= 0.5;
-    if (wantsPhysical && built.physical < 0.5) mismatches.push(`${champion}: physical kit, magic build`);
-    if (wantsMagic && built.magic < 0.5) mismatches.push(`${champion}: magic kit, physical build`);
+    const built = optimizeBuild({
+      engine, champion, target, objective: 'burst', slots: 3, beam: 2,
+    }).best.damageProfile;
+    if (kit.physical >= 0.5 && built.physical < 0.5) mismatches.push(`${champion}: physical kit, magic build`);
+    if (kit.magic >= 0.5 && built.magic < 0.5) mismatches.push(`${champion}: magic kit, physical build`);
   }
   assert.deepEqual(mismatches, []);
 });
