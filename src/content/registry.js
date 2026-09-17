@@ -236,8 +236,27 @@ export class Registry {
       .filter((r) => !unmodellable.has(r.id));
     const modeledRunes = runesNeeding.filter((r) => this.runes.has(r.id));
 
+    /*
+     * Champions with a second form. Riot names their spells compound ("Neurotoxin
+     * / Venomous Bite") and puts the second form's damage either in an
+     * unclassified calculation on the same spell (Gnar's MegaTotalDamage) or in
+     * a separate bin entry the extractor does not reach (Elise's
+     * EliseSpiderQCast). Either way only one form is counted, so half the kit is
+     * missing and nothing said so.
+     */
+    const dualForm = champions.filter((c) => Object.values(c.spells ?? {})
+      .filter((sp) => / \/ /.test(sp.name ?? '')).length >= 2)
+      .filter((c) => {
+        // Lee Sin's recast damage is on the same spell, so he is not affected.
+        const covered = Object.values(c.spells ?? {}).some((sp) => (sp.damageCalcs ?? [])
+          .some((d) => /recast|empowered|mega|spider|cougar|hammer/i.test(d.name ?? d)));
+        return !covered;
+      })
+      .map((c) => c.name);
+
     return {
       patch: this.dataset.patch,
+      dualForm,
       items: {
         total: items.length,
         withPassive: needsSpec.length,

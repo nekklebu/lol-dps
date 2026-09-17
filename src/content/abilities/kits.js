@@ -369,4 +369,55 @@ add('ornn', {
   },
 });
 
+add('bard', {
+  p: {
+    hits: [],
+    /**
+     * Traveler's Call: meeps add magic damage to every basic attack. It is most
+     * of his attack damage, and without it he sat second from the bottom of the
+     * roster. The chime upgrades add an area component whose thresholds are
+     * published but whose chime count over a fight is not, so only the base
+     * meep damage is modelled.
+     */
+    effect(unit) {
+      return {
+        onHit: ({ unit: u }) => {
+          const v = u.abilityDamage('p', 'MeepDamageNoChime', { target: null }) ?? 0;
+          return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Meeps' })] : [];
+        },
+      };
+    },
+    notes: 'Chime-upgraded meeps also splash; the chime count over a fight is '
+         + 'not published, so only the base meep damage is counted.',
+  },
+});
+
+add('ksante', {
+  p: {
+    hits: [],
+    /**
+     * Dauntless Instinct: his abilities mark a target, and his next attack
+     * against a marked target takes a share of their maximum health. The share
+     * scales with his own resistances -- 1% bare, rising past 7% with 300 bonus
+     * of each -- which is what makes stacking defence offensive on him.
+     */
+    effect(unit) {
+      return {
+        onHit: ({ unit: u, target, time }) => {
+          const armed = u.state.buffs.get('dauntless');
+          if (!armed || time < armed.readyAt) return [];
+          u.state.buffs.delete('dauntless');
+          const pct = u.abilityDamage('p', 'MaxHealthDamagePercent', { target }) ?? 0;
+          const amount = (target?.maxHealth ?? 0) * pct;
+          return amount > 0
+            ? [damage({ amount, type: 'physical', source: 'Dauntless Instinct' })] : [];
+        },
+        onAbilityCast({ unit: u, time }) {
+          u.state.buffs.set('dauntless', { readyAt: time });
+        },
+      };
+    },
+  },
+});
+
 export const KIT_SPECS = SPECS;

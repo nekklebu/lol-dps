@@ -350,6 +350,11 @@ async function cmdCoverage(args) {
    * is mine rather than theirs, which is exactly what a reader auditing
    * this needs to see.
    */
+  if (c.dualForm?.length) {
+    console.log(`  champions with a second form  ${c.dualForm.length}`
+      + ` -- only one form's damage is counted`);
+    console.log(`    ${c.dualForm.join(', ')}`);
+  }
   console.log('\nEngine assumptions (not present in Riot data):');
   for (const [k, v] of Object.entries(ENGINE_ASSUMPTIONS)) {
     if (typeof v === 'function') continue;
