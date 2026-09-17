@@ -555,8 +555,16 @@ test('burst builds match the damage type the kit deals', () => {
 
   for (const champion of ['darius', 'ahri', 'caitlyn', 'veigar', 'garen', 'lux', 'yasuo', 'annie']) {
     const kit = championDamageProfile(engine.dataset, engine.registry, champion, { level: 18 });
+    /*
+     * Six slots, because three was not the build anyone is handed and the gap
+     * hid a real failure: Ahri's full burst recommendation came back 93%
+     * physical while the three-item one stayed magic. Attack uptime used to be
+     * measured off the built unit, so a mage in critical strike items had no
+     * ability power, her abilities shrank, and she was credited with a
+     * marksman's time spent attacking -- the build arguing for itself.
+     */
     const built = optimizeBuild({
-      engine, champion, target, objective: 'burst', slots: 3, beam: 2,
+      engine, champion, target, objective: 'burst', slots: 6, beam: 3,
     }).best.damageProfile;
     if (kit.physical >= 0.5 && built.physical < 0.5) mismatches.push(`${champion}: physical kit, magic build`);
     if (kit.magic >= 0.5 && built.magic < 0.5) mismatches.push(`${champion}: magic kit, physical build`);

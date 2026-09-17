@@ -643,24 +643,13 @@ add({
       onAbilityHit: ({ unit: u }) => {
         const v = u.itemDamage(6655, 'SingleTargetMax');
         /*
-         * Not gated by `dv.Cooldown`, deliberately, though the data value is
-         * there and the item almost certainly has a proc cooldown.
-         *
-         * Applying it drops Echo from four procs a rotation to one, which flips
-         * Ahri's burst recommendation to a 95% physical build and fails the
-         * invariant that a magic kit gets a magic burst build. That is not
-         * Echo's fault: burst is measured off the ceiling, which assumes full
-         * auto-attack uptime, so a crit build's 12,078 of auto damage counts in
-         * full against her whole ability kit's 4,100 even though the uptime
-         * model already knows an ability-power Ahri only attacks 20% of the
-         * time. Gating Echo merely tipped a balance that was already wrong.
-         *
-         * So the cooldown waits until burst accounts for attack uptime, rather
-         * than an inferred change quietly taking an invariant down with it.
-         * Bastionbreaker's is applied because its cooldown was confirmed
-         * against the game and nothing else moved.
+         * Echo is on a cooldown, published as a `Cooldown` data value, so it
+         * lands once per rotation rather than once per ability that connects.
          */
-        return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Echo' })] : [];
+        return v > 0 ? [damage({
+          amount: v, type: 'magic', source: 'Echo',
+          internalCooldown: dv.Cooldown,
+        })] : [];
       },
     };
   },

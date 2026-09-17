@@ -56,7 +56,20 @@ export function effectiveRadius(aoe) {
  * only when you play perfectly.
  */
 export function potentialDamage(unit, target, opts = {}) {
-  const { duration = 10, aoe = true, registry = unit.registry } = opts;
+  /*
+   * `attackUptime` scales only the attack-driven half of the window: autos,
+   * on-hit items, and abilities that ride an attack. Casts are untouched.
+   *
+   * Potential leaves it at 1 by definition -- it is the ceiling, and the
+   * ceiling assumes nothing is lost. Burst does not get that licence: three
+   * seconds is a real trade, and crediting a mage with six uninterrupted autos
+   * in it recommended a crit build for Ahri, whose autos then outscored her
+   * whole ability kit three to one. The uptime model already knew an ability
+   * power Ahri attacks 20% of the time; burst simply never asked it.
+   */
+  const {
+    duration = 10, aoe = true, registry = unit.registry, attackUptime = 1,
+  } = opts;
   /*
    * Potential damage is measured on a unit built for this window with its
    * conditions treated as met. Both matter at build time: ramping stats resolve
@@ -141,7 +154,7 @@ export function potentialDamage(unit, target, opts = {}) {
     const castTimes = [];
     if (attackDriven) {
       const every = spec.everyNthAttack ?? 1;
-      for (const a of attackTimings(unit, duration)) {
+      for (const a of attackTimings(unit, duration, attackUptime)) {
         if (every > 1 && a.index % every !== 0) continue;
         castTimes.push(a);
       }
@@ -242,7 +255,7 @@ export function potentialDamage(unit, target, opts = {}) {
    * structurally impossible and so a reliable signal that the two paths had
    * drifted.
    */
-  const timings = attackTimings(unit, duration);
+  const timings = attackTimings(unit, duration, attackUptime);
   const attacks = timings.reduce((n, a) => n + a.weight, 0);
   for (const part of unit.autoAttackSplit()) {
     // Timed per attack for the same reason as abilities above.
@@ -391,15 +404,18 @@ export function potentialDamage(unit, target, opts = {}) {
  * never below the integer count, so the ceiling still cannot fall under what
  * the simulation realises -- the invariant the `+ 1` exists to protect.
  */
-const attackTimings = (unit, duration) => {
+const attackTimings = (unit, duration, uptime = 1) => {
   const as = Math.max(0, unit.stats.totalAttackSpeed());
   const total = 1 + duration * as;
   const full = Math.floor(total);
+  const share = Math.max(0, Math.min(1, uptime));
   const out = [];
-  for (let i = 1; i <= full; i++) out.push({ time: as > 0 ? i / as : 0, weight: 1, index: i });
+  for (let i = 1; i <= full; i++) {
+    out.push({ time: as > 0 ? i / as : 0, weight: share, index: i });
+  }
   const partial = total - full;
   if (partial > 1e-9) {
-    out.push({ time: as > 0 ? (full + 1) / as : 0, weight: partial, index: full + 1 });
+    out.push({ time: as > 0 ? (full + 1) / as : 0, weight: partial * share, index: full + 1 });
   }
   return out;
 };
@@ -737,7 +753,9 @@ export function evaluateBuild(unit, target, opts = {}) {
    * and Veigar, and on the single-target figure ability power wins on both, by
    * a margin, which is what a burst mage is.
    */
-  const burst = potentialDamage(unit, target, { ...opts, duration: 3 });
+  const burst = potentialDamage(unit, target, {
+    ...opts, duration: 3, attackUptime: sim.attackUptime,
+  });
 
   return {
     champion: unit.champion.name,

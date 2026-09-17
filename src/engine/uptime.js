@@ -106,6 +106,48 @@ export function abilityDamageShare(unit, referenceTarget = null) {
 }
 
 /**
+ * The same champion at the same level holding nothing.
+ *
+ * Uptime is a property of how a champion fights, not of what they bought, and
+ * measuring the share off the built unit made it circular: an ability power
+ * Ahri has large ability numbers and reads as a caster at 20% uptime, while the
+ * identical champion in critical strike items has no ability power at all, so
+ * her abilities shrink, her share collapses and she reads as a marksman at 76%.
+ * The build then justified itself -- buy attack items, be credited with more
+ * time attacking, which makes the attack items look better still. That is how a
+ * burst recommendation for a burst mage came back 93% physical.
+ *
+ * Her abilities do not stop existing because she bought Infinity Edge; she
+ * still has to cast them. So the share is measured on the bare champion, and
+ * the answer describes Ahri rather than a build of hers.
+ *
+ * A kit that genuinely is built on attacking is caught earlier by
+ * `isAttackCentric`, which reads the kit and not the items either.
+ */
+const kitRefs = new Map();
+function kitReference(unit) {
+  const key = `${unit.champion.alias}|${unit.level}`;
+  const hit = kitRefs.get(key);
+  if (hit) return hit;
+  let bare;
+  try {
+    bare = new unit.constructor({
+      dataset: unit.dataset,
+      champion: unit.champion.alias,
+      level: unit.level,
+      ranks: unit.ranks,
+      registry: unit.registry,
+      items: [],
+      runes: [],
+    });
+  } catch {
+    bare = unit;  // never let a uptime heuristic break an evaluation
+  }
+  kitRefs.set(key, bare);
+  return bare;
+}
+
+/**
  * Derive a default uptime for this build.
  *
  * Returns the value plus the reasoning, so callers can print why rather than
@@ -122,14 +164,14 @@ export function deriveAttackUptime(unit, referenceTarget = null) {
     };
   }
 
-  const share = abilityDamageShare(unit, referenceTarget);
+  const share = abilityDamageShare(kitReference(unit), referenceTarget);
   const raw = 1 - share;
   const uptime = Math.min(CEILING, Math.max(floor, raw));
   const clamped = uptime !== raw;
 
   return {
     uptime,
-    reason: `${Math.round(share * 100)}% of this kit's damage is abilities`
+    reason: `${Math.round(share * 100)}% of this kit's damage is abilities, before items`
       + (clamped ? `, clamped to the ${ranged ? 'ranged' : 'melee'} floor` : ''),
   };
 }
