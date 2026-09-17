@@ -363,6 +363,26 @@ async function cmdCoverage(args) {
       + ` -- only one form's damage is counted`);
     console.log(`    ${c.dualForm.join(', ')}`);
   }
+  /*
+   * Damage calculations the tooltip classified as damage, which a hand
+   * spec then did not use. Some are alternatives the ceiling should take
+   * the higher of -- Twisted Fate's card colours, LeBlanc's mimic -- and
+   * some are genuinely missing damage, like Master Yi's subsequent hits.
+   * Aggregates and monster-only figures are filtered out because adding
+   * them would double-count. Telling the rest apart needs to be done per
+   * champion, so they are listed rather than guessed at.
+   */
+  const unusedDamage = unusedDamageCalcs(engine);
+  if (unusedDamage.length) {
+    console.log(`\n  classified damage calculations a hand spec does not use: `
+      + `${unusedDamage.length}`);
+    if (args.flags.list) {
+      for (const r of unusedDamage) console.log(`    ${r}`);
+    } else {
+      console.log('    pass --list to see them');
+    }
+  }
+
   console.log('\nEngine assumptions (not present in Riot data):');
   for (const [k, v] of Object.entries(ENGINE_ASSUMPTIONS)) {
     if (typeof v === 'function') continue;
@@ -902,6 +922,38 @@ async function cmdKeystones(args) {
   console.log(`\nEach row is that keystone and nothing else: no minors, no shards, so the`);
   console.log(`numbers isolate the keystone rather than the page built around it.`);
   console.log(`Objectives: dps (realised), damage (potential), burst.\n`);
+}
+
+/**
+ * Damage calculations the classifier typed as damage which no hand spec
+ * evaluates. Aggregates, tooltip-only figures and monster variants are excluded
+ * because including them would double-count rather than fill a gap.
+ */
+function unusedDamageCalcs(engine) {
+  const SLOT = { 0: 'q', 1: 'w', 2: 'e', 3: 'r' };
+  const AGGREGATE = /^Total|Tooltip|^Max|Maximum|Cap$|PerSecond|Modified$|Monster|Minion|^Min/i;
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const out = [];
+  for (const champ of Object.values(engine.dataset.champions)) {
+    if (!engine.registry.abilities.has(champ.alias)) continue;
+    let unit;
+    try { unit = engine.build({ champion: champ.alias, level: 18, items: [] }); } catch { continue; }
+    for (const [key, spell] of Object.entries(champ.spells ?? {})) {
+      const slot = SLOT[key] ?? key;
+      const hand = engine.registry.abilitySpec(champ.alias, slot);
+      if (!hand?.hits?.length) continue;
+      const used = new Set(hand.hits.flatMap((h) => [h.calc, h.maxCalc, ...(h.alternatives ?? [])]));
+      for (const d of spell.damageCalcs ?? []) {
+        if (used.has(d.name) || AGGREGATE.test(d.name)) continue;
+        let v = null;
+        try { v = unit.abilityDamage(slot, d.name, { target }); } catch { continue; }
+        if (Number.isFinite(v) && v > 20) {
+          out.push(`${champ.name} ${slot.toUpperCase()}:${d.name} = ${Math.round(v)}`);
+        }
+      }
+    }
+  }
+  return out;
 }
 
 const COMMANDS = {
