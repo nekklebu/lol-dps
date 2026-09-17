@@ -623,3 +623,43 @@ test('a ramping buff is worth its average over the window, not its endpoint', ()
   assert.ok(burstOf('Press the Attack') > burstOf('Lethal Tempo'),
     'Press the Attack should out-burst a rune that has not finished ramping');
 });
+
+test('attack speed always moves the ceiling, at every window length', async () => {
+  /*
+   * Attacks were counted as `floor(duration * AS) + 1`, a step function. Every
+   * attack speed between 1.67 and 2.0 lands the same six attacks in three
+   * seconds, so across that whole band attack speed was worth exactly nothing
+   * to burst: on Kled, Berserker's Greaves and plain 300g Boots scored
+   * identically to the decimal, and the slot went to magic penetration boots on
+   * a kit that is 7% magic -- because a sliver of continuous benefit beats a
+   * large one that the metric cannot see.
+   *
+   * Sliding the window moved the winner on every 0.2s step, which is the real
+   * tell: the number was reporting where its boundary fell.
+   */
+  const { potentialDamage } = await import('../src/analysis/metrics.js');
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const itemId = (name) => Object.values(engine.dataset.items)
+    .filter((i) => i.name === name && i.id < 100000)
+    .sort((a, b) => a.id - b.id)[0].id;
+
+  const core = ['Kraken Slayer', 'Yun Tal Wildarrows', "Lord Dominik's Regards",
+    'Bastionbreaker', 'Voltaic Cyclosword'].map(itemId);
+
+  const ceiling = (boot, duration) => potentialDamage(
+    engine.build({ champion: 'kled', level: 18, items: [...core, itemId(boot)] }),
+    target, { duration, registry: engine.registry }).singleTarget;
+
+  // More attack speed is more damage, in every window, with no dead bands.
+  for (const duration of [2.5, 3, 3.2, 4, 10]) {
+    const plain = ceiling('Boots', duration);
+    const berserker = ceiling("Berserker's Greaves", duration);
+    const gunmetal = ceiling('Gunmetal Greaves', duration);
+    assert.ok(berserker > plain,
+      `${duration}s: 30% attack speed must beat plain Boots (${berserker} vs ${plain})`);
+    assert.ok(gunmetal > berserker,
+      `${duration}s: 45% attack speed must beat 30% (${gunmetal} vs ${berserker})`);
+    assert.ok(gunmetal > ceiling("Spellslinger's Shoes", duration),
+      `${duration}s: attack speed must beat magic penetration on a 7%-magic kit`);
+  }
+});

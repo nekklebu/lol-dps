@@ -121,11 +121,13 @@ export function potentialDamage(unit, target, opts = {}) {
      */
     const castTimes = [];
     if (attackDriven) {
-      const n = attackCount(unit, duration, spec);
-      const as = unit.stats.totalAttackSpeed();
-      for (let i = 1; i <= n; i++) castTimes.push(as > 0 ? i / as : 0);
+      const every = spec.everyNthAttack ?? 1;
+      for (const a of attackTimings(unit, duration)) {
+        if (every > 1 && a.index % every !== 0) continue;
+        castTimes.push(a);
+      }
     } else {
-      for (let c = 0; c < casts; c++) castTimes.push(cd > 0 ? c * cd : 0);
+      for (let c = 0; c < casts; c++) castTimes.push({ time: cd > 0 ? c * cd : 0, weight: 1 });
     }
 
     const slotLabel = `${slot.toUpperCase()} ${spell.name ?? ''}`.trim();
@@ -135,11 +137,12 @@ export function potentialDamage(unit, target, opts = {}) {
       const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true });
       if (!value) continue;
       slotDealt = true;
-      const instances = (hit.instances ?? 1) * castTimes.length;
+      const weightTotal = castTimes.reduce((n, c) => n + c.weight, 0);
+      const instances = (hit.instances ?? 1) * weightTotal;
       const label = slotLabel;
       let st = 0;
-      for (const at of castTimes) {
-        st += deal(value, hit.type, hit.canCrit, label, at) * (hit.instances ?? 1);
+      for (const c of castTimes) {
+        st += deal(value, hit.type, hit.canCrit, label, c.time) * (hit.instances ?? 1) * c.weight;
       }
       /*
        * Runaan's bolts "apply on-hit effects", so a kit's own on-hit damage
@@ -182,18 +185,18 @@ export function potentialDamage(unit, target, opts = {}) {
      */
     if (slotDealt) {
       const byKey = new Map();
-      for (const at of castTimes) {
+      for (const c of castTimes) {
         for (const e of unit.effects) {
           if (!e.onAbilityHit) continue;
           const out = e.onAbilityHit({
-            unit, target, time: at, source: slotLabel, ceiling: true,
+            unit, target, time: c.time, source: slotLabel, ceiling: true,
           }) ?? [];
           for (const d of out) {
-            const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, at);
+            const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, c.time) * c.weight;
             if (!(v > 0)) continue;
             const k = `${d.source ?? e.name}|${d.type}`;
             const cur = byKey.get(k) ?? { sum: 0, n: 0 };
-            cur.sum += v; cur.n += 1;
+            cur.sum += v; cur.n += c.weight;
             byKey.set(k, cur);
           }
         }
@@ -219,14 +222,14 @@ export function potentialDamage(unit, target, opts = {}) {
    * structurally impossible and so a reliable signal that the two paths had
    * drifted.
    */
-  const attacks = Math.floor(duration * unit.stats.totalAttackSpeed()) + 1;
+  const timings = attackTimings(unit, duration);
+  const attacks = timings.reduce((n, a) => n + a.weight, 0);
   for (const part of unit.autoAttackSplit()) {
     // Timed per attack for the same reason as abilities above.
-    const as = unit.stats.totalAttackSpeed();
     let sum = 0;
-    for (let i = 1; i <= attacks; i++) {
+    for (const a of timings) {
       sum += deal(unit.autoAttackDamage() * part.share, part.type, true,
-        'Auto Attack', as > 0 ? i / as : 0);
+        'Auto Attack', a.time) * a.weight;
     }
     if (!(sum > 0)) continue;
     singleTarget += sum;
@@ -255,10 +258,12 @@ export function potentialDamage(unit, target, opts = {}) {
     // can emit several differently-named sources, and "Yunara P" tells a reader
     // far less than "Vow of the First Lands".
     const byKey = new Map();
-    for (let i = 1; i <= attacks; i++) {
-      const at = i / unit.stats.totalAttackSpeed();
-      for (const d of e.onHit({ unit, target, time: at, attackIndex: i, ceiling: true }) ?? []) {
-        const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, at);
+    for (const a of timings) {
+      const out = e.onHit({
+        unit, target, time: a.time, attackIndex: a.index, ceiling: true,
+      }) ?? [];
+      for (const d of out) {
+        const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, a.time) * a.weight;
         if (!(v > 0)) continue;
         const key = `${d.source ?? e.name}|${d.type}|${d.extraTargetsOnly ? 'aoe' : 'st'}`;
         byKey.set(key, (byKey.get(key) ?? 0) + v);
@@ -347,17 +352,41 @@ export function potentialDamage(unit, target, opts = {}) {
   };
 }
 
+/**
+ * Attacks inside the window, as `{ time, weight }`, the last one partial.
+ *
+ * `floor(duration * AS) + 1` is exact for a window that begins on an attack,
+ * but it is a step function: every attack speed between 1.67 and 2.0 lands the
+ * same six attacks in three seconds. So attack speed contributed *nothing* to
+ * burst across that whole band, and on Kled a boot worth 16% attack speed tied
+ * with 300g Boots to the decimal while magic penetration -- continuous, and
+ * applying to the 7% of his damage that is magic -- took the slot. Sliding the
+ * window moved the winner on every 0.2s step, which is a metric reporting where
+ * its boundary happened to fall rather than which build hits harder.
+ *
+ * A fight does not begin at a fixed point in the attack rhythm. Averaged over
+ * the phases a window could start at, the count is `1 + duration * AS`: the
+ * opening attack plus the rest, continuous and monotonic in attack speed. It is
+ * never below the integer count, so the ceiling still cannot fall under what
+ * the simulation realises -- the invariant the `+ 1` exists to protect.
+ */
+const attackTimings = (unit, duration) => {
+  const as = Math.max(0, unit.stats.totalAttackSpeed());
+  const total = 1 + duration * as;
+  const full = Math.floor(total);
+  const out = [];
+  for (let i = 1; i <= full; i++) out.push({ time: as > 0 ? i / as : 0, weight: 1, index: i });
+  const partial = total - full;
+  if (partial > 1e-9) {
+    out.push({ time: as > 0 ? (full + 1) / as : 0, weight: partial, index: full + 1 });
+  }
+  return out;
+};
+
+/** The same window as a single total, for effects that count attacks. */
 const attackCount = (unit, duration, spec) => {
-  /*
-   * Attacks in the window, counting the one at t=0 -- the simulator opens with
-   * an attack, and casts are already counted as `floor(duration / cd) + 1` for
-   * the same reason. Dropping it here made the realised number exceed the
-   * ceiling for champions whose damage is mostly auto-attacks, which is
-   * structurally impossible and so a reliable signal that the two paths had
-   * drifted.
-   */
-  const attacks = Math.floor(duration * unit.stats.totalAttackSpeed()) + 1;
-  return spec.everyNthAttack ? Math.floor(attacks / spec.everyNthAttack) : attacks;
+  const attacks = 1 + duration * Math.max(0, unit.stats.totalAttackSpeed());
+  return spec && spec.everyNthAttack ? attacks / spec.everyNthAttack : attacks;
 };
 
 function collectAmps(unit, target, time, type = null, source = null, ceiling = false) {
