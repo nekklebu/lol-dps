@@ -279,3 +279,34 @@ test('style forces the item pool instead of deriving it from the kit', () => {
   const lethalityOnly = (i) => i.stats.lethality && !i.stats.critChance;
   assert.ok(!crit.some(lethalityOnly), 'crit pool excludes lethality-only items');
 });
+
+test('no item contributes an implausible amount of any stat', () => {
+  /*
+   * A unit error -- Riot stating a bonus as 35 where the engine expects 0.35 --
+   * is invisible in the output because attack speed simply pins to its cap and
+   * the item looks strong. Experimental Hexplate did exactly that and opened
+   * builds it had no claim to. These ceilings are deliberately generous: they
+   * catch a factor-of-100 mistake, not a strong item.
+   */
+  const LIMITS = {
+    attackSpeedPct: 1.5, critChance: 1.0, percentArmorPen: 0.6, percentMagicPen: 0.6,
+    abilityPower: 400, attackDamage: 200, abilityHaste: 100, critDamage: 1.5,
+    armor: 200, magicResist: 200, health: 1500,
+  };
+  const bare = engine.build({ champion: 'yunara', level: 18, items: [] });
+  const problems = [];
+  for (const item of Object.values(engine.dataset.items)) {
+    if (!engine.registry.items.has(item.id)) continue;
+    // Both paths: a conditional stat only appears once the ceiling enables it.
+    for (const config of [{}, { ceiling: true }]) {
+      let unit;
+      try { unit = engine.build({ champion: 'yunara', level: 18, items: [item.id], config }); }
+      catch { continue; }
+      for (const [stat, cap] of Object.entries(LIMITS)) {
+        const v = unit.stats.totalOf(stat) - bare.stats.totalOf(stat);
+        if (v > cap) problems.push(`${item.name} grants ${v.toFixed(2)} ${stat} (max ${cap})`);
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});

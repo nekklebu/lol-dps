@@ -1,4 +1,4 @@
-import { defineItem, damage, isRanged, atCeiling, CONFIDENCE, conditionOn } from '../schema.js';
+import { defineItem, damage, isRanged, atCeiling, CONFIDENCE } from '../schema.js';
 
 /**
  * Item behaviour specs.
@@ -469,16 +469,39 @@ add({
 add({
   id: 3073,
   name: 'Experimental Hexplate',
-  requires: ['BonusASMelee', 'BonusASRanged', 'UltimateHaste'],
+  requires: ['BonusASMelee', 'BonusASRanged', 'UltimateHaste', 'HasteDuration', 'Cooldown'],
   assertText: ['Ultimate'],
   build(unit, dv) {
+    /*
+     * Riot states this one as a whole number of percent (35, not 0.35) while
+     * comparable items use a fraction, and it was added to `attackSpeedPct`
+     * verbatim. That is 3500% attack speed: every build containing Hexplate ran
+     * pinned to the 2.5 engine cap, which is why it opened AD builds it has no
+     * claim to.
+     */
+    const bonus = (isRanged(unit) ? dv.BonusASRanged : dv.BonusASMelee) / 100;
+
+    /** Hexcharged runs for HasteDuration after an ultimate, then goes away. */
+    const windowOpen = (ctx) => {
+      const { unit: u, time } = ctx;
+      if (atCeiling(ctx)) return true;
+      const w = u.state.buffs.get('hexplate');
+      return !!w && time <= w.until;
+    };
+
     return {
-      /** Overdrive is active only in the window after an ultimate cast. */
-      onBuild(u) {
-        if (conditionOn(u, 'hexplateActive')) {
-          u.stats.add('attackSpeedPct', isRanged(u) ? dv.BonusASRanged : dv.BonusASMelee);
-        }
+      onAbilityCast({ unit: u, time, slot }) {
+        if (slot !== 'r') return;
+        const last = u.state.counters.get('hexplateLast') ?? -Infinity;
+        if (time - last < dv.Cooldown) return;
+        u.state.counters.set('hexplateLast', time);
+        u.state.buffs.set('hexplate', { until: time + dv.HasteDuration });
       },
+      /*
+       * Supplied per attack rather than added to the stat block, because the
+       * buff covers eight seconds of a fight on a thirty second cooldown.
+       */
+      attackSpeedBonusPct: (ctx) => (windowOpen(ctx) ? bonus : 0),
     };
   },
 });
