@@ -242,6 +242,48 @@ export class Unit {
     return Math.max(0, Math.min(maxStacks, attacks * perEvent));
   }
 
+  /**
+   * Evaluate a named calculation on one of this build's items.
+   *
+   * 137 items ship `mItemCalculations` -- formula ASTs in the same shape as
+   * champion spells. Before this, item passive magnitudes were read off
+   * descriptions that have the number stripped out, so several were declared
+   * unmodellable and one was hand-entered. They are all derivable.
+   *
+   * Item calculations have no ranks, so rank is fixed at 1; they do scale with
+   * champion level, the holder's stats, and whether the holder is ranged.
+   */
+  itemDamage(itemId, calcName, { target = null, onGap = null } = {}) {
+    const item = this.items.find((i) => i.id === itemId)
+      ?? this.dataset.items[itemId];
+    const calc = item?.calcs?.[calcName];
+    if (!calc) return null;
+
+    const selfStat = this.stats.accessor();
+    const targetStat = target?.accessor?.();
+
+    return evalCalculation(calc, {
+      rank: 1,
+      level: this.level,
+      dataValues: item.dataValues ?? {},
+      effectAmounts: [],
+      calcs: item.calcs,
+      abilityResource: this.stats.totalOf('mana'),
+      isRanged: (this.champion.stats.attackRange ?? 0) > 300,
+      epicItemCount: this.items.filter((i) => (i.gold?.total ?? 0) >= 2200).length,
+      onGap,
+      buffStacks: () => 0,
+      buffElapsed: () => 0,
+      conditionMet: () => false,
+      stat: (name, formula) => {
+        if (targetStat && ['maxHealth', 'currentHealth', 'missingHealth'].includes(name)) {
+          return targetStat(name, formula);
+        }
+        return selfStat(name, formula);
+      },
+    });
+  }
+
   /** Base attack damage per auto-attack, before crit and on-hit. */
   autoAttackDamage() {
     return this.stats.totalOf('attackDamage');

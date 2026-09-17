@@ -173,6 +173,25 @@ function evalPart(node, ctx) {
      * on-hit and Bel'Veth's stacking attack speed.
      */
 
+    /*
+     * A GameCalculation that additionally scales by a ranged multiplier.
+     * Used by items whose proc is weaker on ranged champions -- Kraken Slayer
+     * carries `mRangedMultiplier` pointing at its own RangedDamageMultiplier.
+     */
+    case '{e9a3c91d}': {
+      let total = (node.mFormulaParts ?? []).reduce((a, part) => a + evalPart(part, ctx), 0);
+      if (node.mRangedMultiplier !== undefined && ctx.isRanged) {
+        total *= evalPart(node.mRangedMultiplier, ctx);
+      }
+      return total;
+    }
+
+    /** Scales with how many epic (legendary-tier) items the build carries. */
+    case 'ByItemEpicnessCountCalculationPart': {
+      const count = ctx.epicItemCount ?? 0;
+      return count * f32(node.mCoefficient ?? 1);
+    }
+
     // Reference to another named calculation on the same spell.
     case '{f3cbe7b2}':
       return evalCalculation(ctx.calcs?.[node.mSpellCalculationKey], ctx);
@@ -251,7 +270,11 @@ export function evalCalculation(calc, ctx) {
     }
     case 'GameCalculationConditional': {
       // Requirement is a runtime buff check; the sim decides which branch is live.
-      const met = ctx.conditionMet?.(calc.mConditionalCalculationRequirements);
+      const req = calc.mConditionalCalculationRequirements;
+      // Items branch on whether the holder is ranged; that is knowable here.
+      const met = req?.__type === 'IsRangedCastRequirement'
+        ? !!ctx.isRanged
+        : ctx.conditionMet?.(req);
       const chosenName = met
         ? calc.mConditionalGameCalculation
         : calc.mDefaultGameCalculation ?? calc.mConditionalGameCalculation;

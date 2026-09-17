@@ -290,3 +290,59 @@ test('an explicit attack uptime overrides the derived default', async () => {
   assert.equal(uptime, 0.75);
   assert.match(reason, /explicit/);
 });
+
+/* ─────────────────────────────────── item formula ASTs */
+
+test('item passive magnitudes come from Riot formula ASTs', () => {
+  // 137 items ship `mItemCalculations`. Before reading them, these magnitudes
+  // were taken from descriptions with the number stripped out, so the items
+  // were modelled as stats-only and Kraken Slayer carried the project's single
+  // hand-entered constant.
+  const target = engine.target({ health: 2500, armor: 100, magicResist: 60, immortal: true });
+  const cases = [
+    ['caitlyn', 3091, "OnHitDamage"],
+    ['jax', 3057, 'SpellbladeDamage'],
+    ['jax', 3302, 'OnHitDamage'],
+    ['caitlyn', 3095, 'TotalProcDamage'],
+    ['jax', 6660, 'DamagePerTick'],
+    ['ezreal', 3004, 'BonusADFromMana'],
+  ];
+  for (const [champ, id, calc] of cases) {
+    const unit = engine.build({ champion: champ, level: 18, items: [id] });
+    const v = unit.itemDamage(id, calc, { target });
+    assert.ok(Number.isFinite(v) && v > 0,
+      `${engine.dataset.items[id].name}.${calc} should evaluate, got ${v}`);
+  }
+});
+
+test('the ranged multiplier on item calculations is applied', () => {
+  // Kraken Slayer's DamageAmount carries `mRangedMultiplier`, so a ranged
+  // holder must receive strictly less than a melee one.
+  const melee = engine.build({ champion: 'jax', level: 18, items: [6672] });
+  const ranged = engine.build({ champion: 'caitlyn', level: 18, items: [6672] });
+  const m = melee.itemDamage(6672, 'DamageAmount');
+  const r = ranged.itemDamage(6672, 'DamageAmount');
+  assert.ok(r < m, `ranged (${r}) must be reduced against melee (${m})`);
+
+  // MaximumDamage is the fully amplified value and must exceed the base.
+  assert.ok(ranged.itemDamage(6672, 'MaximumDamage') > r);
+});
+
+test('no hand-entered values remain', async () => {
+  // Every magnitude once believed unpublished turned out to be in the data.
+  const { collectAudit } = await import('../src/cli/audit.js');
+  const { manual } = collectAudit(engine.dataset, engine.registry);
+  assert.deepEqual(manual, [],
+    `hand-entered values should be derivable: ${manual.map((m) => m.key).join(', ')}`);
+});
+
+test("Wit's End contributes on-hit magic damage in a simulation", () => {
+  // End to end: the item was previously stats-only, so its on-hit damage was
+  // simply missing from every result.
+  const target = engine.target({ health: 3000, armor: 90, magicResist: 60, immortal: true });
+  const unit = engine.build({ champion: 'jax', level: 18, items: [3091] });
+  const res = engine.simulate({ unit, target, duration: 10 });
+  const fray = res.breakdown.find((b) => b.source === 'Fray');
+  assert.ok(fray && fray.damage > 0, "Wit's End on-hit damage must appear in the breakdown");
+  assert.equal(fray.type, 'magic');
+});

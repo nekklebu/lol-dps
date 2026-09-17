@@ -506,44 +506,6 @@ add({
 
 /* ═════════════════════════════════════════════════════ structurally modelled */
 
-add({
-  id: 6672,
-  name: 'Kraken Slayer',
-  requires: ['AttackCount', 'MaxAmpNumber', 'RangedDamageMultiplier'],
-  assertText: ['third Attack', 'missing Health'],
-  confidence: CONFIDENCE.MODELED,
-  /**
-   * Structure is fully data-driven (every AttackCount-th attack, amplified up
-   * to MaxAmpNumber by the target's missing health, scaled by
-   * RangedDamageMultiplier for ranged users). The *base damage* of the proc is
-   * not published anywhere in Riot's public data -- CDragon renders the passive
-   * as "bonus physical damage" with the number stripped -- so it is declared
-   * here as a manual value with provenance and defaults to zero.
-   */
-  manual: {
-    KrakenBaseDamage: {
-      value: 0,
-      reason: 'proc base damage is not in Riot public data; set ' +
-              'config.manualValues.KrakenBaseDamage to model it',
-    },
-  },
-  build(unit, dv) {
-    const base = unit.config?.manualValues?.KrakenBaseDamage ?? 0;
-    const rangedMult = isRanged(unit) ? dv.RangedDamageMultiplier : 1;
-    return {
-      onHit: ({ target, attackIndex }) => {
-        if (attackIndex % dv.AttackCount !== 0 || !base) return [];
-        const amp = 1 + (dv.MaxAmpNumber - 1) * (target.missingHealthPct?.() ?? 0);
-        return [damage({
-          amount: base * amp * rangedMult,
-          type: 'physical',
-          source: 'Bring It Down',
-        })];
-      },
-    };
-  },
-});
-
 export const ITEM_SPECS = ITEMS;
 
 /**

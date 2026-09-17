@@ -74,11 +74,20 @@ export async function extractItems(patch) {
       if (d?.mName) dataValues[d.mName] = f32(d.mValue ?? 0);
     }
 
+    /*
+     * Formula ASTs for item passives. 137 items ship these, and they use the
+     * same node types as champion spells -- so an item's passive damage is
+     * derivable exactly, rather than being read off a description that has the
+     * number stripped out.
+     */
+    const calcs = raw?.mItemCalculations ?? {};
+
     out[id] = {
       id,
       name: dd.name,
       stats,
       dataValues,
+      calcs,
       gold: { total: dd.gold?.total ?? 0, base: dd.gold?.base ?? 0, sell: dd.gold?.sell ?? 0 },
       purchasable: dd.gold?.purchasable !== false,
       from: (dd.from ?? []).map(Number),

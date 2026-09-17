@@ -44,6 +44,7 @@ on every patch.
 | Ability damage **types** | tooltip markup (`<physicalDamage>`) | automatic |
 | Item stats | item bin (`mFlat*Mod`, `PhysicalLethality`) | all items |
 | Item passive *parameters* | item `mDataValues` | most items |
+| Item passive *magnitudes* | item `mItemCalculations` ASTs | 137 items |
 | Global constants (crit, vamp) | Summoner's Rift map data | automatic |
 | Rune values | parsed from live descriptions | automatic |
 | **Ability proc semantics** | hand-written specs | 156/173 champions |
@@ -338,11 +339,15 @@ target and time-to-kill. Crit is evaluated as an expectation rather than rolled;
 
 ## Known limits
 
-- **Some item passive magnitudes are not published.** Community Dragon strips
-  rendered numbers from passive text ("bonus magic damage", with no value), so
-  Wit's End, Stormrazor, Sheen and a few others carry a spec that models
-  everything *except* the damage figure. Each names what it omits and why, and
-  `lol-dps audit` lists them.
+- **Item passive magnitudes are derived, not hand-entered.** Community Dragon
+  strips rendered numbers from passive text ("bonus magic damage", with no
+  value), which made Wit's End, Stormrazor, Sheen, Bami's Cinder, Terminus,
+  Manamune and others look unmodellable. They are not: 137 items ship
+  `mItemCalculations`, formula ASTs in the same shape as champion spells, and
+  they evaluate through the same evaluator. Kraken Slayer's proc was the one
+  hand-entered constant in the project and is now read from `DamageAmount`,
+  including the ranged multiplier the node carries. `lol-dps audit` reports
+  zero hand-entered values.
 - **21 runes ship with literal zero values** ("+0% Attack Speed"), an unreleased
   set. They are listed in `UNMODELABLE_RUNES` and excluded from the coverage
   denominator rather than counted as gaps.

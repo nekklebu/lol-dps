@@ -1,0 +1,282 @@
+import { defineItem, damage, isRanged } from '../schema.js';
+
+/**
+ * Items whose passive damage is read from Riot's own formula ASTs.
+ *
+ * 137 items ship `mItemCalculations`, in the same shape as champion spells.
+ * Every magnitude previously declared "not published" is in fact derivable:
+ * Wit's End, Stormrazor, Sheen, Bami's Cinder, Terminus, Manamune, Hextech
+ * Alternator and Scout's Slingshot were all modelled as stats-only, and Kraken
+ * Slayer carried the project's single hand-entered constant.
+ *
+ * Specs in this file override the earlier stubs, because the registry keys by
+ * item id and this module is concatenated last.
+ */
+
+const ITEMS = [];
+const add = (spec) => { ITEMS.push(defineItem(spec)); };
+
+/* ═══════════════════════════════════════════════════════════ on-hit damage */
+
+add({
+  id: 3091,
+  name: "Wit's End",
+  assertText: ['On-Hit'],
+  build(unit, dv, item) {
+    return {
+      /** Fray: flat magic damage on every attack, straight from OnHitDamage. */
+      onHit: ({ unit: u }) => {
+        const v = u.itemDamage(3091, 'OnHitDamage');
+        return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Fray' })] : [];
+      },
+    };
+  },
+});
+
+add({
+  id: 3302,
+  name: 'Terminus',
+  requires: ['PenPerHit', 'PenMax'],
+  assertText: ['Juxtaposition'],
+  build(unit, dv) {
+    return {
+      onBuild(u) {
+        // Dark attacks stack armour and magic penetration up to PenMax.
+        u.stats.add('percentArmorPen', dv.PenMax);
+        u.stats.add('percentMagicPen', dv.PenMax);
+      },
+      onHit: ({ unit: u }) => {
+        const v = u.itemDamage(3302, 'OnHitDamage');
+        return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Shadow' })] : [];
+      },
+    };
+  },
+});
+
+add({
+  id: 1043,
+  name: 'Recurve Bow',
+  requires: ['OnHitDamage'],
+  assertText: ['On-Hit'],
+  build(unit, dv) {
+    return {
+      onHit: () => [damage({
+        amount: dv.OnHitDamage, type: 'physical', source: 'Sting',
+      })],
+    };
+  },
+});
+
+/* ═════════════════════════════════════════════════════════════ every Nth */
+
+add({
+  id: 6672,
+  name: 'Kraken Slayer',
+  requires: ['AttackCount', 'MaxAmpNumber', 'RangedDamageMultiplier'],
+  assertText: ['third Attack', 'missing Health'],
+  build(unit, dv) {
+    return {
+      /**
+       * Bring It Down. `DamageAmount` already applies the ranged multiplier
+       * internally (the node carries `mRangedMultiplier`), and `MaximumDamage`
+       * is that value scaled by MaxAmpNumber at full missing health -- so the
+       * proc interpolates between them rather than needing a hand-entered base.
+       */
+      onHit: ({ unit: u, target, attackIndex }) => {
+        if (attackIndex % dv.AttackCount !== 0) return [];
+        const base = u.itemDamage(6672, 'DamageAmount', { target });
+        const max = u.itemDamage(6672, 'MaximumDamage', { target });
+        if (!(base > 0)) return [];
+        const missing = target.missingHealthPct?.() ?? 0;
+        return [damage({
+          amount: base + (max - base) * missing,
+          type: 'physical',
+          source: 'Bring It Down',
+        })];
+      },
+    };
+  },
+});
+
+/* ═══════════════════════════════════════════════════════════ spellblade */
+
+add({
+  id: 3057,
+  name: 'Sheen',
+  requires: ['SpellbladeCooldown'],
+  assertText: ['Spellblade'],
+  build(unit, dv) {
+    return {
+      onHit: ({ unit: u, time }) => {
+        const armed = u.state.buffs.get('spellblade');
+        if (!armed || time < armed.readyAt) return [];
+        u.state.buffs.delete('spellblade');
+        const v = u.itemDamage(3057, 'SpellbladeDamage');
+        return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Spellblade' })] : [];
+      },
+      onAbilityCast({ unit: u, time }) {
+        u.state.buffs.set('spellblade', { readyAt: time });
+      },
+    };
+  },
+});
+
+add({
+  id: 2510,
+  name: 'Dusk and Dawn',
+  requires: ['SpellbladeCooldown'],
+  assertText: ['Spellblade', 'On-Hit effects an additional time'],
+  build(unit, dv) {
+    return {
+      onHit: ({ unit: u, time }) => {
+        const armed = u.state.buffs.get('duskSpellblade');
+        if (!armed || time < armed.readyAt) return [];
+        const v = u.itemDamage(2510, 'SpellbladeDamage');
+        return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Spellblade' })] : [];
+      },
+      /** Also applies on-hit effects an additional time on that attack. */
+      onHitMultiplier: ({ unit: u, time }) => {
+        const armed = u.state.buffs.get('duskSpellblade');
+        if (!armed || time < armed.readyAt) return 1;
+        u.state.buffs.delete('duskSpellblade');
+        return 2;
+      },
+      onAbilityCast({ unit: u, time }) {
+        u.state.buffs.set('duskSpellblade', { readyAt: time });
+      },
+    };
+  },
+});
+
+/* ═════════════════════════════════════════════════════ energized procs */
+
+const energized = (id, name, calcName, type, source) => add({
+  id,
+  name,
+  assertText: ['Energized'],
+  build(unit, dv) {
+    return {
+      /**
+       * Energized charge rate is not published, so `energizedInterval` is
+       * configurable and defaults to six attacks. The damage itself is exact.
+       */
+      onHit: ({ unit: u, attackIndex }) => {
+        const every = u.config?.energizedInterval ?? 6;
+        if (attackIndex % every !== 0) return [];
+        const v = u.itemDamage(id, calcName);
+        return v > 0 ? [damage({ amount: v, type, source })] : [];
+      },
+    };
+  },
+});
+
+energized(3095, 'Stormrazor', 'TotalProcDamage', 'magic', 'Bolt');
+
+add({
+  id: 3094,
+  name: 'Rapid Firecannon',
+  requires: ['BonusDamage', 'RangePercentIncrease'],
+  assertText: ['Energized'],
+  build(unit, dv) {
+    return {
+      onHit: ({ unit: u, attackIndex }) => {
+        const every = u.config?.energizedInterval ?? 6;
+        if (attackIndex % every !== 0) return [];
+        return [damage({
+          amount: dv.BonusDamage, type: 'magic', source: 'Sharpshooter',
+        })];
+      },
+    };
+  },
+});
+
+/* ═══════════════════════════════════════════════════════════════ auras */
+
+const immolate = (id, name) => add({
+  id,
+  name,
+  requires: ['TicksPerSecond'],
+  assertText: ['Immolate'],
+  build(unit, dv) {
+    const rate = dv.TicksPerSecond > 0 ? 1 / dv.TicksPerSecond : 1;
+    return {
+      /**
+       * `DamagePerTick` is the real formula. The previous model used
+       * `BaseDamagePerTickTOOLTIPONLY` and dropped the health-scaling component
+       * because its units were unstated; the AST has no such ambiguity.
+       */
+      tick({ unit: u, target, time }) {
+        const last = u.state.counters.get(`immolate${id}`) ?? -Infinity;
+        if (time - last < rate) return [];
+        u.state.counters.set(`immolate${id}`, time);
+        const v = u.itemDamage(id, 'DamagePerTick', { target });
+        return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Immolate' })] : [];
+      },
+    };
+  },
+});
+
+immolate(3068, 'Sunfire Aegis');
+immolate(6664, 'Hollow Radiance');
+immolate(6660, "Bami's Cinder");
+
+/* ═══════════════════════════════════════════════════ proc-on-damage items */
+
+const procOnDamage = (id, name, calcName, cooldownKey, type, source) => add({
+  id,
+  name,
+  assertText: ['magic damage'],
+  build(unit, dv) {
+    const cd = dv[cooldownKey] ?? 40;
+    return {
+      onHit: ({ unit: u, target, time }) => {
+        const last = u.state.counters.get(`proc${id}`) ?? -Infinity;
+        if (time - last < cd) return [];
+        u.state.counters.set(`proc${id}`, time);
+        const v = u.itemDamage(id, calcName, { target });
+        return v > 0 ? [damage({ amount: v, type, source })] : [];
+      },
+    };
+  },
+});
+
+procOnDamage(3145, 'Hextech Alternator', 'DamageAmount', 'Cooldown', 'magic', 'Revved');
+procOnDamage(3144, "Scout's Slingshot", 'DamageAmount', 'Cooldown', 'magic', 'Bullseye');
+
+/* ══════════════════════════════════════════════════════ stat conversions */
+
+add({
+  id: 3004,
+  name: 'Manamune',
+  assertText: ['Attack Damage'],
+  build(unit, dv) {
+    return {
+      onBuild(u) {
+        // Awe converts bonus mana into attack damage; the ratio is in the AST.
+        const v = u.itemDamage(3004, 'BonusADFromMana');
+        if (v > 0) u.stats.add('attackDamage', v);
+      },
+    };
+  },
+});
+
+add({
+  id: 3146,
+  name: 'Hextech Gunblade',
+  requires: ['Cooldown'],
+  assertText: ['magic damage'],
+  build(unit, dv) {
+    return {
+      /** Lightning Bolt is an active on a long cooldown; fires once per fight. */
+      onHit: ({ unit: u, target }) => {
+        if (u.state.counters.get('gunblade')) return [];
+        u.state.counters.set('gunblade', 1);
+        const v = u.itemDamage(3146, 'ActiveDamage', { target });
+        return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Lightning Bolt' })] : [];
+      },
+    };
+  },
+});
+
+export const ITEM_SPECS = ITEMS;
+export const UNMODELABLE_ITEMS = [];
