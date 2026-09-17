@@ -791,3 +791,37 @@ test('a kit that adds damage to every attack counts on the attack side', () => {
     'but a mage whose passive rewards attacking is still a mage');
   assert.ok(uptime('annie') <= 0.25, 'a real caster is unaffected');
 });
+
+test('damage aimed at other enemies never lands on a single target', () => {
+  /*
+   * Runaan's bolts fly at enemies *near* the target, so against one dummy they
+   * reach nobody. Emitted as ordinary on-hit damage they were dealt to that
+   * dummy anyway, reaching 22% of Yunara's simulated output from an item that
+   * should have contributed only its attack speed and critical strike chance.
+   */
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const id = (n) => Object.values(engine.dataset.items)
+    .filter((i) => i.name === n && i.id < 100000).sort((a, b) => a.id - b.id)[0].id;
+
+  const sim = engine.simulate({
+    unit: engine.build({
+      champion: 'yunara', level: 18,
+      items: [id('Infinity Edge'), id("Runaan's Hurricane"), id('Yun Tal Wildarrows')],
+    }),
+    target,
+    duration: 10,
+  });
+  assert.ok(!sim.breakdown.some((r) => r.source === 'Bolts'),
+    'no bolt may damage the only target in the fight');
+
+  // It still counts toward the multi-target ceiling, which is what it is for.
+  const m = evaluateBuild(
+    engine.build({
+      champion: 'yunara', level: 18,
+      items: [id('Infinity Edge'), id("Runaan's Hurricane"), id('Yun Tal Wildarrows')],
+    }),
+    target, { duration: 10, registry: engine.registry },
+  );
+  assert.ok(m.potentialBreakdown.some((r) => r.source === 'Bolts'),
+    'but it belongs in the multi-target total');
+});

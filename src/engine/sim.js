@@ -258,6 +258,9 @@ export class Simulation {
         const repeats = e.source?.startsWith('item:') ? multiplier : 1;
         const instances = e.onHit({ unit, target, time, attackIndex }) ?? [];
         for (const d of instances) {
+          // Damage that lands on other enemies only. This simulation has one
+          // target, so a bolt fired at an additional enemy reaches nobody.
+          if (d.extraTargetsOnly) continue;
           for (let i = 0; i < repeats; i++) {
             deal({ ...d, source: d.source ?? e.name });
           }

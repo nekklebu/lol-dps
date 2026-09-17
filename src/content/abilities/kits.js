@@ -39,6 +39,12 @@ add('yunara', {
       const amp = unit.evaluate('p', 'Calc_Damage_Amp', { target: null }) ?? 0;
       if (!(amp > 0)) return null;
       return {
+        /*
+         * Its size comes from the attack that triggered it, so it does not
+         * splash to Runaan's extra targets: those bolts neither critically
+         * strike nor carry the primary attack's damage.
+         */
+        scalesWithAttack: true,
         onHit: ({ unit: u }) => {
           const critChance = u.stats.totalOf('critChance');
           if (!(critChance > 0)) return [];

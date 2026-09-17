@@ -249,7 +249,7 @@ export function potentialDamage(unit, target, opts = {}) {
       for (const d of e.onHit({ unit, target, time: at, attackIndex: i, ceiling: true }) ?? []) {
         const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, at);
         if (!(v > 0)) continue;
-        const key = `${d.source ?? e.name}|${d.type}`;
+        const key = `${d.source ?? e.name}|${d.type}|${d.extraTargetsOnly ? 'aoe' : 'st'}`;
         byKey.set(key, (byKey.get(key) ?? 0) + v);
       }
     }
@@ -263,10 +263,20 @@ export function potentialDamage(unit, target, opts = {}) {
      * declares it accounts for its own multi-target damage itself, so it is
      * excluded from its own multiplier.
      */
-    const hitTargets = e.extraTargets ? 1 : 1 + buildExtraTargets;
+    /*
+     * An effect whose magnitude is derived from the attack that triggered it
+     * does not splash at full value. Yunara's passive converts a share of her
+     * critical strike into magic damage, so multiplying it by Runaan's extra
+     * targets assumed each bolt critically struck for the same amount -- bolts
+     * deal a fraction of attack damage and do not critically strike at all.
+     * Runaan's was nearly doubling her potential damage on that alone.
+     */
+    const hitTargets = (e.extraTargets || e.scalesWithAttack) ? 1 : 1 + buildExtraTargets;
     for (const [key, sum] of byKey) {
-      const [source, type] = key.split('|');
-      singleTarget += sum;
+      const [source, type, scope] = key.split('|');
+      // Extra-target damage belongs to the multi-target total and never to the
+      // single-target figure, which is the whole reason it is marked.
+      if (scope !== 'aoe') singleTarget += sum;
       total += sum * (aoe ? hitTargets : 1);
       rows.push({
         source, type, instances: attacks,

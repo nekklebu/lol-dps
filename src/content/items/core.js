@@ -587,9 +587,21 @@ add({
        * because the primary target is hit by the attack and not by a bolt.
        */
       onHit: ({ unit: u }) => {
-        const per = u.stats.totalOf('attackDamage') * (dv.BoltMinPercent / 100);
+        /*
+         * `BoltDamage` is Riot's own figure, which the previous model rebuilt
+         * from a data value and got wrong -- 42 against 69 per bolt.
+         *
+         * Marked as landing only on the extra targets, because that is what a
+         * bolt does: it flies at an *additional* enemy near the target. Emitted
+         * as ordinary on-hit damage it was dealt to the single dummy in the
+         * simulator, where it reached 22% of Yunara's output against one
+         * target that no bolt can reach.
+         */
+        const per = u.itemDamage(3085, 'BoltDamage');
         if (!(per > 0)) return [];
-        return [damage({ amount: per * 2, type: 'physical', source: 'Bolts' })];
+        return [damage({
+          amount: per * 2, type: 'physical', source: 'Bolts', extraTargetsOnly: true,
+        })];
       },
     };
   },

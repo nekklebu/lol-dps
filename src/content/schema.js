@@ -104,8 +104,18 @@ export function defineAbilities(spec) {
  */
 
 /** A single damage instance produced by an effect. */
-export function damage({ amount, type, source, canCrit = false, appliesOnHit = false, tags = [] }) {
-  return { amount, type, source, canCrit, appliesOnHit, tags };
+export function damage({
+  amount, type, source, canCrit = false, appliesOnHit = false, tags = [],
+  /*
+   * Damage that lands on enemies *other* than the one attacked: Runaan's bolts
+   * fly at additional targets. It belongs to a multi-target total and never to
+   * a single-target figure, and the simulator -- which models one target --
+   * skips it. This helper drops any field it does not name, so marking the
+   * instance at the call site did nothing until it was named here.
+   */
+  extraTargetsOnly = false,
+}) {
+  return { amount, type, source, canCrit, appliesOnHit, tags, extraTargetsOnly };
 }
 
 /** Helper: read a data value with a clear error if the name has gone away. */
