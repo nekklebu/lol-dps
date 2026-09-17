@@ -349,5 +349,130 @@ add({
   },
 });
 
+/* ════════════════════════════════════════════════ lifeline-style shields */
+
+/**
+ * Items that shield on dropping low, or on a trigger. Every one was registered
+ * as a stub reading "survivability only" and then supplied none of it, while
+ * carrying the magnitude in its own calculations the whole time.
+ *
+ * The trigger is a condition rather than a mechanical limit, so a ceiling build
+ * assumes it: survivability is measured as what the build could absorb.
+ */
+const lifeline = (id, name, calcName, assertText) => add({
+  id,
+  name,
+  assertText: [assertText],
+  build(unit, dv) {
+    return {
+      sustainAmount: ({ unit: u }) => (conditionOn(u, 'lifelineTriggered')
+        ? (u.itemDamage(id, calcName) ?? 0) : 0),
+    };
+  },
+});
+
+lifeline(3155, 'Hexdrinker', 'MeleeItemCalcValue', 'Shield');
+lifeline(3156, 'Maw of Malmortius', 'MeleeItemCalcValue', 'Shield');
+lifeline(6673, 'Immortal Shieldbow', 'ShieldAmount', 'Shield');
+lifeline(2504, 'Kaenic Rookern', 'ShieldCalc', 'Shield');
+lifeline(3173, 'Chainlaced Crushers', 'ShieldAmountCalc', 'Shield');
+
+add({
+  id: 6333,
+  name: "Death's Dance",
+  assertText: ['Ignore Pain'],
+  build(unit, dv) {
+    return {
+      /** Defy restores health on a takedown; Ignore Pain only defers damage. */
+      sustainAmount: ({ unit: u }) => (conditionOn(u, 'deathsDanceTakedown')
+        ? (u.itemDamage(6333, 'HealTotal') ?? 0) : 0),
+    };
+  },
+});
+
+/* ══════════════════════════════════════════ further stat conversions */
+
+add({
+  id: 3119,
+  name: "Winter's Approach",
+  assertText: ['Health'],
+  build(unit, dv) {
+    return {
+      /** Awe converts bonus mana into health, exactly as Manamune does into AD. */
+      onBuild(u) {
+        const v = u.itemDamage(3119, 'BonusHPFromMana');
+        if (v > 0) u.stats.add('health', v);
+      },
+    };
+  },
+});
+
+/* ═══════════════════════════════════════════════ remaining damage procs */
+
+add({
+  id: 2520,
+  name: 'Bastionbreaker',
+  requires: ['AbilityDamageRangeMod'],
+  assertText: ['true damage'],
+  build(unit, dv) {
+    return {
+      /*
+       * Shaped Charge adds true damage when an ability damages a champion. The
+       * stub said the magnitude was not published; `AbilityDamageCalc` is it.
+       * `DamageCalc` is the structure figure and is deliberately not used.
+       */
+      onAbilityHit: ({ unit: u }) => {
+        const v = u.itemDamage(2520, 'AbilityDamageCalc');
+        const scaled = v > 0 ? v * (isRanged(u) ? dv.AbilityDamageRangeMod : 1) : 0;
+        return scaled > 0
+          ? [damage({ amount: scaled, type: 'true', source: 'Shaped Charge' })] : [];
+      },
+    };
+  },
+});
+
+add({
+  id: 3179,
+  name: 'Umbral Glaive',
+  assertText: ['damage'],
+  build(unit, dv) {
+    return {
+      onHit: ({ unit: u, attackIndex }) => {
+        if (attackIndex !== 1) return [];
+        const v = u.itemDamage(3179, 'ProcDamage');
+        return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Blackout' })] : [];
+      },
+    };
+  },
+});
+
+add({
+  id: 3877,
+  name: 'Bloodsong',
+  requires: ['SpellbladeCooldown', 'MeleeDamageAmp', 'RangedDamageAmp'],
+  assertText: ['Spellblade'],
+  build(unit, dv) {
+    const amp = isRanged(unit) ? dv.RangedDamageAmp : dv.MeleeDamageAmp;
+    return {
+      /*
+       * Registered as an ally-facing support item, but Spellblade and the
+       * damage amplification it applies are both the holder's own damage.
+       */
+      onHit: ({ unit: u, time }) => {
+        const armed = u.state.buffs.get('bloodsong');
+        if (!armed || time < armed.readyAt) return [];
+        u.state.buffs.delete('bloodsong');
+        const v = u.itemDamage(3877, 'SpellbladeDamage');
+        return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Spellblade' })] : [];
+      },
+      onAbilityCast({ unit: u, time }) {
+        u.state.buffs.set('bloodsong', { readyAt: time });
+      },
+      /** The mark makes the champion take more damage from every source. */
+      amps: () => (amp > 0 ? [amp] : []),
+    };
+  },
+});
+
 export const ITEM_SPECS = ITEMS;
 export const UNMODELABLE_ITEMS = [];
