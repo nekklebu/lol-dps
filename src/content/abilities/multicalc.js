@@ -289,11 +289,54 @@ add('malphite', {
   },
 });
 
+add('ahri', {
+  q: {
+    /*
+     * "dealing @TotalDamage@ magic damage on the way out and @TotalDamage@
+     * true damage on the way back" -- two hits from one cast, and the return
+     * half is true damage. The derived path takes the first calculation once,
+     * so half of Orb of Deception went uncounted and the half that was counted
+     * was mistyped as resistible.
+     */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic' },
+      { calc: 'TotalDamage', type: 'true' },
+    ],
+    notes: 'Orb hits on the way out and again on the way back, the return as true damage.',
+  },
+  w: {
+    /*
+     * Three fox-fires, the first at `SingleFireDamage` and the rest at
+     * `MultiFireDamage`. Against one target all three land on them, which is
+     * exactly what a single-target ceiling should count.
+     */
+    hits: [
+      { calc: 'SingleFireDamage', type: 'magic' },
+      { calc: 'MultiFireDamage', type: 'magic', instances: 2 },
+    ],
+    notes: 'Riot publishes both magnitudes; beyond the first fire they are reduced.',
+  },
+});
+
 add('morgana', {
   w: {
-    hits: [{ calc: 'TotalMinDamage', type: 'magic', instances: 3 }],
-    notes: 'Tormented Shadow ticks over its duration and scales up to ' +
-           'TotalMaxDamage against a low-health target.',
+    /*
+     * `TotalMinDamage` is damage *per second*, and the field burns for
+     * `WDuration` seconds -- 5 at every rank. Three ticks of the minimum
+     * counted 210 of a cast worth 350 at its floor, which is most of why a
+     * champion whose kit is 76% magic was still being recommended an attack
+     * damage build.
+     *
+     * It also scales the whole way to `TotalMaxDamage` on the target's missing
+     * health, which the data publishes as `MissingHealthAmpPercent: 1`, so the
+     * interpolation is declared rather than left at the floor.
+     */
+    hits: [{
+      calc: 'TotalMinDamage', maxCalc: 'TotalMaxDamage', lerpBy: 'missingHealth',
+      type: 'magic', instances: 5,
+    }],
+    notes: 'Tormented Shadow deals TotalMinDamage per second for WDuration ' +
+           'seconds, scaling to TotalMaxDamage on missing health.',
   },
 });
 

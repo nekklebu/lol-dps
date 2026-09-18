@@ -32,6 +32,48 @@ import { evalCalculation } from '../data/calc.js';
  */
 const MIN_REAL_COOLDOWN = 1;
 
+/**
+ * A percentage basis Riot states in the tooltip but flags nowhere.
+ *
+ * `mDisplayAsPercent` is the reliable signal and it does not always ship. Amumu's
+ * Despair reads "@TotalHealthDamage@% max Health magic damage" and the
+ * calculation evaluates to 2.845 -- two point eight percent of the target's
+ * health, counted as two point eight damage. Against a 2,400 health target that
+ * is 68 a tick read as 3, and the same shape hides in Jax's E, Galio's Q,
+ * Briar's W and Viego's R.
+ *
+ * The percent sign sits right after the placeholder in Riot's own text, so the
+ * basis is derived from there rather than hand-listed per champion. Anything the
+ * text does not state is left alone and still reports as a gap.
+ *
+ * These carry a scale that `mDisplayAsPercent` calculations do not. A flagged
+ * calculation evaluates to a fraction -- Aatrox's passive is 0.10 for ten
+ * percent -- while one the tooltip merely writes a `%` after evaluates in
+ * percent units, so Amumu's 2.845 is 2.845% and needs the hundredth.
+ */
+const PERCENT_TEXT = /@([A-Za-z0-9_]+)@\s*%\s*(?:of\s+)?(?:their\s+|the\s+)?(?:target's\s+)?(maximum|max|current|missing)\s+Health/gi;
+const BASIS = {
+  maximum: 'maxHealth', max: 'maxHealth',
+  current: 'currentHealth', missing: 'missingHealth',
+};
+const percentTextCache = new WeakMap();
+
+function percentBasisFromText(spell, calcName) {
+  if (!spell?.description) return null;
+  let map = percentTextCache.get(spell);
+  if (!map) {
+    map = new Map();
+    const re = new RegExp(PERCENT_TEXT.source, 'gi');
+    let m;
+    while ((m = re.exec(spell.description))) {
+      const basis = BASIS[m[2].toLowerCase()];
+      if (basis) map.set(m[1], { percentOf: basis, scale: 0.01 });
+    }
+    percentTextCache.set(spell, map);
+  }
+  return map.get(calcName) ?? null;
+}
+
 export class Unit {
   constructor({
     dataset,
@@ -271,8 +313,16 @@ export class Unit {
      * carries `mDisplayAsPercent` (Aatrox's passive evaluates to 0.10, meaning
      * 10% of the target's maximum health).
      */
-    const isPercent = derived?.isPercent ?? !!spell?.calcs?.[calcName]?.mDisplayAsPercent;
-    const meta = { isPercent, percentOf: percentOf ?? derived?.percentOf ?? null };
+    const textual = percentBasisFromText(spell, calcName);
+    const isPercent = derived?.isPercent
+      || !!spell?.calcs?.[calcName]?.mDisplayAsPercent
+      || !!textual;
+    const meta = {
+      isPercent,
+      percentOf: percentOf ?? derived?.percentOf ?? textual?.percentOf ?? null,
+      scale: textual && !derived?.isPercent
+        && !spell?.calcs?.[calcName]?.mDisplayAsPercent ? textual.scale : 1,
+    };
     if (!meta.isPercent) return raw;
 
     if (!meta.percentOf) {
@@ -284,7 +334,7 @@ export class Unit {
       return 0;
     }
     const basis = target.accessor()(meta.percentOf, 'total');
-    return raw * basis;
+    return raw * basis * meta.scale;
   }
 
   /**
