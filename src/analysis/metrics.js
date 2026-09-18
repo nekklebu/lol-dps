@@ -776,6 +776,9 @@ function formsOf(unit, registry) {
     const spec = registry?.abilitySpec(unit.champion.alias, slot);
     for (const hit of spec?.hits ?? []) {
       for (const name of Object.keys(hit.forms ?? {})) names.add(name);
+      // A hit that exists only in a form names that form too, or it would never
+      // be evaluated: Jayce's Thundering Blow is hammer-only and vanished.
+      if (hit.onlyInForm) names.add(hit.onlyInForm);
     }
   }
   return [...names];

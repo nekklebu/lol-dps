@@ -325,6 +325,93 @@ add('shen', {
   },
 });
 
+/*
+ * Form champions. Each form is declared so the ceiling evaluates the whole kit
+ * in one of them, rather than taking the stronger half of each ability and
+ * scoring a champion who is half transformed.
+ */
+
+add('gnar', {
+  q: {
+    hits: [{
+      calc: 'MiniTotalDamage', type: 'physical',
+      forms: { mega: 'MegaTotalDamage' },
+    }],
+    notes: 'Mini Gnar throws a boomerang that hits twice; Mega throws a boulder.',
+  },
+  w: {
+    hits: [{
+      calc: 'MiniTotalDamage', type: 'magic',
+      forms: { mega: 'MegaTotalDamage' },
+    }],
+  },
+  e: {
+    hits: [{
+      calc: 'MiniTotalDamage', type: 'physical',
+      forms: { mega: 'MegaTotalDamage' },
+    }],
+  },
+  r: {
+    /** GNAR! exists only in Mega form. */
+    hits: [{ calc: 'Damage', type: 'physical', onlyInForm: 'mega' }],
+    notes: 'WallDamage is the bonus for slamming enemies into terrain.',
+  },
+});
+
+add('jayce', {
+  q: {
+    hits: [{
+      calc: 'Damage', type: 'physical',
+      forms: { cannon: 'JayceShockBlast_Damage' },
+      alternatives: ['EmpoweredDamage'],
+    }],
+    notes: 'EmpoweredDamage is Shock Blast fired through the Acceleration Gate.',
+  },
+  w: {
+    hits: [{
+      calc: 'Damage', type: 'magic',
+      forms: { cannon: 'ActualDamage' },
+    }],
+    notes: 'Lightning Field in hammer, Hyper Charge in cannon.',
+  },
+  e: {
+    /** Thundering Blow is hammer only; the cannon E is a gate and deals nothing. */
+    hits: [{ calc: 'FlatDamage', type: 'magic', onlyInForm: 'hammer' }],
+  },
+});
+
+add('elise', {
+  q: {
+    hits: [{
+      calc: 'HumanPercentHealth', type: 'magic',
+      forms: { spider: 'MissingHPDamage' },
+    }],
+    notes: 'Neurotoxin scales on current health, Venomous Bite on missing health.',
+  },
+  w: {
+    /** Volatile Spiderling is human only; spider W is an attack-speed buff. */
+    hits: [{ calc: 'TotalDamage', type: 'magic', onlyInForm: 'human' }],
+  },
+});
+
+add('kayn', {
+  q: {
+    hits: [
+      { calc: 'TotalDamage', type: 'physical' },
+      /* Rhaast's Q carries two extra components that Shadow Assassin's does not. */
+      { calc: 'DarkinPercentDamage', type: 'physical', onlyInForm: 'darkin' },
+      { calc: 'DarkinFlatDamage', type: 'physical', onlyInForm: 'darkin' },
+    ],
+  },
+  r: {
+    hits: [{
+      calc: 'Damage', type: 'physical',
+      forms: { shadow: 'SlayerDamage' },
+    }],
+    notes: 'Shadow Assassin deals more; Rhaast heals instead.',
+  },
+});
+
 /* The tail of the derived-spec audit. */
 
 add('alistar', {
