@@ -721,6 +721,24 @@ function printRecommendation(engine, res, args) {
       + `${fmt(ap.armor, 0)} armour (from ${fmt(ap.baseArmor, 0)}), `
       + `${fmt(ap.magicResist, 0)} MR (from ${fmt(ap.baseMagicResist, 0)})`);
   }
+
+  /*
+   * Attack speed is hard-capped by the game engine, and a build sitting on the
+   * cap makes every further point of it worth nothing. That is why a magic
+   * penetration boot can beat Gunmetal Greaves on a critical strike build and
+   * look arbitrary: with Lethal Tempo, Yunara reaches 2.467 of a 2.5 cap, so
+   * 45% more attack speed buys 0.3 attacks in ten seconds, and the penetration
+   * is worth a hundred times that. It is the right pick and there was nothing
+   * on screen to say why.
+   */
+  const as = b.stats?.attackSpeed ?? 0;
+  const cap = ENGINE_ASSUMPTIONS.attackSpeedCap;
+  if (as >= cap - 0.1) {
+    console.log(`  attack speed ${as.toFixed(2)} of a ${cap} cap`
+      + (as >= cap - 1e-9
+        ? ' -- at the cap, so further attack speed is worth nothing here'
+        : ' -- near the cap, so further attack speed buys very little here'));
+  }
   if (deadSlots.length) {
     console.log(`\n  ! ${deadSlots.join(', ')} added nothing to this objective.`);
     const zeroed = ap && ((p.magic > 0.5 && ap.magicResist <= 0)

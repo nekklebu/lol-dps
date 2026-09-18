@@ -549,13 +549,25 @@ function renderScoreboard() {
   builds.forEach((b) => {
     const td = el('td', 'val');
     const s = b.metrics?.stats;
+    /*
+     * Attack speed is hard-capped at 2.5, and a build on the cap makes every
+     * further point of it worth nothing -- which is why a magic penetration
+     * boot can beat Gunmetal Greaves on a critical strike build and look
+     * arbitrary. Saying so is the difference between a strange pick and an
+     * explained one.
+     */
+    const capped = s && s.attackSpeed >= 2.4;
     td.innerHTML = s ? `<div class="statgrid">
       <span>AD <b>${fmt(s.attackDamage)}</b></span>
       <span>AP <b>${fmt(s.abilityPower)}</b></span>
       <span>AS <b>${s.attackSpeed.toFixed(2)}</b></span>
       <span>crit <b>${Math.round(s.critChance * 100)}%</b></span>
       <span>haste <b>${fmt(s.abilityHaste)}</b></span>
-    </div>` : '';
+    </div>` + (capped
+      ? `<div class="warn-note">attack speed ${s.attackSpeed.toFixed(2)} of a 2.5 cap &mdash; `
+        + `${s.attackSpeed >= 2.499 ? 'at the cap, so more of it is worth nothing here'
+          : 'near the cap, so more of it buys very little here'}</div>`
+      : '') : '';
     stats.appendChild(td);
   });
   tbody.appendChild(stats);
