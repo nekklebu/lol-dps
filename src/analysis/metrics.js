@@ -208,7 +208,9 @@ export function potentialDamage(unit, target, opts = {}) {
       const calcName = typeof variant === 'string' ? variant : (variant?.calc ?? hit.calc);
       // A form may change the damage type too: Shyvana's dragon Q is true damage.
       const hitType = variant?.type ?? hit.type;
-      const value = unit.abilityDamage(slot, calcName, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true });
+      const value = hit.dataValue
+        ? unit.abilityDataValueDamage(slot, hit.dataValue, { target })
+        : unit.abilityDamage(slot, calcName, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true });
       if (!value) continue;
       slotDealt = true;
       /*
@@ -254,7 +256,7 @@ export function potentialDamage(unit, target, opts = {}) {
       total += full;
       rows.push({
         source: label,
-        calc: calcName,
+        calc: hit.dataValue ?? calcName,
         type: hitType,
         instances,
         singleTarget: st,

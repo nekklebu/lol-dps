@@ -577,6 +577,167 @@ add('tristana', {
   },
 });
 
+/*
+ * Percent-health damage Riot ships as a *data value* rather than a calculation.
+ *
+ * `abilityDamage` only evaluates calculations, so none of this was reachable
+ * and that half of each ability simply did not exist. For four of them it was
+ * the *whole* ability: Garen's execute, Camille's ultimatum, Dr Mundo's Q and
+ * Kalista's Sentinel had no damage at all.
+ *
+ * The basis and the scale come from the tooltip, where Riot writes either
+ * `@Calc@%` for percent units or `@Calc*100@%` for a fraction.
+ */
+add('reksai', {
+  r: {
+    /** Void Rush: base plus 35% maximum health. */
+    hits: [
+      { calc: 'RBaseDamageCalc', type: 'physical' },
+      { dataValue: 'PercentHealthDamage', type: 'physical' },
+    ],
+  },
+});
+add('garen', {
+  r: {
+    /** Demacian Justice is an execute: 45% of the target's missing health, and the only damage it has. */
+    hits: [
+      { dataValue: 'ExecuteDamage', type: 'true' },
+    ],
+  },
+});
+add('warwick', {
+  q: {
+    /** Jaws of the Beast: base plus 10% maximum health. */
+    hits: [
+      { calc: 'BaseBiteDamage', type: 'magic' },
+      { dataValue: 'TargetPercentHPDamage', type: 'magic' },
+    ],
+  },
+});
+add('jax', {
+  e: {
+    /** Counter Strike adds 4% maximum health. */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic' },
+      { dataValue: 'PercentHealthDamage', type: 'magic' },
+    ],
+  },
+});
+add('singed', {
+  e: {
+    /** Fling adds 8% maximum health. */
+    hits: [
+      { calc: 'BaseDamage', type: 'magic' },
+      { dataValue: 'MaxHPDamage', type: 'magic' },
+    ],
+  },
+});
+add('maokai', {
+  q: {
+    /** Bramble Smash adds 4% maximum health. */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic' },
+      { dataValue: 'BasePercentHealth', type: 'magic' },
+    ],
+  },
+});
+add('skarner', {
+  q: {
+    /** Shattered Earth adds 11% maximum health. */
+    hits: [
+      { calc: 'AbilityDamage', type: 'physical' },
+      { dataValue: 'MaxHPPercent', type: 'physical' },
+    ],
+  },
+});
+add('poppy', {
+  q: {
+    /** Hammer Shock adds 9% maximum health. */
+    hits: [
+      { calc: 'BaseDamage', type: 'physical' },
+      { dataValue: 'HealthDamagePercent', type: 'physical' },
+    ],
+  },
+});
+add('gragas', {
+  w: {
+    /** Drunken Rage adds 7% maximum health to the empowered attack. */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic', appliesOnHit: true },
+      { dataValue: 'MaxHPPercentDamage', type: 'magic' },
+    ],
+  },
+});
+add('yorick', {
+  r: {
+    /** The Maiden's mark adds 4% maximum health. */
+    hits: [
+      { calc: 'YorickBigGhoulDamage', type: 'magic' },
+      { dataValue: 'RMarkDamagePercent', type: 'magic' },
+    ],
+  },
+});
+add('volibear', {
+  e: {
+    /** Sky Splitter adds 15% maximum health. */
+    hits: [
+      { calc: 'TotalDamageTooltip', type: 'magic' },
+      { dataValue: 'PercentDamage', type: 'magic' },
+    ],
+  },
+});
+add('camille', {
+  r: {
+    /** The Hextech Ultimatum's damage is 12% current health per strike, and nothing else ships for it. */
+    hits: [
+      { dataValue: 'RPercentCurrentHPDamage', type: 'magic' },
+    ],
+  },
+});
+add('kalista', {
+  w: {
+    /** Sentinel's strike is 18% maximum health, and nothing else ships for it. */
+    hits: [
+      { dataValue: 'MaxHealthDamage', type: 'magic' },
+    ],
+  },
+});
+add('zaahen', {
+  e: {
+    /** Adds 6% maximum health. */
+    hits: [
+      { calc: 'BaseDamageCalc', type: 'physical' },
+      { calc: 'BonusDamageCalc', type: 'physical' },
+      { dataValue: 'PercentHPDamage', type: 'physical' },
+    ],
+  },
+});
+add('drmundo', {
+  q: {
+    /** Infected Bonesaw is 30% current health, and nothing else ships for it. */
+    hits: [
+      { dataValue: 'CurrentHealthDamage', type: 'magic' },
+    ],
+  },
+});
+add('xinzhao', {
+  r: {
+    /** Crescent Guard adds 15% current health. */
+    hits: [
+      { calc: 'TotalDamage', type: 'physical' },
+      { dataValue: 'PercentCurrentHealthDamage', type: 'physical' },
+    ],
+  },
+});
+add('sion', {
+  w: {
+    /** Soul Furnace's detonation adds 14% maximum health. */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic' },
+      { dataValue: 'MaxHPDamageRatio', type: 'magic' },
+    ],
+  },
+});
 /* The tail of the derived-spec audit. */
 
 add('alistar', {

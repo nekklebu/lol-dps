@@ -51,7 +51,7 @@ const MIN_REAL_COOLDOWN = 1;
  * percent -- while one the tooltip merely writes a `%` after evaluates in
  * percent units, so Amumu's 2.845 is 2.845% and needs the hundredth.
  */
-const PERCENT_TEXT = /@([A-Za-z0-9_]+)@\s*%\s*(?:of\s+)?(?:their\s+|the\s+)?(?:target's\s+)?(maximum|max|current|missing)\s+Health/gi;
+const PERCENT_TEXT = /@([A-Za-z0-9_]+)(\*100)?@\s*%?\s*(?:of\s+)?(?:their\s+|the\s+)?(?:target's\s+)?(maximum|max|current|missing)\s+Health/gi;
 const BASIS = {
   maximum: 'maxHealth', max: 'maxHealth',
   current: 'currentHealth', missing: 'missingHealth',
@@ -66,8 +66,14 @@ function percentBasisFromText(spell, calcName) {
     const re = new RegExp(PERCENT_TEXT.source, 'gi');
     let m;
     while ((m = re.exec(spell.description))) {
-      const basis = BASIS[m[2].toLowerCase()];
-      if (basis) map.set(m[1], { percentOf: basis, scale: 0.01 });
+      const basis = BASIS[m[3].toLowerCase()];
+      /*
+       * `@Calc*100@%` means the number is already a fraction and the tooltip
+       * multiplies it for display; `@Calc@%` means it is in percent units.
+       * Riot writes both, so the placeholder decides the scale rather than a
+       * guess about magnitude.
+       */
+      if (basis) map.set(m[1], { percentOf: basis, scale: m[2] ? 1 : 0.01 });
     }
     percentTextCache.set(spell, map);
   }
@@ -482,6 +488,32 @@ export class Unit {
       byCooldown,
       this.chargeLimitedCasts(slot, { duration }),
       this.castsAffordable(slot, { duration })));
+  }
+
+  /**
+   * Damage an ability ships as a *data value* rather than a calculation.
+   *
+   * Two dozen abilities put their percent-health half here -- Rek'Sai's
+   * ultimate at 35% maximum health, Garen's execute at 45% missing health,
+   * Jinx's rocket, Camille's ultimate. `abilityDamage` only evaluates
+   * calculations, so none of it was reachable and that half of each ability
+   * simply did not exist.
+   *
+   * The basis and the scale come from Riot's own tooltip, the same way a
+   * calculation's do.
+   */
+  abilityDataValueDamage(slot, name, { target = null } = {}) {
+    const spell = this.spell(slot);
+    const values = spell?.dataValues?.[name];
+    if (!Array.isArray(values) || !values.length) return null;
+    const rank = this.ranks?.[slot] ?? 1;
+    const raw = values[Math.min(values.length >= 7 ? rank : rank - 1, values.length - 1)];
+    if (!Number.isFinite(raw)) return null;
+
+    const meta = percentBasisFromText(spell, name);
+    if (!meta) return raw;
+    if (!target) return 0;
+    return raw * meta.scale * target.accessor()(meta.percentOf, 'total');
   }
 
   reachableStacks(maxStacks, perEvent = 1, { duration = this.config.duration } = {}) {

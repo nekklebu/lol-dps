@@ -98,6 +98,10 @@ export function defineAbilities(spec) {
  *   them. Clamped to whatever is left of the measurement window, so an ability
  *   that outlasts the window contributes only the ticks that fit; a toggle
  *   declares `Infinity`.
+ * @property {string}  [dataValue]
+ *   Damage Riot ships as a data value instead of a calculation, which
+ *   `abilityDamage` cannot reach. Two dozen abilities keep their percent-health
+ *   half here. The basis and scale are read from the tooltip.
  * @property {boolean} [onAttack]
  *   On an attack-driven slot, `false` marks this hit as cast-driven instead.
  *   One slot can hold both: Shyvana's Q is a passive riding every attack and an

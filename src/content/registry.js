@@ -110,10 +110,28 @@ export class Registry {
           continue;
         }
         for (const hit of ability.hits ?? []) {
-          if (!spell.calcs?.[hit.calc]) {
+          /*
+           * A hit may name a data value rather than a calculation: two dozen
+           * abilities ship their percent-health half that way. It drifts the
+           * same and is checked the same, against the other list.
+           */
+          if (hit.dataValue) {
+            if (spell.dataValues?.[hit.dataValue] === undefined) {
+              this.warnings.push({
+                kind: 'abilities', id: `${alias}.${slot}`, name: champ.name,
+                issue: `data value "${hit.dataValue}" no longer exists - ability likely reworked`,
+              });
+            }
+            continue;
+          }
+          /* A form's calculation is checked alongside the base one. */
+          const names = [hit.calc, ...Object.values(hit.forms ?? {})
+            .map((v) => (typeof v === 'string' ? v : v?.calc))].filter(Boolean);
+          for (const name of names) {
+            if (spell.calcs?.[name]) continue;
             this.warnings.push({
               kind: 'abilities', id: `${alias}.${slot}`, name: champ.name,
-              issue: `calculation "${hit.calc}" no longer exists - ability likely reworked`,
+              issue: `calculation "${name}" no longer exists - ability likely reworked`,
             });
           }
         }
