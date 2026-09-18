@@ -5,36 +5,19 @@
 
 <style>
   :root {
-    --ground:   #eff1f3;
-    --surface:  #ffffff;
-    --raised:   #f6f7f9;
-    --ink:      #161a20;
-    --muted:    #5c6470;
-    --faint:    #8d95a1;
-    --line:     #dcdfe4;
-    --line-soft:#e7e9ed;
-    --accent:   #8a6d24;
-    --accent-bg:#f3ecd9;
-    --best:     #2f7d4f;
-    --best-bg:  #e6f2ea;
-    --warn:     #a8512c;
-
-    --t-precision:   #a8842f;
-    --t-domination:  #b8433f;
-    --t-sorcery:     #5766c4;
-    --t-resolve:     #3d7d4e;
-    --t-inspiration: #2c8798;
-
-    --phys: #b8643a;
-    --mag:  #5766c4;
-    --true: #7a8290;
-
-    --font-label: 'Barlow Condensed', 'Arial Narrow', sans-serif;
-    --font-body: 'IBM Plex Sans', system-ui, sans-serif;
-    --font-num: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
-    --r: 5px;
+    --ground:#eff1f3; --surface:#ffffff; --raised:#f6f7f9;
+    --ink:#161a20; --muted:#5c6470; --faint:#8d95a1;
+    --line:#dcdfe4; --line-soft:#e7e9ed;
+    --accent:#8a6d24; --accent-bg:#f3ecd9;
+    --best:#2f7d4f; --best-bg:#e6f2ea; --warn:#a8512c;
+    --t-precision:#a8842f; --t-domination:#b8433f; --t-sorcery:#5766c4;
+    --t-resolve:#3d7d4e; --t-inspiration:#2c8798;
+    --phys:#b8643a; --mag:#5766c4; --true:#7a8290;
+    --font-label:'Barlow Condensed','Arial Narrow',sans-serif;
+    --font-body:'IBM Plex Sans',system-ui,sans-serif;
+    --font-num:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+    --r:5px;
   }
-
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --ground:#0d1015; --surface:#14181f; --raised:#1a1f27;
@@ -63,42 +46,44 @@
     background: var(--ground); color: var(--ink);
     font-family: var(--font-body); font-size: 13px; line-height: 1.5; margin: 0;
   }
-  .wrap { padding-inline: 16px; max-width: 1180px; margin-inline: auto; }
-
+  .wrap { padding-inline: 16px; max-width: 1080px; margin-inline: auto; }
   .label {
     font-family: var(--font-label); text-transform: uppercase;
     letter-spacing: .07em; font-weight: 600; color: var(--muted); font-size: 12px;
   }
-  .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 
-  /* ── masthead ─────────────────────────────────────────── */
+  /* ── the question ─────────────────────────────────────── */
   header { background: var(--surface); border-bottom: 1px solid var(--line); }
-  .masthead { padding-block: 14px 12px; }
+  .masthead { padding-block: 14px 0; }
   .title-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   h1 {
-    font-family: var(--font-label); font-size: 24px; font-weight: 700;
+    font-family: var(--font-label); font-size: 22px; font-weight: 700;
     letter-spacing: .02em; text-transform: uppercase; margin: 0;
   }
   .chip {
     font-family: var(--font-num); font-size: 11px; color: var(--accent);
     background: var(--accent-bg); border-radius: var(--r); padding: 2px 7px;
   }
-  .standfirst { color: var(--muted); margin: 5px 0 0; max-width: 66ch; }
-
-  .context {
-    display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center;
-    padding-block: 9px; border-top: 1px solid var(--line-soft); margin-top: 11px;
+  .ask {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    font-size: 15px; padding-block: 14px 6px;
   }
-  .field { display: flex; align-items: center; gap: 6px; }
-  .field .label { white-space: nowrap; }
-  .suffix { color: var(--faint); font-size: 11px; font-family: var(--font-num); }
+  .ask select { font-size: 15px; }
+  .ask .word { color: var(--muted); }
+  .context {
+    display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center;
+    padding-block: 8px 12px; border-top: 1px solid var(--line-soft);
+    font-size: 12px; color: var(--muted);
+  }
+  .context input { width: 58px; }
+  .field { display: flex; align-items: center; gap: 5px; }
 
   input, select, button {
     font-family: var(--font-body); font-size: 13px; color: var(--ink);
     background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--r); padding: 4px 7px;
+    border-radius: var(--r); padding: 5px 8px;
   }
-  input[type=number] { font-family: var(--font-num); width: 62px; }
+  input[type=number] { font-family: var(--font-num); }
   input:focus-visible, select:focus-visible, button:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 1px;
   }
@@ -110,147 +95,90 @@
 
   h2 {
     font-family: var(--font-label); text-transform: uppercase; letter-spacing: .07em;
-    font-size: 14px; font-weight: 700; margin: 0; color: var(--ink);
+    font-size: 14px; font-weight: 700; margin: 0;
   }
   .section-head {
     display: flex; align-items: baseline; justify-content: space-between;
-    gap: 12px; flex-wrap: wrap; margin: 22px 0 9px;
+    gap: 12px; flex-wrap: wrap; margin: 26px 0 8px;
   }
-  .hint { color: var(--muted); font-size: 12px; max-width: 70ch; margin: 0; }
+  .hint { color: var(--muted); font-size: 12px; max-width: 72ch; margin: 0 0 10px; }
 
-  /* ── scoreboard ───────────────────────────────────────── */
-  .scoreboard {
-    background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--r); overflow-x: auto;
-  }
-  table.score { border-collapse: collapse; width: 100%; min-width: 520px; }
-  table.score th, table.score td {
-    padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line-soft);
-    vertical-align: top;
-  }
-  table.score tr:last-child th, table.score tr:last-child td { border-bottom: 0; }
-  table.score thead th {
-    position: sticky; top: 0; background: var(--surface);
-    border-bottom: 1px solid var(--line);
-  }
-  .colname {
-    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .05em;
-    font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 7px;
-  }
-  .seat { width: 9px; height: 9px; border-radius: 2px; background: var(--seat); flex: none; }
-  .colsub { font-family: var(--font-num); font-size: 11px; color: var(--faint); font-weight: 400; }
-
-  th.metric-name { width: 34%; min-width: 190px; }
-  .metric-title { font-weight: 600; }
-  .metric-def { color: var(--muted); font-size: 11.5px; line-height: 1.45; margin-top: 1px; }
-
-  td.val { width: 33%; }
-  .big { font-family: var(--font-num); font-size: 19px; font-weight: 600; letter-spacing: -.01em; }
-  .unit { font-family: var(--font-num); font-size: 11px; color: var(--faint); margin-left: 3px; }
-  .bar { height: 5px; background: var(--line-soft); border-radius: 3px; overflow: hidden; margin-top: 5px; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--faint); transition: width .25s ease; }
-  td.is-best .big { color: var(--best); }
-  td.is-best .bar i { background: var(--best); }
-  .delta { font-family: var(--font-num); font-size: 11px; color: var(--faint); margin-left: 6px; }
-  .flag {
-    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em;
-    font-size: 10px; font-weight: 700; color: var(--best);
-    background: var(--best-bg); border-radius: 3px; padding: 1px 5px; margin-left: 6px;
-  }
-
-  .profile { display: flex; height: 6px; border-radius: 3px; overflow: hidden; }
-  .profile i { display: block; }
-  .legend { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 5px; font-size: 11px; color: var(--muted); }
-  .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
-  .statgrid {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(66px, 1fr)); gap: 3px 10px;
-    font-family: var(--font-num); font-size: 11px; color: var(--muted);
-  }
-  .statgrid b { color: var(--ink); font-weight: 500; }
-  .statgrid s { color: var(--faint); text-decoration: line-through; }
-  .warn-note {
-    margin-top: 5px; font-size: 11px; line-height: 1.4; color: var(--warn);
-    border-left: 2px solid var(--warn); padding-left: 7px;
-  }
-
-  details summary {
-    cursor: pointer; list-style: none; font-size: 12px; color: var(--accent); font-weight: 500;
-  }
-  details summary::-webkit-details-marker { display: none; }
-  details summary::before { content: '\25B8\A0'; }
-  details[open] summary::before { content: '\25BE\A0'; }
-  table.inner { border-collapse: collapse; width: 100%; font-size: 11.5px; margin-top: 6px; }
-  table.inner td { padding: 2px 6px 2px 0; border-bottom: 1px solid var(--line-soft); }
-  table.inner td.n { text-align: right; font-family: var(--font-num); padding-right: 0; }
-  .tag { font-size: 10px; padding: 0 4px; border-radius: 2px; background: var(--raised); color: var(--faint); }
-
-  /* ── build editors ────────────────────────────────────── */
-  .editors { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+  /* ── one card per genuinely different build ───────────── */
   .card {
     background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--r); border-top: 3px solid var(--seat);
+    border-radius: var(--r); margin-bottom: 10px; overflow: hidden;
   }
-  .card-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line-soft); }
-  .card-head input[type=text] {
-    flex: 1; min-width: 0; font-family: var(--font-label); text-transform: uppercase;
-    letter-spacing: .05em; font-weight: 700; font-size: 14px;
-    border-color: transparent; background: transparent; padding: 2px 4px;
+  .card.lead { border-color: var(--best); }
+  .row {
+    display: grid; grid-template-columns: 1fr auto; gap: 14px;
+    padding: 12px 14px; align-items: start;
   }
-  .card-head input[type=text]:hover { border-color: var(--line); }
-  .icon-btn { padding: 2px 8px; color: var(--faint); background: transparent; border-color: transparent; }
-
-  .group { padding: 11px 12px; border-bottom: 1px solid var(--line-soft); }
-  .group:last-child { border-bottom: 0; }
-  .group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-
-  .slots { display: grid; gap: 5px; }
-  .slot { display: flex; align-items: center; gap: 7px; }
-  .slot .n { width: 13px; color: var(--faint); font-family: var(--font-num); font-size: 11px; flex: none; }
-  .slot input { flex: 1; min-width: 0; }
-  .slot .g { font-family: var(--font-num); font-size: 11px; color: var(--faint); width: 42px; text-align: right; flex: none; }
-  .pin {
-    flex: none; width: 24px; padding: 3px 0; display: grid; place-items: center;
-    background: transparent; border-color: transparent; color: var(--faint);
-    border-radius: var(--r);
+  .who { min-width: 0; }
+  .tags { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 5px; }
+  .tag {
+    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em;
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 3px;
+    background: var(--raised); color: var(--muted);
   }
-  .pin svg { width: 12px; height: 12px; display: block; }
-  .pin[aria-pressed="true"] { color: var(--accent); background: var(--accent-bg); border-color: var(--accent); }
-  .slot.locked input { border-color: var(--accent); }
+  .tag.lead { background: var(--best-bg); color: var(--best); }
+  .items { font-size: 13px; line-height: 1.6; }
+  .items b { font-weight: 500; }
+  .sub { font-family: var(--font-num); font-size: 11px; color: var(--faint); margin-top: 4px; }
 
-  .rune-grid { display: grid; grid-template-columns: 74px 1fr; gap: 5px 8px; align-items: center; }
-  .rune-grid > .label { font-size: 11px; letter-spacing: .05em; }
-  .rune-grid select { width: 100%; min-width: 0; }
-  .tree-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .tree-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--tree, var(--faint)); flex: none; }
-  .tree-pick select { flex: 1; min-width: 0; }
-  .subhead {
-    grid-column: 1 / -1; font-family: var(--font-label); text-transform: uppercase;
-    letter-spacing: .07em; font-size: 11px; color: var(--faint); font-weight: 600;
-    border-top: 1px solid var(--line-soft); padding-top: 7px; margin-top: 2px;
+  .figs { display: flex; gap: 16px; text-align: right; }
+  .fig .k {
+    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em;
+    font-size: 10px; color: var(--faint); display: block;
   }
-  .subhead:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
-  .shard-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; grid-column: 1 / -1; }
+  .fig .v { font-family: var(--font-num); font-size: 17px; font-weight: 600; }
+  .fig.is-lead .v { color: var(--best); }
+  .fig .d { font-family: var(--font-num); font-size: 10px; color: var(--faint); display: block; }
 
-  .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .bar { height: 4px; background: var(--line-soft); }
+  .bar i { display: block; height: 100%; background: var(--faint); }
+  .card.lead .bar i { background: var(--best); }
 
-  /* ── keystones ────────────────────────────────────────── */
-  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; }
+  details.more { border-top: 1px solid var(--line-soft); }
+  details.more summary {
+    cursor: pointer; list-style: none; padding: 8px 14px;
+    font-size: 12px; color: var(--accent); font-weight: 500;
+  }
+  details.more summary::-webkit-details-marker { display: none; }
+  details.more summary::before { content: '\25B8\A0'; }
+  details.more[open] summary::before { content: '\25BE\A0'; }
+  .more-body { padding: 0 14px 12px; }
+  table.inner { border-collapse: collapse; width: 100%; font-size: 11.5px; }
+  table.inner td { padding: 2px 8px 2px 0; border-bottom: 1px solid var(--line-soft); }
+  table.inner td.n { text-align: right; font-family: var(--font-num); padding-right: 0; }
+  .note { color: var(--warn); font-size: 11px; margin-top: 8px; line-height: 1.45; }
+
+  /* ── rune pages ───────────────────────────────────────── */
   .scroll-x { overflow-x: auto; }
-  table.ks { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 520px; margin-top: 10px; }
-  table.ks th, table.ks td { padding: 4px 8px 4px 0; text-align: left; border-bottom: 1px solid var(--line-soft); }
-  table.ks th { font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 600; }
-  table.ks td.n, table.ks th.n { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
-  .ks-name { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  table.ks { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 560px; }
+  table.ks th, table.ks td {
+    padding: 6px 10px 6px 0; text-align: left; border-bottom: 1px solid var(--line-soft);
+  }
+  table.ks th {
+    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em;
+    color: var(--faint); font-weight: 600;
+  }
+  table.ks td.n, table.ks th.n { text-align: right; font-family: var(--font-num); }
   tr.is-top td { background: var(--best-bg); }
-  tr.is-base td { color: var(--faint); font-style: italic; }
-  .gain.pos { color: var(--best); font-family: var(--font-num); }
-  .gain.zero { color: var(--faint); font-family: var(--font-num); }
+  .ks-name { display: flex; align-items: center; gap: 7px; white-space: nowrap; font-weight: 500; }
+  .tree-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--tree, var(--faint)); flex: none; }
+  .behind { font-family: var(--font-num); color: var(--muted); }
+  .behind.best { color: var(--best); font-weight: 600; }
 
-  .status { font-family: var(--font-num); font-size: 11px; color: var(--faint); padding-block: 14px 26px; }
+  .status {
+    font-family: var(--font-num); font-size: 11px; color: var(--faint);
+    padding-block: 16px 28px;
+  }
   .err { color: var(--warn); }
+  .empty { color: var(--muted); padding: 22px 0; }
 
-  @media (max-width: 640px) {
-    th.metric-name { width: auto; min-width: 150px; }
+  @media (max-width: 620px) {
+    .row { grid-template-columns: 1fr; }
+    .figs { text-align: left; flex-wrap: wrap; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -261,93 +189,58 @@
       <h1>Rift Bench</h1>
       <span class="chip" id="patch">loading...</span>
     </div>
-    <p class="standfirst">
-      Put two builds next to each other and change one thing. Every figure below
-      is computed live by the simulator, not looked up &mdash; so the scoreboard
-      moves the moment you swap an item, a rune or the fight length.
-    </p>
+
+    <div class="ask">
+      <span class="word">Build</span>
+      <select id="champion" aria-label="champion"></select>
+      <span class="word">for</span>
+      <select id="objective" aria-label="objective">
+        <option value="damage">damage</option>
+        <option value="burst">burst</option>
+        <option value="dps">sustained DPS</option>
+        <option value="survivability">survivability</option>
+      </select>
+      <button id="go" class="primary">Find builds</button>
+    </div>
+
     <div class="context">
       <div class="field">
-        <span class="label">Champion</span>
-        <select id="champion" aria-label="champion"></select>
+        <span class="label">vs</span>
+        <input type="number" id="hp" value="2400" style="width:68px" aria-label="target health"> HP
       </div>
-      <div class="field">
-        <span class="label">Optimising</span>
-        <select id="objective" aria-label="objective">
-          <option value="damage">damage</option>
-          <option value="burst">burst</option>
-          <option value="dps">sustained DPS</option>
-          <option value="survivability">survivability</option>
-        </select>
-      </div>
-      <button id="styles" class="primary">Compare item styles</button>
-      <span class="label">vs an itemised enemy</span>
-      <div class="field">
-        <input type="number" id="hp" value="2400" style="width:74px" aria-label="target health">
-        <span class="suffix">HP</span>
-      </div>
-      <div class="field">
-        <input type="number" id="armor" value="180" style="width:58px" aria-label="target armour">
-        <span class="suffix">armour</span>
-      </div>
-      <div class="field">
-        <input type="number" id="mr" value="110" style="width:58px" aria-label="target magic resist">
-        <span class="suffix">MR</span>
-      </div>
-      <div class="field">
-        <span class="label">at level</span>
-        <input type="number" id="level" min="1" max="18" value="18" style="width:52px" aria-label="champion level">
-      </div>
-      <div class="field">
-        <span class="label">over a</span>
-        <input type="number" id="duration" min="1" max="60" value="10" style="width:52px" aria-label="fight length in seconds">
-        <span class="suffix">second fight</span>
-      </div>
+      <div class="field"><input type="number" id="armor" value="180" aria-label="target armour"> armour</div>
+      <div class="field"><input type="number" id="mr" value="110" aria-label="target magic resist"> MR</div>
+      <div class="field"><span class="label">level</span>
+        <input type="number" id="level" min="1" max="18" value="18" style="width:48px" aria-label="level"></div>
+      <div class="field"><span class="label">over</span>
+        <input type="number" id="duration" min="1" max="60" value="10" style="width:48px" aria-label="seconds"> s</div>
     </div>
   </div>
 </header>
 
 <main class="wrap">
-  <div class="section-head">
-    <h2>Scoreboard</h2>
-    <p class="hint">Best in each row is marked. Bars are scaled across the builds.</p>
-  </div>
-  <div class="scoreboard" id="scoreboard"></div>
-
-  <div class="section-head">
-    <h2>The builds</h2>
-    <button id="add">+ Add a build</button>
-  </div>
-  <p class="hint" style="margin-bottom:10px">
-    Type to search items. <b>Duplicate</b> copies a build so you can change exactly
-    one thing and read the difference off the scoreboard. The padlock pins an item:
-    <b>Find best items</b> keeps every pinned slot and fills the rest, which is the
-    only way to reach a build that crosses item pools &mdash; ability power around
-    Runaan&rsquo;s and Terminus, say, which an AP search would never offer because
-    both are attack damage items.
+  <div class="section-head"><h2>Builds</h2><span class="hint" style="margin:0" id="ranked-by"></span></div>
+  <p class="hint">
+    Every item style is searched and identical results are collapsed, so this is
+    the number of genuinely different answers &mdash; often two, not five.
   </p>
-  <div class="editors" id="editors"></div>
+  <div id="builds"><p class="empty">Pick a champion and press <b>Find builds</b>.</p></div>
 
   <div class="section-head">
     <h2>Rune pages</h2>
     <div class="field">
-      <select id="ks-build" aria-label="which build"></select>
-      <button id="ks-run">Rank rune pages</button>
+      <select id="rune-build" aria-label="which build"></select>
+      <button id="rune-go">Rank pages</button>
     </div>
   </div>
-  <div class="panel">
-    <p class="hint">
-      Every keystone gets a whole page built around it, and they are ranked
-      against the best. A page two percent behind is a real choice you might make
-      for reasons the simulator cannot see; one twenty percent behind is not.
-    </p>
-    <div id="ks-out" class="scroll-x"></div>
-  </div>
+  <p class="hint">
+    Every keystone gets a whole page built around it, ranked against the best. A
+    page three percent behind is a real choice; one twenty percent behind is not.
+  </p>
+  <div id="runes" class="scroll-x"><p class="empty">Find builds first.</p></div>
 
   <div class="status" id="status">Starting the simulator...</div>
 </main>
-
-<datalist id="itemlist"></datalist>
 
 <script type="module">
 const $ = (s, r = document) => r.querySelector(s);
@@ -360,13 +253,10 @@ const el = (tag, cls, html) => {
   if (html != null) n.innerHTML = html;
   return n;
 };
-
 const TREE_VAR = {
   Precision: '--t-precision', Domination: '--t-domination', Sorcery: '--t-sorcery',
   Resolve: '--t-resolve', Inspiration: '--t-inspiration',
 };
-const SEATS = ['--t-precision', '--t-sorcery', '--t-domination', '--t-resolve'];
-const seatVar = (i) => `var(${SEATS[i % SEATS.length]})`;
 
 /* ── worker ───────────────────────────────────────────────── */
 const worker = new Worker('./worker.js', { type: 'module' });
@@ -385,29 +275,15 @@ const call = (cmd, payload) => new Promise((resolve, reject) => {
   pending.set(id, { resolve, reject });
   worker.postMessage({ id, cmd, payload });
 });
-
 function setStatus(text, isError = false) {
   const s = $('#status');
   s.textContent = text;
   s.classList.toggle('err', isError);
 }
 
-/* ── state ────────────────────────────────────────────────── */
 let META = null;
-const itemByName = new Map();
-const itemById = new Map();
-const runeByName = new Map();
-let builds = [];
-let nextId = 1;
+let found = null;
 
-/*
- * The default enemy carries items, because this page exists to choose them.
- * Against a practice dummy's bare 50 magic resist a single Void Staff strips
- * the target to zero, after which every penetration item scores identically
- * and the slot falls to a tiebreak. 180 armour and 110 magic resist is the
- * roster's own median at level 18 -- 107 and 58 with nothing bought -- plus
- * one median resistance item each.
- */
 const ctx = () => ({
   level: +$('#level').value || 18,
   duration: +$('#duration').value || 10,
@@ -418,543 +294,119 @@ const ctx = () => ({
   },
 });
 
-const treeOf = (id) => META.trees.find((t) => t.id === id);
-const rowOptions = (treeId, row) => treeOf(treeId)?.rows?.[row] ?? [];
-const runeIds = (b) =>
-  [b.keystone, ...b.minors, ...b.secondaryPicks, ...b.shards].filter(Boolean);
-const goldOf = (b) => b.items.reduce((a, id) => a + (itemById.get(id)?.gold ?? 0), 0);
-
-function makeBuild({ label, champion, items = [] }) {
-  return {
-    id: nextId++, label, champion,
-    items: [...items, ...Array(6).fill(null)].slice(0, 6),
-    lockedSlots: new Set(),
-    primary: 8000, secondary: 8200,
-    keystone: null, minors: [null, null, null],
-    secondaryPicks: [null, null, null], shards: [null, null, null],
-    metrics: null, busy: false,
-  };
-}
-
-/* ── the scoreboard: what the page is for ─────────────────── */
-const METRICS = [
-  ['potential', 'Potential damage', '/s',
-   'The ceiling. Every ability lands, nothing is wasted, AoE hits about 2.5 targets.'],
-  ['realised', 'Realised DPS', '/s',
-   'What the simulated rotation actually gets out, cooldowns and attack uptime included.'],
-  ['burst', 'Burst', '',
-   'Total damage to a single target in the first three seconds.'],
-  ['ehp', 'Survivability', ' eHP',
-   'Damage this build can absorb, resistances and sustain together.'],
+const MEASURES = [
+  ['potential', 'potential', '/s'],
+  ['realised', 'realised', '/s'],
+  ['burst', 'burst', ''],
+  ['ehp', 'survives', ''],
 ];
+const RANK_LABEL = {
+  potential: 'ranked by potential damage',
+  realised: 'ranked by realised DPS',
+  burst: 'ranked by burst',
+  ehp: 'ranked by survivability',
+};
+const styleName = (s) => (s === 'auto' ? 'any items' : s);
 
-function renderScoreboard() {
-  const host = $('#scoreboard');
+/* ── results ──────────────────────────────────────────────── */
+function renderBuilds(res) {
+  const host = $('#builds');
   host.textContent = '';
-  const table = el('table', 'score');
+  $('#ranked-by').textContent = RANK_LABEL[res.rankedBy] ?? '';
 
-  const thead = el('thead');
-  const hr = el('tr');
-  hr.appendChild(el('th', 'metric-name', '<span class="label">Measure</span>'));
-  builds.forEach((b, i) => {
-    const th = el('th');
-    th.style.setProperty('--seat', seatVar(i));
-    const champ = META?.champions.find((c) => c.alias === b.champion)?.name ?? b.champion;
-    th.innerHTML = `<div class="colname"><i class="seat"></i>${b.label}</div>
-      <div class="colsub">${champ} &middot; ${fmt(goldOf(b))}g</div>`;
-    hr.appendChild(th);
-  });
-  thead.appendChild(hr);
-  table.appendChild(thead);
-
-  const tbody = el('tbody');
-  for (const [key, title, unit, def] of METRICS) {
-    const tr = el('tr');
-    tr.appendChild(el('th', 'metric-name',
-      `<div class="metric-title">${title}</div><div class="metric-def">${def}</div>`));
-
-    const vals = builds.map((b) => b.metrics?.[key] ?? 0);
-    const max = Math.max(...vals, 0);
-    const best = Math.max(...vals);
-
-    builds.forEach((b, i) => {
-      const td = el('td', 'val');
-      const v = b.metrics?.[key];
-      if (v == null) {
-        td.innerHTML = `<span class="label">${b.busy ? 'working...' : 'no result'}</span>`;
-      } else {
-        const isBest = builds.length > 1 && v > 0 && v === best;
-        if (isBest) td.classList.add('is-best');
-        // Against the leader, so a reader sees the size of the gap, not just the order.
-        const gap = best > 0 && !isBest ? ` <span class="delta">${((v / best - 1) * 100).toFixed(1)}%</span>` : '';
-        td.innerHTML = `<div><span class="big">${fmt(v)}</span><span class="unit">${unit}</span>${gap}` +
-          `${isBest && builds.length > 1 ? '<span class="flag">best</span>' : ''}</div>
-          <div class="bar"><i style="width:${max > 0 ? (v / max) * 100 : 0}%"></i></div>`;
-      }
-      tr.appendChild(td);
-    });
-    tbody.appendChild(tr);
-  }
-
-  /* damage type split */
-  const mix = el('tr');
-  mix.appendChild(el('th', 'metric-name',
-    '<div class="metric-title">Damage type</div><div class="metric-def">What the target needs to resist.</div>'));
-  builds.forEach((b) => {
-    const td = el('td', 'val');
-    const p = b.metrics?.profile;
-    td.innerHTML = p ? `
-      <div class="profile">
-        <i style="width:${(p.physical * 100).toFixed(1)}%;background:var(--phys)"></i>
-        <i style="width:${(p.magic * 100).toFixed(1)}%;background:var(--mag)"></i>
-        <i style="width:${(p.true * 100).toFixed(1)}%;background:var(--true)"></i>
-      </div>
-      <div class="legend">
-        <span><i class="sw" style="background:var(--phys)"></i>physical ${Math.round(p.physical * 100)}%</span>
-        <span><i class="sw" style="background:var(--mag)"></i>magic ${Math.round(p.magic * 100)}%</span>
-      </div>` : '';
-    mix.appendChild(td);
-  });
-  tbody.appendChild(mix);
-
-  /*
-   * What the target has left to resist.
-   *
-   * Without this the page could recommend magic penetration boots on a build
-   * that has already stripped the target to zero magic resistance, with nothing
-   * on screen to say the slot was decided among items worth identically
-   * nothing. The dummy ships with 50 MR, which a single Void Staff erases.
-   */
-  const resist = el('tr');
-  resist.appendChild(el('th', 'metric-name',
-    '<div class="metric-title">Left to resist</div>'
-    + '<div class="metric-def">The target\u2019s armour and MR after this build\u2019s penetration.</div>'));
-  builds.forEach((b) => {
-    const td = el('td', 'val');
-    const r = b.metrics?.resists;
-    if (r) {
-      const p = b.metrics.profile;
-      const dead = [];
-      if (r.armor <= 0.01 && p.physical > 0.02) dead.push('armour');
-      if (r.magicResist <= 0.01 && p.magic > 0.02) dead.push('MR');
-      td.innerHTML = `<div class="statgrid">
-        <span>armour <b>${fmt(Math.max(0, r.armor))}</b> <s>${fmt(r.baseArmor)}</s></span>
-        <span>MR <b>${fmt(Math.max(0, r.magicResist))}</b> <s>${fmt(r.baseMagicResist)}</s></span>
-      </div>` + (dead.length
-        ? `<div class="warn-note">${dead.join(' and ')} already at zero &mdash; more `
-          + `${dead.length > 1 ? 'penetration' : dead[0] === 'MR' ? 'magic penetration' : 'armour penetration'}`
-          + ` buys nothing here. Raise the target to compare those items.</div>`
-        : '');
-    }
-    resist.appendChild(td);
-  });
-  tbody.appendChild(resist);
-
-  /* resulting stats */
-  const stats = el('tr');
-  stats.appendChild(el('th', 'metric-name',
-    '<div class="metric-title">Stats it buys</div><div class="metric-def">After items, runes and level.</div>'));
-  builds.forEach((b) => {
-    const td = el('td', 'val');
-    const s = b.metrics?.stats;
-    /*
-     * Attack speed is hard-capped at 2.5, and a build on the cap makes every
-     * further point of it worth nothing -- which is why a magic penetration
-     * boot can beat Gunmetal Greaves on a critical strike build and look
-     * arbitrary. Saying so is the difference between a strange pick and an
-     * explained one.
-     */
-    const capped = s && s.attackSpeed >= 2.4;
-    td.innerHTML = s ? `<div class="statgrid">
-      <span>AD <b>${fmt(s.attackDamage)}</b></span>
-      <span>AP <b>${fmt(s.abilityPower)}</b></span>
-      <span>AS <b>${s.attackSpeed.toFixed(2)}</b></span>
-      <span>crit <b>${Math.round(s.critChance * 100)}%</b></span>
-      <span>haste <b>${fmt(s.abilityHaste)}</b></span>
-    </div>` + (capped
-      ? `<div class="warn-note">attack speed ${s.attackSpeed.toFixed(2)} of a 2.5 cap &mdash; `
-        + `${s.attackSpeed >= 2.499 ? 'at the cap, so more of it is worth nothing here'
-          : 'near the cap, so more of it buys very little here'}</div>`
-      : '') : '';
-    stats.appendChild(td);
-  });
-  tbody.appendChild(stats);
-
-  /* the rows behind the ceiling */
-  const detail = el('tr');
-  detail.appendChild(el('th', 'metric-name',
-    '<div class="metric-title">Where it comes from</div><div class="metric-def">Every source in the potential figure, biggest first.</div>'));
-  builds.forEach((b) => {
-    const td = el('td', 'val');
-    if (b.metrics?.breakdown?.length) {
-      const d = el('details');
-      d.appendChild(el('summary', null, 'show sources'));
-      const t = el('table', 'inner');
-      for (const r of b.metrics.breakdown) {
-        t.appendChild(el('tr', null,
-          `<td>${r.source} <span class="tag">${r.type}</span></td>
-           <td class="n">${fmt(r.total)}</td>
-           <td class="n">${r.targets > 1 ? '&times;' + r.targets.toFixed(2) : ''}</td>`));
-      }
-      d.appendChild(t);
-      td.appendChild(d);
-    }
-    detail.appendChild(td);
-  });
-  tbody.appendChild(detail);
-
-  table.appendChild(tbody);
-  host.appendChild(table);
-}
-
-/* ── build editors ────────────────────────────────────────── */
-function renderEditors() {
-  const host = $('#editors');
-  host.textContent = '';
-  builds.forEach((b, i) => host.appendChild(renderCard(b, i)));
-  renderKeystonePicker();
-}
-
-function renderCard(b, seat) {
-  const card = el('div', 'card');
-  card.style.setProperty('--seat', seatVar(seat));
-
-  const head = el('div', 'card-head');
-  const name = el('input');
-  name.type = 'text';
-  name.id = `name-${b.id}`;
-  name.value = b.label;
-  name.setAttribute('aria-label', 'build name');
-  name.oninput = () => { b.label = name.value; renderScoreboard(); renderKeystonePicker(); };
-  const champ = el('select');
-  champ.id = `champ-${b.id}`;
-  champ.setAttribute('aria-label', 'champion');
-  for (const c of META.champions) {
-    const o = el('option');
-    o.value = c.alias; o.textContent = c.name;
-    if (c.alias === b.champion) o.selected = true;
-    champ.appendChild(o);
-  }
-  champ.onchange = () => { b.champion = champ.value; evaluateOne(b); };
-  const kill = el('button', 'icon-btn', '&times;');
-  kill.title = 'remove this build';
-  kill.onclick = () => {
-    builds = builds.filter((x) => x !== b);
-    renderEditors(); renderScoreboard();
-  };
-  head.append(name, champ, kill);
-  card.appendChild(head);
-
-  /* items */
-  const items = el('div', 'group');
-  const ih = el('div', 'group-head');
-  ih.appendChild(el('span', 'label', 'Items'));
-  ih.appendChild(el('span', 'suffix', `${fmt(goldOf(b))}g`));
-  items.appendChild(ih);
-  const slots = el('div', 'slots');
-  b.items.forEach((id, idx) => {
-    const row = el('div', 'slot');
-    row.appendChild(el('span', 'n', String(idx + 1)));
-    const inp = el('input');
-    inp.setAttribute('list', 'itemlist');
-    inp.id = `item-${b.id}-${idx}`;
-    inp.placeholder = 'search items';
-    inp.setAttribute('aria-label', `item ${idx + 1}`);
-    inp.value = id ? itemById.get(id)?.name ?? '' : '';
-    inp.onchange = () => {
-      const hit = itemByName.get(inp.value.trim().toLowerCase());
-      b.items[idx] = hit ? hit.id : null;
-      if (!hit) inp.value = '';
-      evaluateOne(b, true);
-    };
-    row.appendChild(inp);
-
-    /*
-     * Pinning is the missing half of "find best items": without it the search
-     * can only ever return what its item pool already contains, so a build that
-     * mixes pools -- ability power around Runaan's and Terminus, which are both
-     * attack damage items -- was not reachable from this page at all.
-     */
-    const pin = el('button', 'pin',
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
-      + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-      + '<rect x="4" y="11" width="16" height="10" rx="2"></rect>'
-      + '<path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>');
-    const locked = b.lockedSlots.has(idx);
-    pin.setAttribute('aria-pressed', String(locked));
-    pin.title = locked
-      ? 'Pinned: kept when you search for items'
-      : 'Pin this item so a search keeps it';
-    pin.setAttribute('aria-label', `pin item ${idx + 1}`);
-    if (locked) row.classList.add('locked');
-    pin.onclick = () => {
-      if (b.lockedSlots.has(idx)) b.lockedSlots.delete(idx);
-      else b.lockedSlots.add(idx);
-      renderEditors();
-    };
-    row.appendChild(pin);
-
-    row.appendChild(el('span', 'g', id ? fmt(itemById.get(id)?.gold ?? 0) : ''));
-    slots.appendChild(row);
-  });
-  items.appendChild(slots);
-  card.appendChild(items);
-
-  /* runes, every slot named */
-  const runes = el('div', 'group');
-  const rh = el('div', 'group-head');
-  rh.appendChild(el('span', 'label', 'Runes'));
-  const robj = el('select');
-  robj.id = `robj-${b.id}`;
-  robj.setAttribute('aria-label', 'optimise runes for');
-  robj.innerHTML = '<option value="damage">for potential</option><option value="burst">for burst</option><option value="dps">for DPS</option>';
-  const ropt = el('button', null, 'Pick best');
-  ropt.onclick = () => optimiseRunes(b, robj.value, ropt);
-  const rf = el('div', 'field');
-  rf.append(robj, ropt);
-  rh.appendChild(rf);
-  runes.appendChild(rh);
-
-  const grid = el('div', 'rune-grid');
-  grid.appendChild(el('div', 'subhead', 'Main tree'));
-  grid.appendChild(el('span', 'label', 'Tree'));
-  grid.appendChild(treePicker(b, 'primary'));
-  grid.appendChild(el('span', 'label', 'Keystone'));
-  grid.appendChild(runeSelect(b, `ks-${b.id}`, rowOptions(b.primary, 0), b.keystone, (v) => { b.keystone = v; }, 'keystone'));
-  [1, 2, 3].forEach((row, i) => {
-    grid.appendChild(el('span', 'label', `Slot ${row}`));
-    grid.appendChild(runeSelect(b, `pm-${b.id}-${i}`, rowOptions(b.primary, row), b.minors[i],
-      (v) => { b.minors[i] = v; }, `main tree slot ${row}`));
-  });
-
-  grid.appendChild(el('div', 'subhead', 'Second tree &mdash; pick any two'));
-  grid.appendChild(el('span', 'label', 'Tree'));
-  grid.appendChild(treePicker(b, 'secondary'));
-  [1, 2, 3].forEach((row, i) => {
-    grid.appendChild(el('span', 'label', `Slot ${row}`));
-    grid.appendChild(runeSelect(b, `sm-${b.id}-${i}`, rowOptions(b.secondary, row), b.secondaryPicks[i],
-      (v) => {
-        b.secondaryPicks[i] = v;
-        // Two of the three rows only, so drop whichever other one was set first.
-        const taken = b.secondaryPicks.map((x, j) => (x ? j : -1)).filter((j) => j >= 0);
-        if (taken.length > 2) b.secondaryPicks[taken.find((j) => j !== i)] = null;
-      }, `second tree slot ${row}`, true));
-  });
-
-  grid.appendChild(el('div', 'subhead', 'Stat shards'));
-  const shards = el('div', 'shard-row');
-  [4, 5, 6].forEach((row, i) => {
-    shards.appendChild(runeSelect(b, `sh-${b.id}-${i}`, rowOptions(b.primary, row), b.shards[i],
-      (v) => { b.shards[i] = v; }, `stat shard ${row - 3}`));
-  });
-  grid.appendChild(shards);
-  runes.appendChild(grid);
-  card.appendChild(runes);
-
-  /* actions */
-  const acts = el('div', 'group');
-  const wrap = el('div', 'actions');
-  const bobj = el('select');
-  bobj.id = `bobj-${b.id}`;
-  bobj.setAttribute('aria-label', 'build objective');
-  bobj.innerHTML = '<option value="damage">potential</option><option value="burst">burst</option><option value="dps">DPS</option><option value="survivability">survivability</option>';
-  const bstyle = el('select');
-  bstyle.id = `bstyle-${b.id}`;
-  bstyle.setAttribute('aria-label', 'item pool');
-  bstyle.innerHTML = '<option value="auto">any items</option><option value="ad">AD only</option><option value="ap">AP only</option><option value="crit">crit only</option><option value="hybrid">hybrid</option>';
-  const go = el('button', 'primary', 'Find best items');
-  go.onclick = () => optimiseBuild(b, bobj.value, bstyle.value, go);
-  const dup = el('button', null, 'Duplicate');
-  dup.title = 'copy this build, then change one thing';
-  dup.onclick = () => {
-    const c = makeBuild({ label: `${b.label} copy`, champion: b.champion, items: [...b.items] });
-    Object.assign(c, {
-      primary: b.primary, secondary: b.secondary, keystone: b.keystone,
-      minors: [...b.minors], secondaryPicks: [...b.secondaryPicks], shards: [...b.shards],
-      lockedSlots: new Set(b.lockedSlots),
-    });
-    builds.splice(builds.indexOf(b) + 1, 0, c);
-    renderEditors(); renderScoreboard(); evaluateOne(c);
-  };
-  wrap.append(go, bobj, bstyle, dup);
-  acts.appendChild(wrap);
-  card.appendChild(acts);
-
-  return card;
-}
-
-function treePicker(b, key) {
-  const box = el('div', 'tree-pick');
-  const dot = el('i', 'tree-dot');
-  const sel = el('select');
-  sel.id = `${key}-${b.id}`;
-  sel.setAttribute('aria-label', `${key} tree`);
-  for (const t of META.trees) {
-    const o = el('option');
-    o.value = t.id; o.textContent = t.name;
-    if (t.id === b[key]) o.selected = true;
-    sel.appendChild(o);
-  }
-  const paint = () => {
-    const t = treeOf(+sel.value);
-    dot.style.setProperty('--tree', `var(${TREE_VAR[t?.name] ?? '--faint'})`);
-  };
-  paint();
-  sel.onchange = () => {
-    b[key] = +sel.value;
-    if (key === 'primary') { b.keystone = null; b.minors = [null, null, null]; b.shards = [null, null, null]; }
-    else b.secondaryPicks = [null, null, null];
-    if (b.primary === b.secondary) {
-      const other = META.trees.find((t) => t.id !== b.primary);
-      if (key === 'primary') b.secondary = other.id; else b.primary = other.id;
-    }
-    renderEditors(); evaluateOne(b);
-  };
-  box.append(dot, sel);
-  return box;
-}
-
-function runeSelect(b, id, options, value, set, aria, optional = false) {
-  const sel = el('select');
-  sel.id = id;
-  sel.setAttribute('aria-label', aria);
-  const none = el('option');
-  none.value = '';
-  none.textContent = optional ? 'empty' : 'choose one';
-  sel.appendChild(none);
-  for (const o of options) {
-    const opt = el('option');
-    opt.value = o.id;
-    opt.textContent = o.modelled ? o.name : `${o.name} (not modelled)`;
-    if (o.id === value) opt.selected = true;
-    sel.appendChild(opt);
-  }
-  sel.onchange = () => { set(sel.value ? +sel.value : null); renderEditors(); evaluateOne(b); };
-  return sel;
-}
-
-/* ── actions ──────────────────────────────────────────────── */
-const timers = new Map();
-async function evaluateOne(b, debounce = false) {
-  if (debounce) {
-    clearTimeout(timers.get(b.id));
-    timers.set(b.id, setTimeout(() => evaluateOne(b), 220));
+  if (!res.builds.length) {
+    host.appendChild(el('p', 'empty', 'no build found'));
     return;
   }
-  b.busy = true;
-  renderScoreboard();
-  try {
-    b.metrics = await call('evaluate', {
-      scenario: { champion: b.champion, items: b.items, runes: runeIds(b) },
-      ctx: ctx(),
-    });
-    setStatus(`patch ${META.patch} · every figure on this page was computed by the simulator just now`);
-  } catch (e) {
-    setStatus(e.message, true);
-  } finally {
-    b.busy = false;
-  }
-  renderScoreboard();
-  renderEditors();
-}
 
-const evaluateAll = () => Promise.all(builds.map((b) => evaluateOne(b)));
+  const lead = res.builds[0].metrics[res.rankedBy];
+  const maxima = {};
+  for (const [k] of MEASURES) maxima[k] = Math.max(...res.builds.map((b) => b.metrics[k] ?? 0));
 
-async function optimiseRunes(b, objective, btn) {
-  const was = btn.textContent;
-  btn.disabled = true; btn.textContent = 'working...';
-  try {
-    const { layout } = await call('optimizeRunes', {
-      scenario: { champion: b.champion, items: b.items, runes: [] },
-      ctx: ctx(), objective,
-    });
-    applyLayout(b, layout);
-    renderEditors();
-    await evaluateOne(b);
-  } catch (e) { setStatus(e.message, true); }
-  finally { btn.disabled = false; btn.textContent = was; }
-}
+  res.builds.forEach((b, i) => {
+    const m = b.metrics;
+    const card = el('div', i === 0 ? 'card lead' : 'card');
 
-function applyLayout(b, layout) {
-  b.minors = [null, null, null];
-  b.secondaryPicks = [null, null, null];
-  b.shards = [null, null, null];
-  for (const r of layout) {
-    const tree = META.trees.find((x) => x.name === r.tree);
-    if (r.kind === 'keystone') {
-      b.keystone = r.id;
-      if (tree) b.primary = tree.id;
-    } else if (r.kind === 'shard') {
-      const slot = [4, 5, 6].indexOf(r.row);
-      if (slot >= 0) b.shards[slot] = r.id;
-    } else if (r.side === 'primary') {
-      const slot = [1, 2, 3].indexOf(r.row);
-      if (slot >= 0) b.minors[slot] = r.id;
-    } else {
-      if (tree) b.secondary = tree.id;
-      const slot = [1, 2, 3].indexOf(r.row);
-      if (slot >= 0) b.secondaryPicks[slot] = r.id;
+    const row = el('div', 'row');
+    const who = el('div', 'who');
+
+    const tags = el('div', 'tags');
+    for (const st of b.styles) tags.appendChild(el('span', i === 0 ? 'tag lead' : 'tag', styleName(st)));
+    who.appendChild(tags);
+    who.appendChild(el('div', 'items', b.itemNames.map((n) => `<b>${n}</b>`).join(' &middot; ')));
+
+    const p = m.profile;
+    const r = m.resists;
+    const bits = [`${fmt(m.gold)}g`,
+      `${Math.round(p.physical * 100)}% physical / ${Math.round(p.magic * 100)}% magic`];
+    if (r) bits.push(`leaves ${fmt(Math.max(0, r.armor))} armour, ${fmt(Math.max(0, r.magicResist))} MR`);
+    who.appendChild(el('div', 'sub', bits.join(' &nbsp;&middot;&nbsp; ')));
+    row.appendChild(who);
+
+    const figs = el('div', 'figs');
+    for (const [k, label, unit] of MEASURES) {
+      const v = m[k] ?? 0;
+      const f = el('div', v > 0 && v === maxima[k] ? 'fig is-lead' : 'fig');
+      const gap = k === res.rankedBy && i > 0 && lead > 0
+        ? `<span class="d">${((v / lead - 1) * 100).toFixed(1)}%</span>` : '';
+      f.innerHTML = `<span class="k">${label}</span>`
+        + `<span class="v">${fmt(v)}</span><span class="k">${unit}</span>${gap}`;
+      figs.appendChild(f);
     }
-  }
-}
+    row.appendChild(figs);
+    card.appendChild(row);
 
-async function optimiseBuild(b, objective, style, btn) {
-  const was = btn.textContent;
-  btn.disabled = true; btn.textContent = 'searching...';
-  setStatus('searching build paths — this takes a few seconds, the page stays usable');
-  try {
-    // Pinned slots are handed over as locked items and come back first.
-    const locked = [...b.lockedSlots].sort((x, y) => x - y)
-      .map((i) => b.items[i]).filter(Boolean);
-    const res = await call('optimizeBuild', {
-      scenario: { champion: b.champion, items: b.items, runes: runeIds(b) },
-      ctx: ctx(), objective, style, locked,
-    });
-    b.items = [...res.items, ...Array(6).fill(null)].slice(0, 6);
-    b.lockedSlots = new Set(locked.map((_, i) => i));
-    renderEditors();
-    await evaluateOne(b);
-  } catch (e) { setStatus(e.message, true); }
-  finally { btn.disabled = false; btn.textContent = was; }
-}
+    const bar = el('div', 'bar');
+    bar.innerHTML = `<i style="width:${lead > 0 ? (m[res.rankedBy] / lead) * 100 : 0}%"></i>`;
+    card.appendChild(bar);
 
-function renderKeystonePicker() {
-  const sel = $('#ks-build');
-  const keep = sel.value;
+    const more = el('details', 'more');
+    more.appendChild(el('summary', null, 'where the damage comes from'));
+    const body = el('div', 'more-body');
+    const t = el('table', 'inner');
+    for (const src of m.breakdown ?? []) {
+      const colour = src.type === 'magic' ? 'mag' : src.type === 'true' ? 'true' : 'phys';
+      t.appendChild(el('tr', null,
+        `<td>${src.source}</td>`
+        + `<td class="n" style="color:var(--${colour})">${src.type}</td>`
+        + `<td class="n">${fmt(src.total)}</td>`));
+    }
+    body.appendChild(t);
+
+    /*
+     * Two ways a slot gets decided by nothing, both of which made a pick look
+     * arbitrary until it was said plainly: a resistance already stripped to
+     * zero, and attack speed already sitting on its cap.
+     */
+    const dead = [];
+    if (r && r.magicResist <= 0.01 && p.magic > 0.02) dead.push('magic resistance is already at zero, so magic penetration adds nothing');
+    if (r && r.armor <= 0.01 && p.physical > 0.02) dead.push('armour is already at zero, so armour penetration adds nothing');
+    if (m.stats && m.stats.attackSpeed >= 2.499) dead.push('attack speed is at its 2.5 cap, so more of it adds nothing');
+    if (dead.length) body.appendChild(el('div', 'note', `${dead.join('. ')}.`));
+
+    more.appendChild(body);
+    card.appendChild(more);
+    host.appendChild(card);
+  });
+
+  const sel = $('#rune-build');
   sel.textContent = '';
-  for (const b of builds) {
+  res.builds.forEach((b, i) => {
     const o = el('option');
-    o.value = b.id; o.textContent = b.label;
+    o.value = String(i);
+    o.textContent = b.styles.map(styleName).join(' / ');
     sel.appendChild(o);
-  }
-  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  });
 }
 
-$('#ks-run').onclick = async () => {
-  const b = builds.find((x) => String(x.id) === $('#ks-build').value);
-  if (!b) return;
-  const btn = $('#ks-run');
-  btn.disabled = true;
-  btn.textContent = 'ranking...';
-  setStatus('building a page around every keystone -- a few seconds');
-  try {
-    const { pages } = await call('runePages', {
-      scenario: { champion: b.champion, items: b.items, runes: [] },
-      ctx: ctx(), objective: $('#objective').value, top: 6,
-    });
-    renderRunePages(pages, b);
-  } catch (e) { setStatus(e.message, true); }
-  finally { btn.disabled = false; btn.textContent = 'Rank rune pages'; }
-};
-
-function renderRunePages(pages, b) {
-  const out = $('#ks-out');
-  out.textContent = '';
-  if (!pages.length) { out.appendChild(el('p', 'hint', 'no legal page found')); return; }
+function renderRunes(pages, label) {
+  const host = $('#runes');
+  host.textContent = '';
+  if (!pages.length) { host.appendChild(el('p', 'empty', 'no legal page found')); return; }
 
   const t = el('table', 'ks');
-  t.innerHTML = `<thead><tr><th>Keystone</th><th>Trees</th><th>Page</th>
-    <th class="n">Behind best</th><th></th></tr></thead>`;
+  t.innerHTML = '<thead><tr><th>Keystone</th><th>Trees</th><th>Rest of the page</th>'
+    + '<th class="n">Behind best</th></tr></thead>';
   const tb = el('tbody');
   pages.forEach((p, i) => {
     const tr = el('tr', i === 0 ? 'is-top' : null);
@@ -962,140 +414,74 @@ function renderRunePages(pages, b) {
     tr.innerHTML = `
       <td><span class="ks-name"><i class="tree-dot" style="--tree:var(${TREE_VAR[p.primaryTree] ?? '--faint'})"></i>${p.keystone}</span></td>
       <td style="color:var(${TREE_VAR[p.primaryTree] ?? '--muted'})">${p.primaryTree} / ${p.secondaryTree}</td>
-      <td style="font-size:11px;color:var(--muted)">${p.names.slice(1).join(' · ')}</td>
-      <td class="n"><span class="gain ${behind >= -0.05 ? 'pos' : 'zero'}">${behind >= -0.05 ? 'best' : behind.toFixed(1) + '%'}</span></td>
-      <td></td>`;
-    const use = el('button', null, 'Use');
-    use.title = 'put this page on the build';
-    use.onclick = () => {
-      applyPage(b, p.runes);
-      renderEditors();
-      evaluateOne(b);
-    };
-    tr.lastElementChild.appendChild(use);
+      <td style="color:var(--muted)">${p.names.slice(1).join(' &middot; ')}</td>
+      <td class="n"><span class="behind ${behind >= -0.05 ? 'best' : ''}">${behind >= -0.05 ? 'best' : `${behind.toFixed(1)}%`}</span></td>`;
     tb.appendChild(tr);
   });
   t.appendChild(tb);
-  out.appendChild(t);
-  out.appendChild(el('p', 'hint', `${b.label} · optimising ${$('#objective').value}`));
+  host.appendChild(t);
+  host.appendChild(el('p', 'hint',
+    `${label} &middot; each page is built around its keystone, not swapped into someone else's`));
 }
 
-/** Drop a ranked page onto a build by rune id, in page order. */
-function applyPage(b, runes) {
-  const [keystone, m1, m2, m3, s1, s2, sh1, sh2, sh3] = runes;
-  b.keystone = keystone ?? null;
-  b.minors = [m1 ?? null, m2 ?? null, m3 ?? null];
-  b.secondaryPicks = [s1 ?? null, s2 ?? null, null];
-  b.shards = [sh1 ?? null, sh2 ?? null, sh3 ?? null];
-  for (const t of META.trees) {
-    for (const [row, list] of Object.entries(t.rows)) {
-      if (row === '0' && list.some((r) => r.id === keystone)) b.primary = t.id;
-      if (row !== '0' && s1 && list.some((r) => r.id === s1)) b.secondary = t.id;
-    }
-  }
-}
-
-/** One build per item style, same objective, same runes. */
-$('#styles').onclick = async () => {
-  const btn = $('#styles');
+/* ── actions ──────────────────────────────────────────────── */
+$('#go').onclick = async () => {
+  const btn = $('#go');
   btn.disabled = true;
   const was = btn.textContent;
   btn.textContent = 'searching...';
   const champion = $('#champion').value;
   const objective = $('#objective').value;
-  setStatus(`searching every item style for ${champion} -- this takes a while`);
+  const host = $('#builds');
+  host.textContent = '';
+  host.appendChild(el('p', 'empty', 'searching every item style, about half a minute...'));
+  setStatus(`searching ${champion} for ${objective}`);
   try {
-    const res = await call('styles', {
-      scenario: { champion, items: [], runes: [] },
-      ctx: ctx(), objective,
+    found = await call('styles', {
+      scenario: { champion, items: [], runes: [] }, ctx: ctx(), objective,
     });
-    builds = res.builds.map((s) => {
-      const b = makeBuild({ label: s.style === 'auto' ? 'Any items' : s.style.toUpperCase(), champion });
-      b.items = [...s.items, ...Array(6).fill(null)].slice(0, 6);
-      applyPage(b, res.runes);
-      return b;
-    });
-    renderEditors();
-    renderScoreboard();
-    await evaluateAll();
-    setStatus(`${builds.length} item styles, same objective and the same rune page throughout`);
-  } catch (e) { setStatus(e.message, true); }
-  finally { btn.disabled = false; btn.textContent = was; }
+    renderBuilds(found);
+    $('#runes').textContent = '';
+    $('#runes').appendChild(el('p', 'empty', 'press Rank pages'));
+    const n = found.builds.length;
+    setStatus(`${n} genuinely different build${n === 1 ? '' : 's'} out of five item styles`);
+  } catch (e) {
+    host.textContent = '';
+    setStatus(e.message, true);
+  } finally { btn.disabled = false; btn.textContent = was; }
 };
 
-for (const id of ['#level', '#duration', '#hp', '#armor', '#mr']) {
-  $(id).onchange = () => evaluateAll();
-}
-$('#add').onclick = () => {
-  const b = makeBuild({ label: `Build ${builds.length + 1}`, champion: builds[0]?.champion ?? 'yunara' });
-  builds.push(b);
-  renderEditors(); renderScoreboard(); evaluateOne(b);
+$('#rune-go').onclick = async () => {
+  if (!found) return;
+  const b = found.builds[+$('#rune-build').value] ?? found.builds[0];
+  const btn = $('#rune-go');
+  btn.disabled = true;
+  btn.textContent = 'ranking...';
+  setStatus('building a page around every keystone');
+  try {
+    const { pages } = await call('runePages', {
+      scenario: { champion: $('#champion').value, items: b.items, runes: [] },
+      ctx: ctx(), objective: $('#objective').value, top: 8,
+    });
+    renderRunes(pages, b.styles.map(styleName).join(' / '));
+    setStatus(`${pages.length} keystones ranked`);
+  } catch (e) { setStatus(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = 'Rank pages'; }
 };
 
 /* ── boot ─────────────────────────────────────────────────── */
-const byName = (n) => itemByName.get(n.toLowerCase())?.id ?? null;
-const runeNamed = (n) => runeByName.get(n.toLowerCase()) ?? null;
-
 async function start() {
   META = await call('meta');
   $('#patch').textContent = `patch ${META.patch}`;
-
-  const champSel = $('#champion');
+  const sel = $('#champion');
   for (const c of META.champions) {
     const o = el('option');
     o.value = c.alias;
     o.textContent = c.name;
     if (c.alias === 'yunara') o.selected = true;
-    champSel.appendChild(o);
+    sel.appendChild(o);
   }
-
-  const dl = $('#itemlist');
-  for (const i of META.items) {
-    itemByName.set(i.name.toLowerCase(), i);
-    itemById.set(i.id, i);
-    const o = el('option');
-    o.value = i.name;
-    dl.appendChild(o);
-  }
-  for (const t of META.trees) {
-    for (const row of Object.values(t.rows)) {
-      for (const r of row) runeByName.set(r.name.toLowerCase(), r.id);
-    }
-  }
-
-  /*
-   * Opens on the comparison that prompted the page: the crit build the
-   * optimiser lands on, against the ability-power build with Runaan's and
-   * Terminus that most people expect to beat it.
-   */
-  const crit = makeBuild({
-    label: 'Crit', champion: 'yunara',
-    items: ['Blade of The Ruined King', "Runaan's Hurricane", "Lord Dominik's Regards",
-      'Yun Tal Wildarrows', 'Infinity Edge', 'Gunmetal Greaves'].map(byName),
-  });
-  const ap = makeBuild({
-    label: 'AP on-hit', champion: 'yunara',
-    items: ["Runaan's Hurricane", 'Terminus', "Nashor's Tooth", 'Shadowflame',
-      "Rabadon's Deathcap", "Spellslinger's Shoes"].map(byName),
-  });
-  /*
-   * Runaan's and Terminus arrive pinned, because that is the only way this
-   * build exists: an AP search drops both before it starts, and pinning them is
-   * what reproduces these six items. Press "Find best items" on AP with the two
-   * pins in place and the same build comes back.
-   */
-  ap.lockedSlots = new Set([0, 1]);
-  for (const b of [crit, ap]) {
-    b.keystone = runeNamed('Lethal Tempo');
-    b.minors = [runeNamed('Absorb Life'), runeNamed('Legend: Alacrity'), runeNamed('Last Stand')];
-    b.secondaryPicks = [null, runeNamed('Absolute Focus'), runeNamed('Gathering Storm')];
-    b.shards = [runeNamed('Adaptive Force'), runeNamed('Adaptive Force'), runeNamed('Health')];
-  }
-  builds = [crit, ap];
-
-  renderEditors();
-  renderScoreboard();
-  await evaluateAll();
+  setStatus(`patch ${META.patch} · ${META.champions.length} champions · every figure computed by the simulator`);
 }
 
 start().catch((e) => setStatus(`could not start: ${e.message}`, true));

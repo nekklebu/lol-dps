@@ -150,12 +150,17 @@ function keystones(s, ctx, objective) {
 }
 
 /**
- * The same objective, one build per item style.
+ * The genuinely different ways to build this champion for one objective.
  *
- * The rune page is optimised once and held constant across all five, which is
- * deliberate: the question is which *items* suit the champion, and changing the
- * runes alongside them would confound the comparison. Each column can still be
- * given its own page afterwards.
+ * Searching each item style separately and showing five columns is mostly
+ * noise: on Kled's burst, four of the five styles converge on the same six
+ * items. So identical builds are collapsed into one result carrying every style
+ * that produced it, and what comes back is the list of real choices rather than
+ * a fixed number of columns.
+ *
+ * The rune page is optimised once and shared, deliberately -- the question is
+ * which items suit the champion, and moving the runes alongside them would
+ * confound it.
  */
 function styles(scenario, ctx, objective) {
   const target = targetOf(ctx.target);
@@ -170,7 +175,7 @@ function styles(scenario, ctx, objective) {
   });
   const runes = page?.runes ?? [];
 
-  const out = [];
+  const byBuild = new Map();
   for (const style of ['auto', 'ad', 'ap', 'crit', 'hybrid']) {
     let res;
     try {
@@ -180,14 +185,23 @@ function styles(scenario, ctx, objective) {
         level: ctx.level, duration: ctx.duration,
       });
     } catch { continue; }
-    out.push({
-      style,
-      items: res.items,
-      itemNames: res.itemNames,
-      score: res.score,
-    });
+    const key = [...res.items].sort((a, b) => a - b).join(',');
+    if (!byBuild.has(key)) {
+      byBuild.set(key, { items: res.items, itemNames: res.itemNames, styles: [] });
+    }
+    byBuild.get(key).styles.push(style);
   }
-  return { runes, runeNames: page?.runeNames ?? [], builds: out };
+
+  const builds = [];
+  for (const entry of byBuild.values()) {
+    const m = evaluate({ champion: scenario.champion, items: entry.items, runes }, ctx);
+    builds.push({ ...entry, metrics: m });
+  }
+  const key = objective === 'burst' ? 'burst'
+    : objective === 'dps' ? 'realised'
+      : objective === 'survivability' ? 'ehp' : 'potential';
+  builds.sort((a, b) => b.metrics[key] - a.metrics[key]);
+  return { runes, runeNames: page?.runeNames ?? [], builds, rankedBy: key };
 }
 
 /** Every keystone's best page for this build, strongest first. */
