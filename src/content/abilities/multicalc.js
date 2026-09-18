@@ -198,6 +198,189 @@ add('kalista', {
   },
 });
 
+/*
+ * Auto-attack resets. Each of these folds its damage into the next attack, so
+ * it belongs on the attack side of the uptime ledger rather than reading as a
+ * cast. The derived path had no way to know, which made every one of these
+ * champions look more like a caster than they are.
+ */
+add('blitzcrank', {
+  e: {
+    /** Power Fist: "causing their next Attack to ... deal @TotalDamage@". */
+    hits: [{ calc: 'TotalDamage', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('monkeyking', {
+  q: {
+    /** Crushing Blow: "next Attack ... deals an additional @BonusDamageTT@". */
+    hits: [{ calc: 'BonusDamageTT', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('gragas', {
+  w: {
+    /** Drunken Rage: "empowering his next Attack". */
+    hits: [{ calc: 'TotalDamage', type: 'magic', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('yorick', {
+  q: {
+    /** Last Rites: "next Attack deals an additional @BonusDamage@". */
+    hits: [{ calc: 'BonusDamage', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('garen', {
+  q: {
+    /** Decisive Strike: "His next Attack Silences ... and deals". */
+    hits: [{ calc: 'TotalDamage', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('leona', {
+  q: {
+    /** Shield of Daybreak: "next Attack Stuns ... and deals an additional". */
+    hits: [{ calc: 'TotalDamageTooltip', type: 'magic', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('volibear', {
+  q: {
+    /** Thundering Smash: "Volibear's next Attack". */
+    hits: [{ calc: 'CalculatedDamage', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('darius', {
+  w: {
+    /** Crippling Strike: "next Attack deals @EmpoweredAttackDamage@". */
+    hits: [{ calc: 'EmpoweredAttackDamage', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('ekko', {
+  e: {
+    /** Phase Dive: "empowers his next Attack ... deal an additional". */
+    hits: [{ calc: 'TotalDamage', type: 'magic', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('vi', {
+  e: {
+    /** Relentless Force: "next Attack deals ... to the target and enemies behind". */
+    hits: [{ calc: 'TotalDamageTooltip', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('illaoi', {
+  w: {
+    /** Harsh Lesson: "next Attack ... an additional @HealthPercentTotal@ max Health". */
+    hits: [{ calc: 'HealthPercentTotal', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+add('camille', {
+  q: {
+    /** Precision Protocol: the recast hits harder, so it is the same swing's alternative. */
+    hits: [{
+      calc: 'BonusDamage', type: 'physical', appliesOnHit: true,
+      alternatives: ['EmpoweredBonusDamage'],
+    }],
+    empowersNextAttack: true,
+  },
+});
+
+add('rengar', {
+  q: {
+    /** Savagery: "Max Ferocity: The first Attack deals @EmpoweredQTotalDamage@". */
+    hits: [{
+      calc: 'QTotalDamage', type: 'physical', appliesOnHit: true,
+      alternatives: ['EmpoweredQTotalDamage'],
+    }],
+    empowersNextAttack: true,
+  },
+});
+
+add('hecarim', {
+  e: {
+    /** Devastating Charge ramps from MinDamage to MaxDamage over its duration. */
+    hits: [{
+      calc: 'MinDamage', type: 'physical', appliesOnHit: true,
+      alternatives: ['MaxDamage'],
+    }],
+    empowersNextAttack: true,
+  },
+});
+
+add('shen', {
+  q: {
+    /** Twilight Assault empowers three attacks; the percent basis is in the text. */
+    hits: [
+      { calc: 'BaseFlatDamage', type: 'magic', instances: 3, appliesOnHit: true },
+      { calc: 'BasePercentHealth', type: 'magic', instances: 3, alternatives: ['EmpPercentHealth'] },
+    ],
+    empowersNextAttack: true,
+  },
+});
+
+/* Abilities that land more than once from a single cast. */
+
+add('nunu', {
+  e: {
+    /** "throws three snowballs, dealing @TotalSnowballDamage@ per snowball". */
+    hits: [
+      { calc: 'TotalSnowballDamage', type: 'magic', instances: 3 },
+      { calc: 'TotalRootDamage', type: 'magic' },
+    ],
+    notes: 'The root damage lands only when all three connect, which the ceiling assumes.',
+  },
+});
+
+add('samira', {
+  w: {
+    /** "damaging enemies twice for @DamageCalc@ physical damage each". */
+    hits: [{ calc: 'DamageCalc', type: 'physical', instances: 2 }],
+  },
+});
+
+add('riven', {
+  q: {
+    /*
+     * "She can Recast this Ability twice" -- three slashes per cooldown cycle,
+     * where the cooldown model would otherwise count one.
+     */
+    hits: [{ calc: 'FirstSlashDamage', type: 'physical', instances: 3, canCrit: false }],
+    notes: 'The third slash knocks up and deals more; no separate calculation ships for it.',
+  },
+});
+
+add('zaahen', {
+  q: {
+    /** "Zaahen slashes twice on his next Attack" -- two published magnitudes. */
+    hits: [
+      { calc: 'InitialDamage', type: 'physical', appliesOnHit: true },
+      { calc: 'SecondHitDamage', type: 'physical' },
+    ],
+    empowersNextAttack: true,
+  },
+});
+
+add('aatrox', {
+  q: {
+    /*
+     * The edge of the sweep hits harder; it is the same swing, so the higher
+     * figure is an alternative rather than a second hit. Aatrox recasts twice.
+     */
+    hits: [{
+      calc: 'QDamage', type: 'physical', instances: 3,
+      alternatives: ['QEdgeDamage'],
+    }],
+    notes: 'Three casts per cycle; QEdgeDamage is the edge of the same swing.',
+  },
+});
+
 add('karthus', {
   q: {
     hits: [{ calc: 'QSingleTargetDamage', type: 'magic' }],
