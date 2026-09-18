@@ -157,6 +157,14 @@ export class Simulation {
       if (!spec) continue;
       if (spec.everyNthAttack || spec.onHitWhileActive) {
         for (const hit of spec.hits ?? []) {
+          /*
+           * One slot can hold both kinds. Shyvana's Q is a passive that rides
+           * every attack and an active worth two strikes per cast; firing the
+           * active on all nine attacks in a window put her realised damage
+           * above her own ceiling. A form-only hit is skipped outright, since
+           * the simulation has no notion of being transformed.
+           */
+          if (hit.onAttack === false || hit.onlyInForm) continue;
           attackTriggers.push({ slot, hit, every: spec.everyNthAttack ?? 1 });
         }
       }
@@ -165,7 +173,13 @@ export class Simulation {
     const castAbility = (slot) => {
       const spec = abilitySpecs[slot];
       if (!spec || !(spec.hits ?? []).length) return false;
-      if (spec.everyNthAttack || spec.onHitWhileActive) return false; // attack-driven
+      /*
+       * Attack-driven, unless the slot also carries cast-driven hits -- then it
+       * is cast for those alone, and the attack-driven half rides attacks as
+       * usual.
+       */
+      const castHits = (spec.hits ?? []).filter((h) => h.onAttack === false && !h.onlyInForm);
+      if ((spec.everyNthAttack || spec.onHitWhileActive) && !castHits.length) return false;
       // Still mid-cast: this is what makes rotation priority mean anything.
       if (time < busyUntil) return false;
       const ready = cooldowns.get(slot) ?? 0;
@@ -210,7 +224,9 @@ export class Simulation {
 
       const label = `${slot.toUpperCase()} ${spell?.name ?? ''}`.trim();
       let dealtThisCast = false;
-      for (const hit of spec.hits) {
+      const firing = (spec.everyNthAttack || spec.onHitWhileActive) ? castHits : spec.hits;
+      for (const hit of firing) {
+        if (hit.onlyInForm) continue;
         const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives });
         if (value === null) continue;
         const instances = hit.instances ?? 1;

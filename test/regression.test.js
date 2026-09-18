@@ -711,3 +711,35 @@ test('a proc on a cooldown lands once per cooldown, not once per trigger', () =>
   assert.ok(mist.length === 1 && mist[0].total > 0,
     "Mist's Edge is an on-hit; the published cooldown belongs to Clawing Shadows");
 });
+
+test('a form is taken whole, never mixed with the other', async () => {
+  /*
+   * `alternatives` picks the stronger calculation per ability, which is right
+   * for an empowered cast and wrong for a form. Shyvana's dragon values shipped
+   * as per-ability alternatives, so the ceiling took her dragon Q beside her
+   * human E -- a champion who does not exist. A form is a state: transform and
+   * every ability changes together.
+   */
+  const { potentialDamage } = await import('../src/analysis/metrics.js');
+  const target = engine.target({ health: 2400, armor: 180, magicResist: 110, immortal: true });
+  const unit = () => engine.build({ champion: 'shyvana', level: 18, items: [3031, 3089] });
+
+  const human = potentialDamage(unit(), target, { duration: 10, registry: engine.registry }).singleTarget;
+  const dragon = potentialDamage(unit(), target, { duration: 10, registry: engine.registry, form: 'dragon' }).singleTarget;
+  assert.ok(human > 0 && dragon > 0, 'both forms must evaluate');
+
+  const rows = evaluateBuild(unit(), target, { duration: 10, registry: engine.registry })
+    .potentialBreakdown.filter((r) => /^[PQWER] /.test(r.source));
+  const tagged = rows.filter((r) => r.source.includes('(dragon)')).length;
+  assert.ok(tagged === rows.length || tagged === 0,
+    `every ability must come from one form, got ${tagged} of ${rows.length} in dragon form`);
+
+  // And the kit taken whole is what gets scored, not the better half of each.
+  const chosen = evaluateBuild(unit(), target, { duration: 10, registry: engine.registry });
+  assert.ok(chosen.potentialDps > 0);
+  assert.equal(
+    Math.max(human, dragon).toFixed(2),
+    (chosen.singleTargetDps * 10).toFixed(2),
+    'the ceiling is the stronger whole form',
+  );
+});

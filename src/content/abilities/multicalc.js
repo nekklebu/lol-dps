@@ -355,11 +355,14 @@ add('shyvana', {
      * then the ground burns for GroundLingerDuration, 2s.
      */
     hits: [
-      { calc: 'Damage', type: 'magic' },
-      { calc: 'Calc_Max_Health_Damage', type: 'magic' },
+      { calc: 'Damage', type: 'magic', forms: { dragon: 'Calc_Dragon_Damage' } },
+      {
+        calc: 'Calc_Max_Health_Damage', type: 'magic',
+        forms: { dragon: 'Calc_Max_Health_Dragon_Damage' },
+      },
       { calc: 'DamagePerSecond', type: 'magic', perSecondFor: 2 },
     ],
-    notes: 'The dragon-form calculations belong to a form model that does not exist yet.',
+    notes: 'Both halves have a dragon version; the ceiling takes one form or the other.',
   },
 });
 
@@ -674,14 +677,35 @@ add('shyvana', {
      * "Passive: Shyvana's Attacks deal @Calc_Max_Health_Damage@ max Health
      * magic damage On-Hit". The percentage basis comes from the tooltip text.
      *
-     * `Calc_Damage` is the Q cleave and `Calc_Dragon_Form_Damage` the dragon
-     * version; both are left to the form handling, which does not exist yet --
-     * dragon form is a state, not a per-ability alternative.
+     * Dragon form replaces the cleave outright, and Riot types the dragon
+     * version as true damage. It is declared as a form rather than an
+     * alternative so it cannot be taken beside a human-form E.
      */
-    hits: [{ calc: 'Calc_Max_Health_Damage', type: 'magic', appliesOnHit: true }],
+    hits: [
+      /* Passive: rides every attack. */
+      { calc: 'Calc_Max_Health_Damage', type: 'magic', appliesOnHit: true },
+      /*
+       * Active: the strike, plus one Recast within RecastDuration -- two
+       * strikes per cast, not one, and not one per attack.
+       */
+      {
+        calc: 'Calc_Damage', type: 'physical', instances: 2,
+        onAttack: false, appliesOnHit: true,
+      },
+      /*
+       * "Dragon Form: Shyvana gains an additional Recast, causing her to bite
+       * the target of her next Attack dealing @Calc_Dragon_Form_Damage@ true
+       * damage." One bite on top of the two strikes -- only this third part is
+       * true damage, and it exists only in dragon form.
+       */
+      {
+        calc: 'Calc_Dragon_Form_Damage', type: 'true',
+        onlyInForm: 'dragon', onAttack: false, appliesOnHit: true,
+      },
+    ],
     onHitWhileActive: true,
     propagatesOnHit: true,
-    notes: 'Dragon form is unmodelled; this is the human-form on-hit only.',
+    notes: 'In dragon form her attacks also become area damage, which is not modelled.',
   },
 });
 

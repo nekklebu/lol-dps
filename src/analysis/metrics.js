@@ -69,6 +69,7 @@ export function potentialDamage(unit, target, opts = {}) {
    */
   const {
     duration = 10, aoe = true, registry = unit.registry, attackUptime = 1,
+    form = null,
   } = opts;
   /*
    * Potential damage is measured on a unit built for this window with its
@@ -162,22 +163,52 @@ export function potentialDamage(unit, target, opts = {}) {
      * search. On-hit effects below already time each instance; abilities and
      * attacks now do the same.
      */
-    const castTimes = [];
+    const attackTimes = [];
     if (attackDriven) {
       const every = spec.everyNthAttack ?? 1;
       for (const a of attackTimings(unit, duration, attackUptime)) {
         if (every > 1 && a.index % every !== 0) continue;
-        castTimes.push(a);
+        attackTimes.push(a);
       }
-    } else {
-      for (let c = 0; c < casts; c++) castTimes.push({ time: cd > 0 ? c * cd : 0, weight: 1 });
     }
+    const castOnlyTimes = [];
+    {
+      const n = attackDriven ? unit.castsInWindow(slot, { duration }) : casts;
+      for (let c = 0; c < n; c++) castOnlyTimes.push({ time: cd > 0 ? c * cd : 0, weight: 1 });
+    }
+    const slotTimes = attackDriven ? attackTimes : castOnlyTimes;
 
-    const slotLabel = `${slot.toUpperCase()} ${spell.name ?? ''}`.trim();
+    const slotLabel = `${slot.toUpperCase()} ${spell.name ?? ''}`.trim()
+      + (form ? ` (${form})` : '');
+    if (!slotTimes.length && !castOnlyTimes.length) continue;
     let slotDealt = false;
 
     for (const hit of spec.hits) {
-      const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true });
+      /*
+       * A hit that only exists in one form: Shyvana's dragon bite is a third
+       * recast her human Q does not have, not a replacement for the strikes.
+       */
+      if (hit.onlyInForm && hit.onlyInForm !== form) continue;
+
+      /*
+       * One slot can hold both kinds. Shyvana's Q is a passive that rides every
+       * attack *and* an active worth two strikes per cast; marking the slot
+       * attack-driven fired the active on all nine attacks in the window.
+       * A hit opts out with `onAttack: false`.
+       */
+      const castTimes = (attackDriven && hit.onAttack === false)
+        ? castOnlyTimes : slotTimes;
+      /*
+       * In a form, the form's own calculation replaces the base one. Picking
+       * per ability -- which is what `alternatives` does -- lets the ceiling
+       * mix them: Shyvana would take her dragon Q beside her human E, a
+       * champion that does not exist.
+       */
+      const variant = form ? hit.forms?.[form] : null;
+      const calcName = typeof variant === 'string' ? variant : (variant?.calc ?? hit.calc);
+      // A form may change the damage type too: Shyvana's dragon Q is true damage.
+      const hitType = variant?.type ?? hit.type;
+      const value = unit.abilityDamage(slot, calcName, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true });
       if (!value) continue;
       slotDealt = true;
       /*
@@ -201,7 +232,7 @@ export function potentialDamage(unit, target, opts = {}) {
       const label = slotLabel;
       let st = 0;
       for (const c of castTimes) {
-        st += deal(value, hit.type, hit.canCrit, label, c.time) * ticksFor(c.time) * c.weight;
+        st += deal(value, hitType, hit.canCrit, label, c.time) * ticksFor(c.time) * c.weight;
       }
       /*
        * Runaan's bolts "apply on-hit effects", so a kit's own on-hit damage
@@ -223,8 +254,8 @@ export function potentialDamage(unit, target, opts = {}) {
       total += full;
       rows.push({
         source: label,
-        calc: hit.calc,
-        type: hit.type,
+        calc: calcName,
+        type: hitType,
         instances,
         singleTarget: st,
         total: full,
@@ -244,7 +275,7 @@ export function potentialDamage(unit, target, opts = {}) {
      */
     if (slotDealt) {
       const byKey = new Map();
-      for (const c of castTimes) {
+      for (const c of slotTimes) {
         for (const e of unit.effects) {
           if (!e.onAbilityHit) continue;
           const out = e.onAbilityHit({
@@ -736,6 +767,20 @@ function forContext(unit, { duration, ceiling }) {
 
 /* ─────────────────────────────────────────────────────── combined view */
 
+const registryOf = (unit, opts) => opts?.registry ?? unit.registry;
+
+/** Every form this champion's specs declare, in declaration order. */
+function formsOf(unit, registry) {
+  const names = new Set();
+  for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+    const spec = registry?.abilitySpec(unit.champion.alias, slot);
+    for (const hit of spec?.hits ?? []) {
+      for (const name of Object.keys(hit.forms ?? {})) names.add(name);
+    }
+  }
+  return [...names];
+}
+
 /** Gold spent on a build. */
 export const buildGold = (unit) => unit.items.reduce((a, i) => a + (i.gold?.total ?? 0), 0);
 
@@ -749,7 +794,24 @@ export function evaluateBuild(unit, target, opts = {}) {
     unit, target, duration,
     rotation: opts.rotation ?? ['q', 'w', 'e', 'r'],
   });
-  const potential = potentialDamage(unit, target, { ...opts, duration });
+  /*
+   * A form is a state, not a per-ability choice. Shyvana in dragon form has a
+   * dragon Q *and* a dragon E; the ceiling is the better of the two whole kits,
+   * not the best of each ability taken separately. Every form is evaluated in
+   * full and the strongest wins, so a mixed-form champion can never be scored.
+   */
+  const forms = formsOf(unit, registryOf(unit, opts));
+  let form = null;
+  if (forms.length) {
+    let best = potentialDamage(unit, target, { ...opts, duration }).singleTarget;
+    for (const candidate of forms) {
+      const v = potentialDamage(unit, target, { ...opts, duration, form: candidate })
+        .singleTarget;
+      if (v > best) { best = v; form = candidate; }
+    }
+  }
+
+  const potential = potentialDamage(unit, target, { ...opts, duration, form });
   /*
    * Survivability is a capability metric in the same sense as potential damage:
    * how much this build could absorb. It is therefore measured at the ceiling,
@@ -797,10 +859,10 @@ export function evaluateBuild(unit, target, opts = {}) {
    * worth seeing.
    */
   const effective = potentialDamage(unit, target, {
-    ...opts, duration, attackUptime: sim.attackUptime,
+    ...opts, duration, attackUptime: sim.attackUptime, form,
   });
   const burst = potentialDamage(unit, target, {
-    ...opts, duration: 3, attackUptime: sim.attackUptime,
+    ...opts, duration: 3, attackUptime: sim.attackUptime, form,
   });
 
   return {

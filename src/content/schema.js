@@ -98,6 +98,19 @@ export function defineAbilities(spec) {
  *   them. Clamped to whatever is left of the measurement window, so an ability
  *   that outlasts the window contributes only the ticks that fit; a toggle
  *   declares `Infinity`.
+ * @property {boolean} [onAttack]
+ *   On an attack-driven slot, `false` marks this hit as cast-driven instead.
+ *   One slot can hold both: Shyvana's Q is a passive riding every attack and an
+ *   active worth two strikes per cast.
+ * @property {string}  [onlyInForm]
+ *   This hit exists only in the named form. Shyvana's dragon bite is a third
+ *   recast her human Q does not have, not a replacement for the strikes.
+ * @property {object}  [forms]
+ *   `{ formName: calcName }`. In that form this hit uses that calculation
+ *   instead. A form is a *state*, so the ceiling evaluates each one across the
+ *   whole kit and takes the strongest -- unlike `alternatives`, which is chosen
+ *   per ability and would let a champion be scored half in one form and half in
+ *   the other.
  * @property {object}  [dot]           { duration, ticks }
  * @property {string}  [label]
  * @property {'maxHealth'|'currentHealth'|'missingHealth'} [percentOf]
