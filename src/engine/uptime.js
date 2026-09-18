@@ -42,7 +42,16 @@ const CEILING = 0.95;
 export function isAttackCentric(unit) {
   const spec = unit.registry?.abilities?.get(unit.champion.alias);
   if (spec && Object.values(spec.abilities ?? {}).some(
-    (a) => a.onHitWhileActive || a.everyNthAttack)) return true;
+    /*
+     * A temporary buff is not a playstyle. Alistar's Trample, Nautilus's
+     * shield, Zeri's dash, Gwen's Snip Snip and Qiyana's enchanted weapon all
+     * add damage to attacks for a few seconds, and reading them as "this kit
+     * attacks continuously" handed Alistar a marksman's uptime. Those declare
+     * `attackCentric: false`; a permanent on-hit passive says nothing and
+     * counts.
+     */
+    (a) => a.attackCentric !== false && (a.onHitWhileActive || a.everyNthAttack),
+  )) return true;
 
   return false;
 }
@@ -97,9 +106,36 @@ export function abilityDamageShare(unit, referenceTarget = null) {
       if (Number.isFinite(v) && v > 0) ability += v * (hit.instances ?? 1);
     }
   }
+  /*
+   * Damage a kit adds to each attack through an *ability*, as opposed to the
+   * effect hook `kitOnHitDamage` reads.
+   *
+   * These were excluded from the ability side, correctly -- an on-hit ability
+   * is not a cast -- but never added to the attack side, so they fell out of
+   * the ledger entirely. Kayle's Starfire Spellblade, the whole reason she
+   * buys ability power, counted on neither, and the same for every on-hit and
+   * every-Nth-attack ability in the game.
+   */
+  let specOnHit = 0;
+  for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+    const spec = unit.registry?.abilitySpec(unit.champion.alias, slot);
+    if (!spec?.hits?.length) continue;
+    if (!spec.everyNthAttack && !spec.onHitWhileActive) continue;
+    const every = spec.everyNthAttack ?? 1;
+    for (const hit of spec.hits) {
+      if (hit.onAttack === false || hit.onlyInForm) continue;
+      const v = unit.abilityDamage(slot, hit.calc, {
+        target: referenceTarget, percentOf: hit.percentOf,
+        maxCalc: hit.maxCalc, lerpBy: hit.lerpBy,
+      });
+      if (Number.isFinite(v) && v > 0) specOnHit += (v * (hit.instances ?? 1)) / every;
+    }
+  }
+
   // Three seconds of attacks is a neutral yardstick for the attack side, and
   // each of those attacks carries whatever the kit adds to it.
-  const perAttack = unit.autoAttackDamage() + kitOnHitDamage(unit, referenceTarget);
+  const perAttack = unit.autoAttackDamage()
+    + kitOnHitDamage(unit, referenceTarget) + specOnHit;
   const autos = perAttack * unit.stats.totalAttackSpeed() * 3;
   const total = ability + autos;
   return total > 0 ? ability / total : 0;

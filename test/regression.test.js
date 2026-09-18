@@ -743,3 +743,33 @@ test('a form is taken whole, never mixed with the other', async () => {
     'the ceiling is the stronger whole form',
   );
 });
+
+test('declaring a champion twice never deletes the rest of their kit', async () => {
+  /*
+   * The registry keyed ability specs by champion, so a second `add('gwen', ...)`
+   * anywhere in the spec files silently replaced the first. Nine champions lost
+   * abilities that way in one sitting -- Darius his Q and R, Blitzcrank his R,
+   * Gwen her Q and R -- and nothing failed, because a missing spec just falls
+   * back to the derived path and still returns a number.
+   */
+  const { ABILITY_SPECS } = await import('../src/content/abilities/index.js');
+  const declared = new Map();
+  for (const spec of ABILITY_SPECS) {
+    const set = declared.get(spec.champion) ?? new Set();
+    for (const [slot, ability] of Object.entries(spec.abilities ?? {})) {
+      // A partial spec declares mechanics and no `hits`, and stays derived on
+      // purpose -- Bel'Veth's Q contributes only its charge system.
+      if (ability?.hits) set.add(slot);
+    }
+    declared.set(spec.champion, set);
+  }
+
+  const lost = [];
+  for (const [champion, slots] of declared) {
+    for (const slot of slots) {
+      const spec = engine.registry.abilitySpec(champion, slot);
+      if (spec?.confidence !== 'modeled') lost.push(`${champion} ${slot}`);
+    }
+  }
+  assert.deepEqual(lost, [], `hand specs that no longer reach the engine: ${lost.join(', ')}`);
+});

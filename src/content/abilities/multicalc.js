@@ -42,6 +42,8 @@ add('blitzcrank', {
 add('briar', {
   w: {
     hits: [{ calc: 'TotalAttackBonusDamage', type: 'physical' }],
+    /* A timed buff, not a permanent attack playstyle. */
+    attackCentric: false,
     onHitWhileActive: true,
     /** UNCONFIRMED: Crimson Curse bleeds what Briar damages; whether a bolt applies it is unverified. */
     propagatesOnHit: false,
@@ -465,6 +467,8 @@ add('zeri', {
   e: {
     /** Spark Surge empowers her shots for BuffDuration. */
     hits: [{ calc: 'BonusDamageTotal', type: 'magic', appliesOnHit: true }],
+    /* A timed buff, not a permanent attack playstyle. */
+    attackCentric: false,
     onHitWhileActive: true,
     /** UNCONFIRMED: Zeri's shots are their own mechanic. */
     propagatesOnHit: false,
@@ -823,6 +827,8 @@ add('qiyana', {
   w: {
     /** "her Attacks deal an additional @OnHitDamage@ magic damage" while enchanted. */
     hits: [{ calc: 'OnHitDamage', type: 'magic', appliesOnHit: true }],
+    /* A timed buff, not a permanent attack playstyle. */
+    attackCentric: false,
     onHitWhileActive: true,
     propagatesOnHit: true,
     notes: 'Element-dependent effects beyond the on-hit damage are not modelled.',
@@ -833,6 +839,8 @@ add('gwen', {
   e: {
     /** "Empowered Attacks gain @OnHitDamage@ magic damage On-Hit" for BuffDuration. */
     hits: [{ calc: 'OnHitDamage', type: 'magic', appliesOnHit: true }],
+    /* A timed buff, not a permanent attack playstyle. */
+    attackCentric: false,
     onHitWhileActive: true,
     propagatesOnHit: true,
   },
@@ -842,6 +850,8 @@ add('nautilus', {
   w: {
     /** "Nautilus' Attacks deal an additional @DotDamageCalc@ magic damage" while shielded. */
     hits: [{ calc: 'DotDamageCalc', type: 'magic', appliesOnHit: true }],
+    /* A timed buff, not a permanent attack playstyle. */
+    attackCentric: false,
     onHitWhileActive: true,
     /** UNCONFIRMED: whether a bolt carries Titan's Wrath is unverified. */
     propagatesOnHit: false,

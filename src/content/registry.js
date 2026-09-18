@@ -33,7 +33,23 @@ export class Registry {
     this.dataset = dataset;
     this.items = new Map(ITEM_SPECS.map((s) => [s.id, s]));
     this.runes = new Map(RUNE_SPECS.map((s) => [s.id, s]));
-    this.abilities = new Map(ABILITY_SPECS.map((s) => [s.champion, s]));
+    /*
+     * Merged per slot, not keyed per champion.
+     *
+     * Keying by champion meant a second `add('gwen', ...)` anywhere in the spec
+     * files silently deleted the first: nine champions lost abilities that way
+     * in one sitting, Darius his Q and R, Blitzcrank his R, Gwen her Q and R,
+     * with nothing failing. Later declarations still win for the *same* slot,
+     * which is the documented override pattern, but a champion can now be
+     * described in more than one place without losing the rest of their kit.
+     */
+    this.abilities = new Map();
+    for (const spec of ABILITY_SPECS) {
+      const prev = this.abilities.get(spec.champion);
+      this.abilities.set(spec.champion, prev
+        ? { ...prev, ...spec, abilities: { ...prev.abilities, ...spec.abilities } }
+        : spec);
+    }
     this.warnings = [];
     this.#validate();
   }
