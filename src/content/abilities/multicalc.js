@@ -525,6 +525,58 @@ add('riven', {
   },
 });
 
+/*
+ * Abilities that critically strike. `canCrit` defaults to false, which is right
+ * for most spells and wrong for the handful built around the stat -- and those
+ * are exactly the champions a critical strike build is chosen for, so the
+ * omission understated the builds they are bought with.
+ */
+
+add('yasuo', {
+  q: {
+    /** Steel Tempest critically strikes; it is an attack in all but name. */
+    hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
+  },
+});
+
+add('yone', {
+  q: {
+    /** Mortal Steel, the same. */
+    hits: [{ calc: 'QDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
+  },
+});
+
+add('samira', {
+  r: {
+    /** "Each shot can also critically strike." */
+    hits: [{ calc: 'DamageCalc', type: 'physical', canCrit: true }],
+    notes: 'Inferno Trigger fires a barrage; DamageCalc is the per-shot figure.',
+  },
+});
+
+add('zeri', {
+  w: {
+    /** "expands into a laser that ... Critically Strikes". */
+    hits: [{
+      calc: 'TotalDamage', type: 'physical', canCrit: true,
+      alternatives: ['WallDamage'],
+    }],
+  },
+});
+
+add('tristana', {
+  e: {
+    /** Explosive Charge detonates for a critical strike. */
+    hits: [
+      {
+        calc: 'ActiveDamage', type: 'physical', canCrit: true,
+        alternatives: ['ActiveMaxDamage'],
+      },
+      { calc: 'PassiveDamage', type: 'magic' },
+    ],
+  },
+});
+
 /* The tail of the derived-spec audit. */
 
 add('alistar', {
@@ -1055,8 +1107,11 @@ add('xinzhao', {
 
 add('shaco', {
   q: {
-    /** "Shaco's next Attack while Invisible deals an additional..." -- one attack. */
-    hits: [{ calc: 'TotalDamage', type: 'physical', appliesOnHit: true }],
+    /*
+     * "Shaco's next Attack while Invisible deals an additional @TotalDamage@
+     * physical damage. If striking from behind, this Attack critically strikes."
+     */
+    hits: [{ calc: 'TotalDamage', type: 'physical', appliesOnHit: true, canCrit: true }],
     empowersNextAttack: true,
     notes: 'Deceive empowers a single attack out of stealth.',
   },
