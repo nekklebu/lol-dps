@@ -325,6 +325,114 @@ add('shen', {
   },
 });
 
+/* The tail of the derived-spec audit. */
+
+add('alistar', {
+  e: {
+    /** Trample: a total over its duration, plus a bonus on each attack during it. */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic' },
+      { calc: 'AttackBonusDamage', type: 'magic', appliesOnHit: true },
+    ],
+    onHitWhileActive: true,
+    /** UNCONFIRMED: whether a bolt carries Trample's attack bonus. */
+    propagatesOnHit: false,
+  },
+});
+
+add('udyr', {
+  r: {
+    /** Storm Stance: "@StormDamage@ magic damage per second" for BuffDuration, 4s. */
+    hits: [{ calc: 'StormDamage', type: 'magic', perSecondFor: 4 }],
+    notes: 'PercentHPBlast and PulseDamage are the awakened forms and are not modelled.',
+  },
+});
+
+add('shyvana', {
+  e: {
+    /*
+     * "dealing @Damage@ + @Calc_Max_Health_Damage@ Max health magic damage",
+     * then the ground burns for GroundLingerDuration, 2s.
+     */
+    hits: [
+      { calc: 'Damage', type: 'magic' },
+      { calc: 'Calc_Max_Health_Damage', type: 'magic' },
+      { calc: 'DamagePerSecond', type: 'magic', perSecondFor: 2 },
+    ],
+    notes: 'The dragon-form calculations belong to a form model that does not exist yet.',
+  },
+});
+
+add('kled', {
+  w: {
+    /** Violent Tendencies: "The fourth hit deals an additional @PercentDamage@". */
+    hits: [{ calc: 'PercentDamage', type: 'physical', appliesOnHit: true }],
+    everyNthAttack: 4,
+  },
+});
+
+add('zeri', {
+  e: {
+    /** Spark Surge empowers her shots for BuffDuration. */
+    hits: [{ calc: 'BonusDamageTotal', type: 'magic', appliesOnHit: true }],
+    onHitWhileActive: true,
+    /** UNCONFIRMED: Zeri's shots are their own mechanic. */
+    propagatesOnHit: false,
+  },
+});
+
+add('locke', {
+  e: {
+    /** Arrival damage, then a dash folded into the next attack. */
+    hits: [
+      { calc: 'OnHitDamage', type: 'magic' },
+      { calc: 'DashDamage', type: 'magic', appliesOnHit: true },
+    ],
+    empowersNextAttack: true,
+  },
+});
+
+add('camille', {
+  e: {
+    /** Hookshot is recast into a dash, so the cast lands twice. */
+    hits: [{ calc: 'TotalDamage', type: 'physical', instances: 2 }],
+  },
+});
+
+add('mel', {
+  e: {
+    /** Orb damage, then an area that burns for DoTDuration. */
+    hits: [
+      { calc: 'Damage', type: 'magic' },
+      { calc: 'AreaDamagePerSecond', type: 'magic', perSecondFor: 0.5 },
+    ],
+  },
+});
+
+add('swain', {
+  r: {
+    /*
+     * The drain is healing per second, not damage. What was missing is
+     * Demonflare, the recast explosion, which ships its own total.
+     */
+    hits: [
+      { calc: 'DamageCalc', type: 'magic' },
+      { calc: 'DemonflareDamageTotal', type: 'magic' },
+    ],
+  },
+});
+
+add('sona', {
+  q: {
+    /** Hymn hits two enemies and then empowers her next attack. */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic' },
+      { calc: 'TotalOnHitDamage', type: 'magic', appliesOnHit: true },
+    ],
+    notes: 'TotalStaccatoDamage is the Accelerando-empowered version of the on-hit.',
+  },
+});
+
 /* Abilities that land more than once from a single cast. */
 
 add('nunu', {
