@@ -298,6 +298,122 @@ add('malphite', {
  * these live.
  */
 
+/*
+ * True on-hit passives: damage that rides every attack while the ability is up.
+ * The derived path fired each of these once per cast, so an ability worth
+ * nineteen attacks in a ten second window was counted as one.
+ */
+
+add('udyr', {
+  q: {
+    /** "his Attacks deal @OnHitDamage@ physical damage On-Hit" in Claw Stance. */
+    hits: [{ calc: 'OnHitDamage', type: 'physical', appliesOnHit: true }],
+    onHitWhileActive: true,
+    propagatesOnHit: true,
+    notes: 'Claw Stance. The awakened bonuses are separate calculations and are not modelled.',
+  },
+});
+
+add('shyvana', {
+  q: {
+    /*
+     * "Passive: Shyvana's Attacks deal @Calc_Max_Health_Damage@ max Health
+     * magic damage On-Hit". The percentage basis comes from the tooltip text.
+     *
+     * `Calc_Damage` is the Q cleave and `Calc_Dragon_Form_Damage` the dragon
+     * version; both are left to the form handling, which does not exist yet --
+     * dragon form is a state, not a per-ability alternative.
+     */
+    hits: [{ calc: 'Calc_Max_Health_Damage', type: 'magic', appliesOnHit: true }],
+    onHitWhileActive: true,
+    propagatesOnHit: true,
+    notes: 'Dragon form is unmodelled; this is the human-form on-hit only.',
+  },
+});
+
+add('belveth', {
+  r: {
+    /** "Passive: Attacks deal an additional @FinalOnHitDamage@ true damage." */
+    hits: [{ calc: 'FinalOnHitDamage', type: 'true', appliesOnHit: true }],
+    onHitWhileActive: true,
+    propagatesOnHit: true,
+    notes: 'Endless Banquet stacks infinitely; the published figure is the per-attack value.',
+  },
+});
+
+add('viego', {
+  q: {
+    /*
+     * "Passive: Viego's Attacks deal an additional @TotalPercentHealthOnHit@
+     * current Health physical damage."
+     */
+    hits: [{ calc: 'TotalPercentHealthOnHit', type: 'physical', appliesOnHit: true }],
+    onHitWhileActive: true,
+    propagatesOnHit: true,
+    notes: 'The empowered second strike against a recently damaged target is not modelled.',
+  },
+});
+
+add('qiyana', {
+  w: {
+    /** "her Attacks deal an additional @OnHitDamage@ magic damage" while enchanted. */
+    hits: [{ calc: 'OnHitDamage', type: 'magic', appliesOnHit: true }],
+    onHitWhileActive: true,
+    propagatesOnHit: true,
+    notes: 'Element-dependent effects beyond the on-hit damage are not modelled.',
+  },
+});
+
+add('gwen', {
+  e: {
+    /** "Empowered Attacks gain @OnHitDamage@ magic damage On-Hit" for BuffDuration. */
+    hits: [{ calc: 'OnHitDamage', type: 'magic', appliesOnHit: true }],
+    onHitWhileActive: true,
+    propagatesOnHit: true,
+  },
+});
+
+add('nautilus', {
+  w: {
+    /** "Nautilus' Attacks deal an additional @DotDamageCalc@ magic damage" while shielded. */
+    hits: [{ calc: 'DotDamageCalc', type: 'magic', appliesOnHit: true }],
+    onHitWhileActive: true,
+    /** UNCONFIRMED: whether a bolt carries Titan's Wrath is unverified. */
+    propagatesOnHit: false,
+  },
+});
+
+add('fizz', {
+  w: {
+    /*
+     * "Passive: Fizz's Attacks cause his enemies to bleed, dealing @DoTDamage@
+     * magic damage over @BleedDuration@ seconds." The bleed refreshes rather
+     * than stacking, so its published total is counted once per attack.
+     */
+    hits: [{ calc: 'DoTDamage', type: 'magic' }],
+    onHitWhileActive: true,
+    /** UNCONFIRMED: a bleed applied by a bolt is unverified. */
+    propagatesOnHit: false,
+    notes: 'The active adds ActiveDamage and OnHitBuffDamage, which are not modelled.',
+  },
+});
+
+add('neeko', {
+  w: {
+    /** "Every 3rd Attack deals an additional @PassiveBonusDamageCalc@ magic damage." */
+    hits: [{ calc: 'PassiveBonusDamageCalc', type: 'magic', appliesOnHit: true }],
+    everyNthAttack: 3,
+  },
+});
+
+add('sett', {
+  q: {
+    /** "Sett's next two Attacks deal an additional @MaxHealthDamageCalc@..." */
+    hits: [{ calc: 'MaxHealthDamageCalc', type: 'physical', instances: 2, appliesOnHit: true }],
+    empowersNextAttack: true,
+  },
+});
+
 add('kayle', {
   e: {
     /*
