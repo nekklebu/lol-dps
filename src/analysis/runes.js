@@ -163,7 +163,18 @@ function bestPageForPair(ctx, primary, secondary) {
   };
 
   // Primary: keystone, then one rune from each minor row.
-  pickBest(byTree.get(primary).rows.get(KEYSTONE_ROW) ?? [], { row: KEYSTONE_ROW });
+  const keystones = byTree.get(primary).rows.get(KEYSTONE_ROW) ?? [];
+  if (ctx.lockKeystone) {
+    // Another tree's keystone is not a legal page, so that pairing is skipped.
+    if (!keystones.includes(ctx.lockKeystone)) return null;
+    chosen.push(ctx.lockKeystone);
+    slotPools.push(keystones);
+    // Keep the row ledger aligned: every other slot indexes into it, and a
+    // missing entry shifted the secondary rows and produced illegal pages.
+    slotRows.push(KEYSTONE_ROW);
+  } else {
+    pickBest(keystones, { row: KEYSTONE_ROW });
+  }
   for (const row of MINOR_ROWS) pickBest(byTree.get(primary).rows.get(row) ?? [], { row });
 
   // Secondary: two runes from two different minor rows, never a keystone.
@@ -240,6 +251,13 @@ function bestPageForPair(ctx, primary, secondary) {
      */
     let current = score([...chosen, ...shards]);
     for (let i = 0; i < chosen.length; i++) {
+      /*
+       * Slot 0 is the keystone. When it is locked the page is being built
+       * *around* it -- that is the whole point of ranking keystones -- so this
+       * pass must not swap it back to the unconstrained optimum, which is what
+       * made every keystone return the same page and the same score.
+       */
+      if (ctx.lockKeystone && i === 0) continue;
       /*
        * A secondary slot ranges over all three minor rows, not merely the row
        * it happens to hold. Which two rows the secondary uses was decided
@@ -329,17 +347,47 @@ export function optimizeRunePage(p) {
   const ctx = {
     engine, champion, target, items, level, duration, rotation,
     obj, baseline, modelled, index, config,
+    /*
+     * Force a keystone and build the best legal page around it. Ranking
+     * keystones honestly requires that: a keystone is only as good as the page
+     * it can be played in, so they are compared as whole pages rather than one
+     * rune swapped into somebody else's tree.
+     */
+    lockKeystone: p.lockKeystone ?? null,
   };
 
   const trees = [...index.byTree.keys()];
+
+  /*
+   * Every keystone gets its own page, and the best page wins.
+   *
+   * The keystone used to be picked greedily first, against a page that did not
+   * exist yet, and the refinement pass could not escape that choice because
+   * moving the keystone alone makes the page worse before it makes it better.
+   * Building each page *around* a fixed keystone finds pages the greedy search
+   * could not reach: on Kled it turned up a Press the Attack page worth 1,761
+   * against the 1,737 the unconstrained search settled for.
+   *
+   * It costs roughly three times the evaluations, which a search already
+   * measured in seconds can afford.
+   */
+  const candidates = ctx.lockKeystone ? [ctx.lockKeystone] : [...index.placement]
+    .filter(([, places]) => places.some((pl) => pl.row === KEYSTONE_ROW))
+    .map(([id]) => id)
+    .filter((id) => modelled.has(id));
+
   let best = null;
-  for (const primary of trees) {
-    for (const secondary of trees) {
-      if (primary === secondary) continue;
-      const page = bestPageForPair(ctx, primary, secondary);
-      if (!best || page.score > best.score) best = page;
+  for (const keystone of candidates) {
+    for (const primary of trees) {
+      for (const secondary of trees) {
+        if (primary === secondary) continue;
+        const page = bestPageForPair({ ...ctx, lockKeystone: keystone }, primary, secondary);
+        if (page && (!best || page.score > best.score)) best = page;
+      }
     }
   }
+
+  if (!best) return null;
 
   const metrics = evaluateBuild(build(best.runes), target, { duration, rotation, registry });
 
