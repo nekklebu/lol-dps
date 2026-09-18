@@ -18,8 +18,12 @@
  * number, which is what recommendations are scored on.
  */
 
+import { isSustainedAttacker } from '../content/abilities/attack-pattern.js';
+
 /** Melee champions have to close distance; ranged ones do not. */
 const MELEE_RANGE = 300;
+
+/* eslint-disable-next-line import/order */
 
 /**
  * Bounds. A champion never attacks literally never (they still weave autos
@@ -40,6 +44,14 @@ const CEILING = 0.95;
  * marksmen.
  */
 export function isAttackCentric(unit) {
+  /*
+   * Declared, not inferred. "Does any ability add damage to attacks" is true of
+   * Kog'Maw and equally true of Vel'Koz, and reading it as an attack playstyle
+   * gave forty-four champions a marksman's uptime -- Nunu, whose kit is 88%
+   * magic, among them. See `attack-pattern.js` for the signals that were tried.
+   */
+  if (isSustainedAttacker(unit.champion.alias)) return true;
+
   const spec = unit.registry?.abilities?.get(unit.champion.alias);
   if (spec && Object.values(spec.abilities ?? {}).some(
     /*
@@ -50,7 +62,11 @@ export function isAttackCentric(unit) {
      * `attackCentric: false`; a permanent on-hit passive says nothing and
      * counts.
      */
-    (a) => a.attackCentric !== false && (a.onHitWhileActive || a.everyNthAttack),
+    /*
+     * A spec may still opt in explicitly, for a champion whose kit makes the
+     * case on its own. Merely having an on-hit ability does not.
+     */
+    (a) => a.attackCentric === true,
   )) return true;
 
   return false;
