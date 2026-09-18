@@ -351,16 +351,37 @@ export function potentialDamage(unit, target, opts = {}) {
     // can emit several differently-named sources, and "Yunara P" tells a reader
     // far less than "Vow of the First Lands".
     const byKey = new Map();
+    const fired = new Map();
     for (const a of timings) {
+      /*
+       * Guinsoo's "applies On-Hit effects twice" on every third attack. The
+       * simulation applied it and the ceiling did not, so on a Guinsoo build
+       * the simulated damage climbed above the ceiling that is supposed to
+       * bound it -- Kled's realised DPS came out 1,704 against a ceiling of
+       * 1,657. Rune procs are on-*attack* triggers rather than on-hit effects
+       * and are excluded here exactly as they are in the simulation.
+       */
+      let multiplier = 1;
+      for (const other of unit.effects) {
+        if (!other.onHitMultiplier) continue;
+        multiplier = Math.max(multiplier, other.onHitMultiplier({
+          unit, target, attackIndex: a.index, time: a.time,
+        }));
+      }
+      const repeats = e.source?.startsWith('item:') ? multiplier : 1;
+
       const out = e.onHit({
         unit, target, time: a.time, attackIndex: a.index, ceiling: true,
       }) ?? [];
       for (const d of out) {
         const key = `${d.source ?? e.name}|${d.type}|${d.extraTargetsOnly ? 'aoe' : 'st'}`;
-        if (!ready(key, a.time, d.internalCooldown)) continue;
-        const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, a.time) * a.weight;
-        if (!(v > 0)) continue;
-        byKey.set(key, (byKey.get(key) ?? 0) + v);
+        for (let i = 0; i < repeats; i++) {
+          if (!ready(key, a.time, d.internalCooldown)) break;
+          const v = deal(d.amount, d.type, d.canCrit, d.source ?? e.name, a.time) * a.weight;
+          if (!(v > 0)) continue;
+          byKey.set(key, (byKey.get(key) ?? 0) + v);
+          fired.set(key, (fired.get(key) ?? 0) + a.weight);
+        }
       }
     }
     /*
@@ -391,7 +412,13 @@ export function potentialDamage(unit, target, opts = {}) {
       if (scope !== 'aoe') singleTarget += sum;
       total += sum * (aoe ? hitTargets : 1);
       rows.push({
-        source, type, instances: attacks,
+        /*
+         * How many times this effect actually landed, not how many attacks
+         * there were. The attack count was reported regardless of gating, so a
+         * proc on a six-attack charge and one on every swing both read the
+         * same, and the figure said nothing about either.
+         */
+        source, type, instances: fired.get(key) ?? 0,
         singleTarget: sum, total: sum * (aoe ? hitTargets : 1),
         targets: aoe ? hitTargets : 1,
         aoeKind: hitTargets > 1 ? 'splash' : 'single',

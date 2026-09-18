@@ -773,3 +773,41 @@ test('declaring a champion twice never deletes the rest of their kit', async () 
   }
   assert.deepEqual(lost, [], `hand specs that no longer reach the engine: ${lost.join(', ')}`);
 });
+
+test("Guinsoo's doubling reaches the ceiling, not only the simulation", () => {
+  /*
+   * "Applies On-Hit effects twice" on every third attack was applied in the
+   * simulation and not in the ceiling, so on a Guinsoo build the simulated
+   * damage climbed above the bound that is supposed to contain it: Kled's
+   * realised DPS came out 1,704 against a ceiling of 1,657. A ceiling violation
+   * is structurally impossible, which makes it a reliable signal that the two
+   * paths have drifted -- this is the third time it has caught one.
+   */
+  const itemId = (name) => Object.values(engine.dataset.items)
+    .filter((i) => i.name === name && i.id < 100000)
+    .sort((a, b) => a.id - b.id)[0].id;
+  const target = engine.target({ health: 2400, armor: 180, magicResist: 110, immortal: true });
+  const items = ['Blade of The Ruined King', 'Yun Tal Wildarrows', 'Terminus',
+    "Guinsoo's Rageblade", 'Stormrazor', "Spellslinger's Shoes"].map(itemId);
+
+  const over = [];
+  for (const champion of Object.keys(engine.dataset.champions)) {
+    let m;
+    try { m = evaluateBuild(engine.build({ champion, level: 18, items }), target,
+      { duration: 10, registry: engine.registry }); } catch { continue; }
+    if (m.realisedDps > m.potentialDps + 1e-6) {
+      over.push(`${champion}: ${m.realisedDps.toFixed(0)} > ${m.potentialDps.toFixed(0)}`);
+    }
+  }
+  assert.deepEqual(over, [], over.join('; '));
+
+  // And an on-hit effect reports how often it actually landed, not the attack
+  // count -- which used to be reported regardless of any gating at all.
+  const rows = evaluateBuild(engine.build({ champion: 'kled', level: 18, items }), target,
+    { duration: 10, registry: engine.registry }).potentialBreakdown;
+  const bolt = rows.find((r) => r.source === 'Bolt');
+  const mist = rows.find((r) => r.source === "Mist's Edge");
+  assert.ok(bolt && mist, 'both on-hit effects should appear');
+  assert.ok(bolt.instances < mist.instances / 2,
+    `an energized proc fires far less often than an on-hit: ${bolt.instances} vs ${mist.instances}`);
+});
