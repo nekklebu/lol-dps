@@ -138,7 +138,18 @@ export function potentialDamage(unit, target, opts = {}) {
     const cd = unit.cooldownOf(slot);
     // How many casts fit: cooldown, mana and whether the published cooldown is
     // real at all. See `Unit.castsInWindow` for why each limit is there.
-    const casts = attackDriven ? 0 : unit.castsInWindow(slot, { duration });
+    /*
+     * A toggle is entered once and then runs; its published cooldown is the
+     * lockout between flicking it, not a rate. Read literally the three in the
+     * game disagreed wildly: Amumu's Despair ticked eleven times in ten
+     * seconds, Karthus's Defile twenty-one, and Singed's poison trail once,
+     * because its cooldown is zero and zero reads as "no repeat". They declare
+     * `perSecondFor: Infinity` and the window clamps them instead.
+     */
+    const sustained = spec.hits.some((h) => h.perSecondFor === Infinity);
+    const casts = attackDriven ? 0
+      : sustained ? 1
+        : unit.castsInWindow(slot, { duration });
 
     const targets = aoe ? expectedTargets(spell.aoe, opts) : 1;
 
@@ -169,12 +180,28 @@ export function potentialDamage(unit, target, opts = {}) {
       const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true });
       if (!value) continue;
       slotDealt = true;
-      const weightTotal = castTimes.reduce((n, c) => n + c.weight, 0);
-      const instances = (hit.instances ?? 1) * weightTotal;
+      /*
+       * A hit that ticks once a second for a published duration, rather than
+       * landing once. Riot writes these as "@Calc@ magic damage per second",
+       * and the derived path counted a single tick -- Cassiopeia's Miasma was a
+       * fifth of itself, Aurelion Sol's black hole a fifth, Karthus's Defile a
+       * tenth.
+       *
+       * The count cannot be a fixed number on the spec, because several outlast
+       * the window they are measured in: Renekton's ultimate runs fifteen
+       * seconds and a ten second window holds ten of its ticks, not fifteen. A
+       * toggle declares `Infinity` and is clamped the same way.
+       */
+      const ticksFor = (at) => (hit.perSecondFor
+        ? Math.max(0, Math.min(hit.perSecondFor, duration - at))
+        : (hit.instances ?? 1));
+
+      const weightTotal = castTimes.reduce((n, c) => n + c.weight * ticksFor(c.time), 0);
+      const instances = weightTotal;
       const label = slotLabel;
       let st = 0;
       for (const c of castTimes) {
-        st += deal(value, hit.type, hit.canCrit, label, c.time) * (hit.instances ?? 1) * c.weight;
+        st += deal(value, hit.type, hit.canCrit, label, c.time) * ticksFor(c.time) * c.weight;
       }
       /*
        * Runaan's bolts "apply on-hit effects", so a kit's own on-hit damage

@@ -304,6 +304,69 @@ add('malphite', {
  * nineteen attacks in a ten second window was counted as one.
  */
 
+/*
+ * Damage written as "per second". Each declares how long it runs and the window
+ * clamps it, so an ability that outlasts the measurement contributes only the
+ * ticks that fit.
+ */
+
+add('karthus', {
+  e: {
+    /** Toggle: "@TotalDPS@ magic damage per second to nearby enemies". */
+    hits: [{ calc: 'TotalDPS', type: 'magic', perSecondFor: Infinity }],
+    notes: 'Defile is a toggle; its 0.5s cooldown is the lockout, not a tick rate.',
+  },
+});
+
+add('singed', {
+  q: {
+    /** Toggle: "@DamagePerSecond@ magic damage per second" from the trail. */
+    hits: [{ calc: 'DamagePerSecond', type: 'magic', perSecondFor: Infinity }],
+    notes: 'Poison Trail ships a zero cooldown, which read as a single tick.',
+  },
+});
+
+add('amumu', {
+  w: {
+    /** Toggle: "@BaseDamage@ plus @TotalHealthDamage@% max Health ... every second". */
+    hits: [{ calc: 'TotalHealthDamage', type: 'magic', perSecondFor: Infinity }],
+    notes: 'BaseDamage is a flat component with no published calculation.',
+  },
+});
+
+add('renekton', {
+  r: {
+    /** "@TotalDamagePerSecond@" for BuffDuration, 15s -- longer than most windows. */
+    hits: [{ calc: 'TotalDamagePerSecond', type: 'magic', perSecondFor: 15 }],
+  },
+});
+
+add('rumble', {
+  r: {
+    /** Burning trail lasts TrailDuration, 4.5s. */
+    hits: [{ calc: 'DamagePerSecond', type: 'magic', perSecondFor: 4.5 }],
+  },
+});
+
+add('aurelionsol', {
+  q: {
+    /** Breath channels for MaxChannelDuration, 3.25s. */
+    hits: [{ calc: 'DamagePerSecond', type: 'magic', perSecondFor: 3.25 }],
+    notes: 'BurstDamage and the true-damage bonus at full stacks are not modelled.',
+  },
+  e: {
+    /** Black hole runs for Duration, 5s. */
+    hits: [{ calc: 'DamagePerSecond', type: 'magic', perSecondFor: 5 }],
+  },
+});
+
+add('fiddlesticks', {
+  w: {
+    /** "magic damage per second for 2 seconds", DrainDuration. */
+    hits: [{ calc: 'DrainDamageCalc', type: 'magic', perSecondFor: 2 }],
+  },
+});
+
 add('udyr', {
   q: {
     /** "his Attacks deal @OnHitDamage@ physical damage On-Hit" in Claw Stance. */

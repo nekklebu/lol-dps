@@ -92,6 +92,12 @@ export function defineAbilities(spec) {
  * @property {boolean} [appliesOnHit]  triggers on-hit effects
  * @property {number}  [onHitEffectiveness] partial on-hit, e.g. 0.5
  * @property {string}  [type]          override the auto-derived damage type
+ * @property {number}  [perSecondFor]
+ *   Seconds this hit ticks for, once a second, instead of landing once. Riot
+ *   writes these as "@Calc@ magic damage per second" with the duration beside
+ *   them. Clamped to whatever is left of the measurement window, so an ability
+ *   that outlasts the window contributes only the ticks that fit; a toggle
+ *   declares `Infinity`.
  * @property {object}  [dot]           { duration, ticks }
  * @property {string}  [label]
  * @property {'maxHealth'|'currentHealth'|'missingHealth'} [percentOf]
