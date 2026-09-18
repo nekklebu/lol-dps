@@ -1051,8 +1051,16 @@ add('shyvana', {
 
 add('kled', {
   w: {
-    /** Violent Tendencies: "The fourth hit deals an additional @PercentDamage@". */
-    hits: [{ calc: 'PercentDamage', type: 'physical', appliesOnHit: true }],
+    /*
+     * "The fourth hit deals an additional @BaseFlatDamage@ plus
+     * @PercentDamage@ max Health physical damage." `PercentDamage` is a
+     * calculation and was counted; `BaseFlatDamage` is a data value -- 70 at
+     * rank 5 -- and was not.
+     */
+    hits: [
+      { calc: 'PercentDamage', type: 'physical', appliesOnHit: true },
+      { dataValue: 'BaseFlatDamage', type: 'physical' },
+    ],
     everyNthAttack: 4,
   },
 });
