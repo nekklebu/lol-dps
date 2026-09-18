@@ -616,10 +616,15 @@ add('warwick', {
 });
 add('jax', {
   e: {
-    /** Counter Strike adds 4% maximum health. */
+    /*
+     * Counter Strike's damage rises with how long it is held, and Riot ships
+     * both halves as calculations at full charge. `MaxPercentHealthDamage` is
+     * the same component as the `PercentHealthDamage` data value, so taking
+     * both would count the maximum-health half twice.
+     */
     hits: [
-      { calc: 'TotalDamage', type: 'magic' },
-      { dataValue: 'PercentHealthDamage', type: 'magic' },
+      { calc: 'TotalDamage', type: 'magic', alternatives: ['MaxDamage'] },
+      { calc: 'MaxPercentHealthDamage', type: 'magic' },
     ],
   },
 });
@@ -860,6 +865,146 @@ add('evelynn', {
       { calc: 'MissileDamage', type: 'magic' },
       { calc: 'TotalBonusDamage', type: 'magic', instances: 3 },
     ],
+  },
+});
+
+/*
+ * Abilities with two damage components that both land on one target. The
+ * derived path takes the first and drops the second, so each of these was
+ * missing a half.
+ */
+add('monkeyking', {
+  r: {
+    /** Cyclone deals @TotalDamageTT@ plus @PercentHPDamageTT@ max Health physical damage over its duration. */
+    hits: [
+      { calc: 'TotalDamageTT', type: 'physical' },
+      { calc: 'PercentHPDamageTT', type: 'physical' },
+    ],
+  },
+});
+add('fizz', {
+  q: {
+    /** Urchin Strike is "@TotalDamage@ physical damage plus @QDamage@ magic damage" -- both halves, and one of them was missing. */
+    hits: [
+      { calc: 'TotalDamage', type: 'physical' },
+      { calc: 'QDamage', type: 'magic' },
+    ],
+  },
+});
+add('sejuani', {
+  w: {
+    /** Winter's Wrath swings, "then lashes out again". */
+    hits: [
+      { calc: 'FirstHitDamageTooltip', type: 'physical' },
+      { calc: 'SecondHitDamageTooltip', type: 'physical' },
+    ],
+  },
+});
+add('viego', {
+  r: {
+    /** Heartbreaker is "@TotalDamage@ + @TotalPercentHealth@". */
+    hits: [
+      { calc: 'TotalDamage', type: 'physical' },
+      { calc: 'TotalPercentHealth', type: 'physical' },
+    ],
+  },
+});
+add('kled', {
+  q: {
+    /** Beartrap on a Rope hits on the throw and again on the yank. */
+    hits: [
+      { calc: 'TotalDamage', type: 'physical' },
+      { calc: 'TotalYankDamage', type: 'physical' },
+    ],
+  },
+});
+add('locke', {
+  q: {
+    /** Soul Nails deal the missile damage and the nails themselves. */
+    hits: [
+      { calc: 'MissileDamage', type: 'magic' },
+      { calc: 'NailDamage', type: 'magic' },
+    ],
+  },
+});
+add('zaahen', {
+  w: {
+    /** Stabs, "then Pulls them toward him, dealing @SecondaryDamage@". */
+    hits: [
+      { calc: 'InitialDamage', type: 'physical' },
+      { calc: 'SecondaryDamage', type: 'physical' },
+    ],
+  },
+});
+add('graves', {
+  q: {
+    /** The powder round detonates "along the travel path again", so a target in the path takes both. */
+    hits: [
+      { calc: 'TotalDamage', type: 'physical' },
+      { calc: 'TotalDetonationDamage', type: 'physical' },
+    ],
+  },
+});
+add('malzahar', {
+  r: {
+    /** Nether Grasp suppresses for its own damage and leaves a zone dealing maximum-health damage on top. */
+    hits: [
+      { calc: 'TotalDamageTooltip', type: 'magic' },
+      { calc: 'ZoneDamageTooltip', type: 'magic' },
+    ],
+  },
+});
+add('sett', {
+  w: {
+    /** Haymaker's stored Grit is converted into true damage beside the base figure. */
+    hits: [
+      { calc: 'DamageCalc', type: 'true' },
+      { calc: 'DamageConversion', type: 'true' },
+    ],
+  },
+});
+/*
+ * Left dropped, deliberately:
+ *
+ *   Zed Q `PassThroughDamage` and Nautilus R `SecondaryTargetDamage` are the
+ *   reduced figures for *other* enemies, which a single-target ceiling should
+ *   not add to the primary.
+ *   Sejuani R `MinorDamageTooltip` is the uncharged minimum; the spec already
+ *   uses the charged figure.
+ *   Syndra W `TOOLTIPONLYPassiveBonusPercent` says in its own name that it is a
+ *   display value.
+ *   Shaco R `AoEDamage` belongs to the clone's attacks, which are a unit this
+ *   model does not simulate.
+ *   Yasuo E `BonusDamagePerStack` accrues across casts within a window, and how
+ *   many stacks a ceiling should assume is a judgement rather than a reading.
+ */
+
+add('twitch', {
+  e: {
+    /*
+     * "plus an additional @PhysicalDamagePerStack@ physical damage and
+     * @MagicDamagePerStack@ magical damage per stack of Deadly Venom."
+     * At full stacks that is `MaxPhysicalDamage` and `MaxMagicDamage`; only
+     * the physical half was counted.
+     */
+    hits: [
+      { calc: 'MaxPhysicalDamage', type: 'physical' },
+      { calc: 'MaxMagicDamage', type: 'magic' },
+    ],
+  },
+});
+
+add('nasus', {
+  e: {
+    /*
+     * "dealing @InitialDamage@ magic damage. Enemies in the area ... take
+     * @TotalDotDamage@ magic damage over @Duration@ seconds." Spirit Fire was
+     * counted as its initial hit alone, which is the smaller half.
+     */
+    hits: [{ calc: 'InitialDamage', type: 'magic' }],
+    notes: 'TotalDotDamage is NOT added: it evaluates to exactly InitialDamage '
+         + 'at every rank, which reads as an extraction alias rather than two '
+         + 'genuine halves. Counting both would double Spirit Fire on a guess.',
   },
 });
 
