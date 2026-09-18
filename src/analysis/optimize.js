@@ -333,6 +333,8 @@ export function optimizeBuild(p) {
     champion: dataset.champions[champion].name,
     baseline,
     best: best.metrics,
+    /** This build's score on its own objective, so callers can compare two. */
+    score: scoreOf(best.metrics),
     items: best.items,
     itemNames: best.items.map((id) => dataset.items[id].name),
     path,
@@ -440,29 +442,52 @@ export function optimizeRunes(p) {
  * build path on top of them.
  */
 export function recommend(p) {
-  let runePass = optimizeRunes(p);
-  let buildPass = optimizeBuild({ ...p, runes: runePass.runes });
+  /*
+   * Runes and items depend on each other, so the two passes run until they stop
+   * changing rather than in a fixed order.
+   *
+   * The old sequence was runes, then items, then boots, then runes again --
+   * which meant the boots were chosen under one rune page and kept after the
+   * page changed. Nothing ever checked whether a different boot suited the
+   * final page, and on a build against the attack speed cap that is the whole
+   * decision: either the keystone supplies the attack speed and the boots spend
+   * on penetration, or the boots supply it and the keystone spends on damage.
+   * Both reach the cap, and they finish within a fraction of a percent of each
+   * other, so which one is found should not depend on which pass ran first.
+   *
+   * Re-running the build pass re-runs its boots pass with it, so every boot is
+   * always chosen under the page it will actually be played with. It settles in
+   * one or two rounds; the cap is there so a tie can never cycle.
+   */
+  const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  const objective = OBJECTIVES[p.objective ?? 'damage'] ?? OBJECTIVES.damage;
+  const scoreBuild = (b) => objective.score(b.best, b.baseline);
+
+  let runes = optimizeRunes(p);
+  let build = optimizeBuild({ ...p, runes: runes.runes });
 
   /*
-   * The first page is chosen for a build that does not exist yet -- whatever
-   * items the caller passed, usually none -- so it is picked for a level 18
-   * champion holding nothing. Which keystone is best depends heavily on the
-   * finished build: an attack speed page and a burst page want different
-   * things, and the gap was invisible while the scorer was inert and returned
-   * the same page for every objective anyway.
+   * Keep the best pair seen, not the last one.
    *
-   * So the page is chosen again against the build it produced, and the build
-   * re-run if that changed anything. One extra round is enough in practice;
-   * the pair settles rather than oscillating, and the guard below stops it
-   * either way.
+   * Each pass improves its own half against the other half held still, which
+   * does not guarantee the pair improves: re-picking the page for one build and
+   * then the build for that page can land lower than where it started. On
+   * Yunara it did, by 21 realised DPS. Rounds are proposals; this is the
+   * scoreboard.
    */
-  const refined = optimizeRunes({ ...p, items: buildPass.items });
-  const same = refined.runes.length === runePass.runes.length
-    && refined.runes.every((id, i) => id === runePass.runes[i]);
-  if (!same) {
-    runePass = refined;
-    buildPass = optimizeBuild({ ...p, runes: runePass.runes });
+  let best = { runes, build };
+  for (let round = 0; round < 3; round++) {
+    const nextRunes = optimizeRunes({ ...p, items: build.items });
+    if (same(nextRunes.runes, runes.runes)) break;
+    runes = nextRunes;
+
+    const nextBuild = optimizeBuild({ ...p, runes: runes.runes });
+    const settled = same(nextBuild.items, build.items);
+    build = nextBuild;
+    if (scoreBuild(build) > scoreBuild(best.build)) best = { runes, build };
+    if (settled) break;
   }
 
-  return { runes: runePass, build: buildPass };
+  return best;
 }
+
