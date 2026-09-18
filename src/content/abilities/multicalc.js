@@ -414,6 +414,117 @@ add('kayn', {
   },
 });
 
+add('hwei', {
+  /*
+   * Hwei casts one of three subjects per slot, so they are alternatives: the
+   * ceiling takes the strongest rather than adding all three, which is what
+   * `alternatives` means and what a champion who picks one of them does. The
+   * derived path took whichever calculation came first and dropped the rest.
+   */
+  q: {
+    hits: [{
+      calc: 'Tooltip_QQDamage', type: 'magic',
+      alternatives: ['Tooltip_QWDamage', 'Tooltip_QEDamage'],
+    }],
+    notes: 'Devastating Fire, Severing Bolt, Molten Fissure. The bonus halves '
+         + 'against isolated targets are separate calculations.',
+  },
+  w: {
+    /** Stirring Lights: "Hwei's Attacks ... deal @Tooltip_WEOnHitDamage@". */
+    hits: [{ calc: 'Tooltip_WEOnHitDamage', type: 'magic', appliesOnHit: true }],
+    onHitWhileActive: true,
+    /** A painted buff with a duration, not an attack playstyle. */
+    attackCentric: false,
+    /** UNCONFIRMED: whether a bolt carries a Stirring Lights charge. */
+    propagatesOnHit: false,
+  },
+  e: {
+    hits: [{
+      calc: 'Tooltip_EQDamage', type: 'magic',
+      alternatives: ['Tooltip_EWDamage', 'Tooltip_EEDamage'],
+    }],
+    notes: 'Grim Visage, Gaze of the Abyss, Crushing Maw.',
+  },
+  r: {
+    /** "@DamageOverTime@ magic damage per second" for Duration, then a shatter. */
+    hits: [
+      { calc: 'DamageOverTime', type: 'magic', perSecondFor: 3 },
+      { calc: 'Damage', type: 'magic' },
+    ],
+  },
+});
+
+/*
+ * Spells that publish a total and had it ignored. The derived path takes the
+ * first damage calculation, which for these is one knife, one bolt or one
+ * explosion out of a barrage.
+ */
+
+add('katarina', {
+  r: {
+    /*
+     * "Each knife deals @DamageCalc@ magic and @ADDamageCalc@ physical ...
+     * Total over @Duration@ seconds: @TotalDamageCalc@ and @TotalADDamageCalc@."
+     * Death Lotus was being counted as a single knife.
+     */
+    hits: [
+      { calc: 'TotalDamageCalc', type: 'magic' },
+      { calc: 'TotalADDamageCalc', type: 'physical' },
+    ],
+  },
+});
+
+add('swain', {
+  q: {
+    /*
+     * "5 eldritch bolts, dealing @InitialDamage@ plus @ExtraBoltDamage@ per
+     * bolt past the first (max @MaxDamage@)". Every bolt lands on a single
+     * target, which is the maximum.
+     */
+    hits: [{ calc: 'MaxDamage', type: 'magic' }],
+    notes: 'MaxDamage is all five bolts on one target.',
+  },
+});
+
+add('mel', {
+  q: {
+    /** "adding up to @AllDamageHit@ magic damage total" for the whole barrage. */
+    hits: [{ calc: 'AllDamageHit', type: 'magic' }],
+    notes: 'TotalExplosionDamage is one explosion of the barrage.',
+  },
+});
+
+add('naafiri', {
+  q: {
+    /*
+     * First cast, the bleed it inflicts, and the Recast -- which hits harder
+     * against an already-bleeding target, so the two second-cast magnitudes are
+     * alternatives rather than both.
+     */
+    hits: [
+      { calc: 'TotalDamageFirstCast', type: 'physical' },
+      { calc: 'TotalBleedDamage', type: 'physical' },
+      {
+        calc: 'TotalMinDamageSecondCast', type: 'physical',
+        alternatives: ['TotalMaxDamageSecondCast'],
+      },
+    ],
+  },
+});
+
+add('riven', {
+  r: {
+    /*
+     * "a wind slash that deals between @MinDamage@ and @MaxDamage@, based on
+     * the target's missing health". BonusAD is a stat, not a damage figure.
+     */
+    hits: [{
+      calc: 'MinDamage', maxCalc: 'MaxDamage', lerpBy: 'missingHealth',
+      type: 'physical',
+    }],
+  },
+});
+
 /* The tail of the derived-spec audit. */
 
 add('alistar', {
