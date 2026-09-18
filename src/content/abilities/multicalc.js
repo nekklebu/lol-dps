@@ -289,6 +289,88 @@ add('malphite', {
   },
 });
 
+/*
+ * Abilities the derived path reads as a single cast when Riot's own text says
+ * otherwise. The derived fallback takes the first damage calculation and fires
+ * it once, which is right for a nuke and wrong for every on-hit passive, every
+ * toggle that burns per second, and every ability that empowers several
+ * attacks. It undercounts ability-power kits hardest, because that is where
+ * these live.
+ */
+
+add('kayle', {
+  e: {
+    /*
+     * "Passive: Attacks deal an additional @EPassiveTotalDamage@ magic damage."
+     * Starfire Spellblade is the whole reason a Kayle buys ability power, and
+     * it was landing once per cast instead of once per attack.
+     */
+    hits: [{ calc: 'EPassiveTotalDamage', type: 'magic', appliesOnHit: true }],
+    onHitWhileActive: true,
+    propagatesOnHit: true,
+    notes: 'The active adds a ranged missing-health hit that is not modelled.',
+  },
+});
+
+add('teemo', {
+  e: {
+    /*
+     * "Attacks apply poison On-Hit, dealing @ImpactCalculatedDamage@ plus
+     * @TotalDotDamage@ over @PoisonDuration@ seconds." Both halves ride every
+     * attack; the poison refreshes rather than stacking, so the damage over
+     * time is counted once per attack at its published total.
+     */
+    hits: [
+      { calc: 'ImpactCalculatedDamage', type: 'magic', appliesOnHit: true },
+      { calc: 'TotalDotDamage', type: 'magic' },
+    ],
+    onHitWhileActive: true,
+    propagatesOnHit: true,
+    notes: 'PoisonDuration is 4s at every rank; TotalDotDamage is the full tick total.',
+  },
+});
+
+add('twistedfate', {
+  e: {
+    /** "every 4th Attack deals an additional @BonusDamage@ magic damage". */
+    hits: [{ calc: 'BonusDamage', type: 'magic', appliesOnHit: true }],
+    everyNthAttack: 4,
+    notes: 'Stacked Deck also grants attack speed, which the stat block carries.',
+  },
+});
+
+add('xinzhao', {
+  q: {
+    /*
+     * "Xin Zhao's next 3 Attacks deal an additional @BonusDamage@ physical
+     * damage." Three attacks per cast, not one.
+     */
+    hits: [{ calc: 'BonusDamage', type: 'physical', instances: 3, appliesOnHit: true }],
+    empowersNextAttack: true,
+    notes: 'Three Talon Strike empowers three attacks and refunds cooldowns.',
+  },
+});
+
+add('shaco', {
+  q: {
+    /** "Shaco's next Attack while Invisible deals an additional..." -- one attack. */
+    hits: [{ calc: 'TotalDamage', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+    notes: 'Deceive empowers a single attack out of stealth.',
+  },
+});
+
+add('cassiopeia', {
+  w: {
+    /*
+     * "@DamagePerSecond@ magic damage per second" for `CloudDuration`, five
+     * seconds at every rank. Counted once, Miasma was a fifth of itself.
+     */
+    hits: [{ calc: 'DamagePerSecond', type: 'magic', instances: 5 }],
+    notes: 'CloudDuration is 5s at every rank.',
+  },
+});
+
 add('ahri', {
   q: {
     /*
