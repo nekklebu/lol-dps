@@ -704,11 +704,17 @@ add('kalista', {
 });
 add('zaahen', {
   e: {
-    /** Adds 6% maximum health. */
+    /*
+     * "dealing @BaseDamageCalc@ physical damage to nearby enemies. Enemies at
+     * the edge take @BonusDamageCalc@ physical damage +@PercentHPDamage*100@%
+     * of their maximum Health as magic damage instead."
+     *
+     * The edge replaces the centre rather than adding to it, and its health
+     * component is magic, not physical.
+     */
     hits: [
-      { calc: 'BaseDamageCalc', type: 'physical' },
-      { calc: 'BonusDamageCalc', type: 'physical' },
-      { dataValue: 'PercentHPDamage', type: 'physical' },
+      { calc: 'BaseDamageCalc', type: 'physical', alternatives: ['BonusDamageCalc'] },
+      { dataValue: 'PercentHPDamage', type: 'magic' },
     ],
   },
 });
@@ -738,6 +744,125 @@ add('sion', {
     ],
   },
 });
+/*
+ * Empowered and charged variants, declared as alternatives.
+ *
+ * Potential damage is defined as the ceiling with its conditions met, and
+ * `alternatives` is evaluated only at the ceiling -- the simulation still takes
+ * the base figure. The derived path took the first calculation and dropped
+ * these, so every one of these abilities was counted at its floor.
+ */
+add('shaco', {
+  e: {
+    /** Two-Shiv Poison executes below a health threshold. */
+    hits: [{ calc: 'TotalDamage', type: 'magic', alternatives: ['TotalExecuteDamage'] }],
+  },
+});
+add('irelia', {
+  w: {
+    /** Defiant Dance scales with how long it is charged. */
+    hits: [{ calc: 'MinDamageCalc', type: 'physical', alternatives: ['MaxDamageCalc'] }],
+  },
+});
+add('veigar', {
+  r: {
+    /** Primordial Burst "increases with the target's missing Health". */
+    hits: [{ calc: 'MinDamage', type: 'magic', alternatives: ['MaxDamage'] }],
+  },
+});
+add('maokai', {
+  e: {
+    /** A sapling that catches a warded bush detonates for more. */
+    hits: [{ calc: 'TotalDamage', type: 'magic', alternatives: ['TotalEmpoweredDamage'] }],
+  },
+});
+add('mordekaiser', {
+  q: {
+    /** "increased to @EmpoweredDamageTooltip@ if it hits only a single enemy" -- which is the case a single-target ceiling measures. */
+    hits: [{ calc: 'QDamage', type: 'magic', alternatives: ['EmpoweredDamageTooltip'] }],
+  },
+});
+add('rengar', {
+  w: {
+    /** Max Ferocity. */
+    hits: [{ calc: 'TotalDamage', type: 'magic', alternatives: ['TotalDamageEmpowered'] }],
+  },
+});
+add('rengar', {
+  e: {
+    /** Max Ferocity. */
+    hits: [{ calc: 'TotalDamage', type: 'physical', alternatives: ['TotalEmpoweredDamage'] }],
+  },
+});
+add('diana', {
+  w: {
+    /** Three orbs, "up to a max of @TotalMaxDamage@" -- all three land on one target. */
+    hits: [{ calc: 'TotalDamage', type: 'magic', alternatives: ['TotalMaxDamage'] }],
+  },
+});
+add('diana', {
+  r: {
+    /** Moonfall scales with the number of enemies struck. */
+    hits: [{ calc: 'RExplosionDamage', type: 'magic', alternatives: ['MaxDamage'] }],
+  },
+});
+add('syndra', {
+  r: {
+    /** Unleashed Power scales with the spheres orbiting her. */
+    hits: [{ calc: 'DamageCalc', type: 'magic', alternatives: ['MaxDamageCalc'] }],
+  },
+});
+add('seraphine', {
+  q: {
+    /** "increased against champions by the target's missing Health percentage". */
+    hits: [{ calc: 'ExplosionDamage', type: 'magic', alternatives: ['TotalEmpoweredDamage'] }],
+  },
+});
+add('vi', {
+  q: {
+    /** "between @TotalDamage@ and @MaxDamageTooltip@ based on charge". */
+    hits: [{ calc: 'TotalDamage', type: 'physical', alternatives: ['MaxDamageTooltip'] }],
+  },
+});
+add('evelynn', {
+  e: {
+    /** Demon form empowers Whiplash. */
+    hits: [{ calc: 'PercentHealthBaseTOOLTIP', type: 'magic', alternatives: ['PercentHealthEmpoweredTOOLTIP'] }],
+  },
+});
+add('belveth', {
+  e: {
+    /** Royal Maelstrom strikes repeatedly; the per-strike figure rises as the target's health falls. */
+    hits: [{ calc: 'DamagePerStrike', type: 'physical', alternatives: ['MaxDamagePerStrikeTooltip'] }],
+  },
+});
+add('yone', {
+  r: {
+    /*
+     * "strikes all enemies along a path for @TooltipDamage@ physical damage
+     * and @TooltipDamage@ magic damage" -- the same figure landing twice, once
+     * as each type. Fate Sealed was counted as a single physical hit.
+     */
+    hits: [
+      { calc: 'TooltipDamage', type: 'physical' },
+      { calc: 'TooltipDamage', type: 'magic' },
+    ],
+  },
+});
+
+add('evelynn', {
+  q: {
+    /*
+     * "causing Evelynn's next 3 Attacks or Abilities on that unit to deal an
+     * additional @TotalBonusDamage@" -- three applications, not zero.
+     */
+    hits: [
+      { calc: 'MissileDamage', type: 'magic' },
+      { calc: 'TotalBonusDamage', type: 'magic', instances: 3 },
+    ],
+  },
+});
+
 /* The tail of the derived-spec audit. */
 
 add('alistar', {
