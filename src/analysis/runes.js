@@ -377,14 +377,20 @@ export function optimizeRunePage(p) {
     .filter((id) => modelled.has(id));
 
   let best = null;
+  /** The best page for each keystone, kept so callers can rank them. */
+  const perKeystone = [];
   for (const keystone of candidates) {
+    let top = null;
     for (const primary of trees) {
       for (const secondary of trees) {
         if (primary === secondary) continue;
         const page = bestPageForPair({ ...ctx, lockKeystone: keystone }, primary, secondary);
-        if (page && (!best || page.score > best.score)) best = page;
+        if (page && (!top || page.score > top.score)) top = page;
       }
     }
+    if (!top) continue;
+    perKeystone.push(top);
+    if (!best || top.score > best.score) best = top;
   }
 
   if (!best) return null;
@@ -393,6 +399,23 @@ export function optimizeRunePage(p) {
 
   return {
     objective,
+    /*
+     * Every keystone's best page, strongest first, with how far behind the
+     * leader each one is. A keystone two percent off is a real choice a player
+     * might make for reasons the simulator cannot see; one twenty percent off
+     * is not. Reporting only the winner hid that difference entirely.
+     */
+    ranked: [...perKeystone]
+      .sort((a, b) => b.score - a.score)
+      .map((page) => ({
+        runes: page.runes,
+        keystone: dataset.runes.perks[page.runes[0]]?.name ?? '?',
+        primaryTree: index.byTree.get(page.primary).name,
+        secondaryTree: index.byTree.get(page.secondary).name,
+        names: page.runes.map((id) => dataset.runes.perks[id].name),
+        score: page.score,
+        behind: best.score > 0 ? (page.score / best.score) - 1 : 0,
+      })),
     runes: best.runes,
     runeNames: best.runes.map((id) => dataset.runes.perks[id].name),
     primaryTree: index.byTree.get(best.primary).name,

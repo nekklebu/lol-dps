@@ -267,7 +267,21 @@
       moves the moment you swap an item, a rune or the fight length.
     </p>
     <div class="context">
-      <span class="label">Both builds face an itemised enemy</span>
+      <div class="field">
+        <span class="label">Champion</span>
+        <select id="champion" aria-label="champion"></select>
+      </div>
+      <div class="field">
+        <span class="label">Optimising</span>
+        <select id="objective" aria-label="objective">
+          <option value="damage">damage</option>
+          <option value="burst">burst</option>
+          <option value="dps">sustained DPS</option>
+          <option value="survivability">survivability</option>
+        </select>
+      </div>
+      <button id="styles" class="primary">Compare item styles</button>
+      <span class="label">vs an itemised enemy</span>
       <div class="field">
         <input type="number" id="hp" value="2400" style="width:74px" aria-label="target health">
         <span class="suffix">HP</span>
@@ -315,23 +329,17 @@
   <div class="editors" id="editors"></div>
 
   <div class="section-head">
-    <h2>Keystones, one at a time</h2>
+    <h2>Rune pages</h2>
     <div class="field">
       <select id="ks-build" aria-label="which build"></select>
-      <select id="ks-obj" aria-label="ranked by">
-        <option value="damage">by potential</option>
-        <option value="burst">by burst</option>
-        <option value="dps">by realised DPS</option>
-      </select>
-      <button id="ks-run">Compare all keystones</button>
+      <button id="ks-run">Rank rune pages</button>
     </div>
   </div>
   <div class="panel">
     <p class="hint">
-      Every keystone in the game, measured on one build with <em>nothing else</em>
-      &mdash; no minor runes, no shards. Isolating it is what keeps the comparison
-      honest: a keystone dropped into a page built around another tree is not a
-      better page, it is one nobody can equip.
+      Every keystone gets a whole page built around it, and they are ranked
+      against the best. A page two percent behind is a real choice you might make
+      for reasons the simulator cannot see; one twenty percent behind is not.
     </p>
     <div id="ks-out" class="scroll-x"></div>
   </div>
@@ -926,51 +934,94 @@ $('#ks-run').onclick = async () => {
   const b = builds.find((x) => String(x.id) === $('#ks-build').value);
   if (!b) return;
   const btn = $('#ks-run');
-  btn.disabled = true; btn.textContent = 'working...';
+  btn.disabled = true;
+  btn.textContent = 'ranking...';
+  setStatus('building a page around every keystone -- a few seconds');
   try {
-    const { rows, none, key } = await call('keystones', {
+    const { pages } = await call('runePages', {
       scenario: { champion: b.champion, items: b.items, runes: [] },
-      ctx: ctx(), objective: $('#ks-obj').value,
+      ctx: ctx(), objective: $('#objective').value, top: 6,
     });
-    renderKeystones(rows, none, key, b);
+    renderRunePages(pages, b);
   } catch (e) { setStatus(e.message, true); }
-  finally { btn.disabled = false; btn.textContent = 'Compare all keystones'; }
+  finally { btn.disabled = false; btn.textContent = 'Rank rune pages'; }
 };
 
-function renderKeystones(rows, none, key, b) {
+function renderRunePages(pages, b) {
   const out = $('#ks-out');
   out.textContent = '';
+  if (!pages.length) { out.appendChild(el('p', 'hint', 'no legal page found')); return; }
+
   const t = el('table', 'ks');
-  t.innerHTML = `<thead><tr><th>Keystone</th><th>Tree</th>
-    <th class="n">Potential</th><th class="n">Burst</th><th class="n">Realised</th>
-    <th class="n">Worth</th></tr></thead>`;
+  t.innerHTML = `<thead><tr><th>Keystone</th><th>Trees</th><th>Page</th>
+    <th class="n">Behind best</th><th></th></tr></thead>`;
   const tb = el('tbody');
-  rows.forEach((r, i) => {
+  pages.forEach((p, i) => {
     const tr = el('tr', i === 0 ? 'is-top' : null);
-    const pct = r.gain * 100;
+    const behind = p.behind * 100;
     tr.innerHTML = `
-      <td><span class="ks-name"><i class="tree-dot" style="--tree:var(${TREE_VAR[r.tree] ?? '--faint'})"></i>${r.name}</span></td>
-      <td style="color:var(${TREE_VAR[r.tree] ?? '--muted'})">${r.tree}</td>
-      <td class="n">${fmt(r.potential)}</td>
-      <td class="n">${fmt(r.burst)}</td>
-      <td class="n">${fmt(r.realised)}</td>
-      <td class="n"><span class="gain ${pct >= 0.05 ? 'pos' : 'zero'}">${pct >= 0.05 ? '+' + pct.toFixed(1) + '%' : 'nothing'}</span></td>`;
+      <td><span class="ks-name"><i class="tree-dot" style="--tree:var(${TREE_VAR[p.primaryTree] ?? '--faint'})"></i>${p.keystone}</span></td>
+      <td style="color:var(${TREE_VAR[p.primaryTree] ?? '--muted'})">${p.primaryTree} / ${p.secondaryTree}</td>
+      <td style="font-size:11px;color:var(--muted)">${p.names.slice(1).join(' · ')}</td>
+      <td class="n"><span class="gain ${behind >= -0.05 ? 'pos' : 'zero'}">${behind >= -0.05 ? 'best' : behind.toFixed(1) + '%'}</span></td>
+      <td></td>`;
+    const use = el('button', null, 'Use');
+    use.title = 'put this page on the build';
+    use.onclick = () => {
+      applyPage(b, p.runes);
+      renderEditors();
+      evaluateOne(b);
+    };
+    tr.lastElementChild.appendChild(use);
     tb.appendChild(tr);
   });
-  tb.appendChild(el('tr', 'is-base',
-    `<td>no keystone at all</td><td></td>
-     <td class="n">${fmt(none.potential)}</td><td class="n">${fmt(none.burst)}</td>
-     <td class="n">${fmt(none.realised)}</td><td class="n"></td>`));
   t.appendChild(tb);
   out.appendChild(t);
-
-  const cap = el('p', 'hint');
-  cap.style.marginTop = '9px';
-  cap.innerHTML = `<b>${b.label}</b>, ranked by ${key}. A keystone can be worth `
-    + 'literally nothing because attacks are whole attacks: an attack-speed gain '
-    + 'too small to buy one more swing inside the window changes no number at all.';
-  out.appendChild(cap);
+  out.appendChild(el('p', 'hint', `${b.label} · optimising ${$('#objective').value}`));
 }
+
+/** Drop a ranked page onto a build by rune id, in page order. */
+function applyPage(b, runes) {
+  const [keystone, m1, m2, m3, s1, s2, sh1, sh2, sh3] = runes;
+  b.keystone = keystone ?? null;
+  b.minors = [m1 ?? null, m2 ?? null, m3 ?? null];
+  b.secondaryPicks = [s1 ?? null, s2 ?? null, null];
+  b.shards = [sh1 ?? null, sh2 ?? null, sh3 ?? null];
+  for (const t of META.trees) {
+    for (const [row, list] of Object.entries(t.rows)) {
+      if (row === '0' && list.some((r) => r.id === keystone)) b.primary = t.id;
+      if (row !== '0' && s1 && list.some((r) => r.id === s1)) b.secondary = t.id;
+    }
+  }
+}
+
+/** One build per item style, same objective, same runes. */
+$('#styles').onclick = async () => {
+  const btn = $('#styles');
+  btn.disabled = true;
+  const was = btn.textContent;
+  btn.textContent = 'searching...';
+  const champion = $('#champion').value;
+  const objective = $('#objective').value;
+  setStatus(`searching every item style for ${champion} -- this takes a while`);
+  try {
+    const res = await call('styles', {
+      scenario: { champion, items: [], runes: [] },
+      ctx: ctx(), objective,
+    });
+    builds = res.builds.map((s) => {
+      const b = makeBuild({ label: s.style === 'auto' ? 'Any items' : s.style.toUpperCase(), champion });
+      b.items = [...s.items, ...Array(6).fill(null)].slice(0, 6);
+      applyPage(b, res.runes);
+      return b;
+    });
+    renderEditors();
+    renderScoreboard();
+    await evaluateAll();
+    setStatus(`${builds.length} item styles, same objective and the same rune page throughout`);
+  } catch (e) { setStatus(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = was; }
+};
 
 for (const id of ['#level', '#duration', '#hp', '#armor', '#mr']) {
   $(id).onchange = () => evaluateAll();
@@ -988,6 +1039,15 @@ const runeNamed = (n) => runeByName.get(n.toLowerCase()) ?? null;
 async function start() {
   META = await call('meta');
   $('#patch').textContent = `patch ${META.patch}`;
+
+  const champSel = $('#champion');
+  for (const c of META.champions) {
+    const o = el('option');
+    o.value = c.alias;
+    o.textContent = c.name;
+    if (c.alias === 'yunara') o.selected = true;
+    champSel.appendChild(o);
+  }
 
   const dl = $('#itemlist');
   for (const i of META.items) {

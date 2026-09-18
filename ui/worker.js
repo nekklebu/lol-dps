@@ -149,6 +149,67 @@ function keystones(s, ctx, objective) {
   return { rows, none, key };
 }
 
+/**
+ * The same objective, one build per item style.
+ *
+ * The rune page is optimised once and held constant across all five, which is
+ * deliberate: the question is which *items* suit the champion, and changing the
+ * runes alongside them would confound the comparison. Each column can still be
+ * given its own page afterwards.
+ */
+function styles(scenario, ctx, objective) {
+  const target = targetOf(ctx.target);
+  const base = optimizeBuild({
+    engine, champion: scenario.champion, target, runes: [],
+    objective, style: 'auto', slots: 6, beam: 3,
+    level: ctx.level, duration: ctx.duration,
+  });
+  const page = optimizeRunePage({
+    engine, champion: scenario.champion, target, items: base.items,
+    objective, level: ctx.level, duration: ctx.duration,
+  });
+  const runes = page?.runes ?? [];
+
+  const out = [];
+  for (const style of ['auto', 'ad', 'ap', 'crit', 'hybrid']) {
+    let res;
+    try {
+      res = optimizeBuild({
+        engine, champion: scenario.champion, target, runes,
+        objective, style, slots: 6, beam: 3,
+        level: ctx.level, duration: ctx.duration,
+      });
+    } catch { continue; }
+    out.push({
+      style,
+      items: res.items,
+      itemNames: res.itemNames,
+      score: res.score,
+    });
+  }
+  return { runes, runeNames: page?.runeNames ?? [], builds: out };
+}
+
+/** Every keystone's best page for this build, strongest first. */
+function runePages(scenario, ctx, objective, top = 5) {
+  const page = optimizeRunePage({
+    engine, champion: scenario.champion, target: targetOf(ctx.target),
+    items: scenario.items.filter(Boolean), objective,
+    level: ctx.level, duration: ctx.duration,
+  });
+  if (!page) return { pages: [] };
+  return {
+    pages: page.ranked.slice(0, top).map((r) => ({
+      keystone: r.keystone,
+      primaryTree: r.primaryTree,
+      secondaryTree: r.secondaryTree,
+      names: r.names,
+      runes: r.runes,
+      behind: r.behind,
+    })),
+  };
+}
+
 self.onmessage = async (ev) => {
   const { id, cmd, payload } = ev.data;
   try {
@@ -157,6 +218,8 @@ self.onmessage = async (ev) => {
     if (cmd === 'meta') result = meta();
     else if (cmd === 'evaluate') result = evaluate(payload.scenario, payload.ctx);
     else if (cmd === 'keystones') result = keystones(payload.scenario, payload.ctx, payload.objective);
+    else if (cmd === 'styles') result = styles(payload.scenario, payload.ctx, payload.objective);
+    else if (cmd === 'runePages') result = runePages(payload.scenario, payload.ctx, payload.objective, payload.top);
     else if (cmd === 'optimizeRunes') {
       const page = optimizeRunePage({
         engine, champion: payload.scenario.champion, target: targetOf(payload.ctx.target),
