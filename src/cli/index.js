@@ -341,21 +341,31 @@ async function cmdAbility(args) {
           : '') + '\n');
       continue;
     }
-    const calcNames = new Set([
-      ...spell.damageCalcs.map((c) => c.name),
-      ...((spec?.hits ?? []).map((h) => h.calc)),
-    ]);
-    for (const name of calcNames) {
-      const type = spell.damageCalcs.find((c) => c.name === name)?.type
-        ?? spec?.hits?.find((h) => h.calc === name)?.type ?? '?';
+    /*
+     * A hit may name a data value rather than a calculation -- two dozen
+     * abilities keep their percent-health or flat half there. Listing only
+     * calculations printed those rows as "undefined".
+     */
+    const rows = new Map();
+    for (const c of spell.damageCalcs) rows.set(c.name, { name: c.name, type: c.type, kind: 'calc' });
+    for (const h of spec?.hits ?? []) {
+      if (h.dataValue) rows.set(h.dataValue, { name: h.dataValue, type: h.type, kind: 'value' });
+      else if (h.calc && !rows.has(h.calc)) rows.set(h.calc, { name: h.calc, type: h.type, kind: 'calc' });
+    }
+    for (const row of rows.values()) {
+      const type = row.type ?? '?';
       const perRank = [];
       const maxRank = slot === 'p' ? 1 : spell.maxRank;
       for (let r = 1; r <= maxRank; r++) {
         const u = engine.build({ champion: alias, level, ranks: { ...unit.ranks, [slot]: r } });
-        const v = u.abilityDamage(slot, name, { target: engine.target({ health: 2000 }) });
-        perRank.push(v === null ? '-' : fmt(v, 0));
+        const target = engine.target({ health: 2000 });
+        const v = row.kind === 'value'
+          ? u.abilityDataValueDamage(slot, row.name, { target })
+          : u.abilityDamage(slot, row.name, { target });
+        perRank.push(v === null || v === undefined ? '-' : fmt(v, 0));
       }
-      console.log(`    ${pad(name, 26)} ${pad(type, 9)} ${perRank.join(' / ')}`);
+      const label = row.kind === 'value' ? `${row.name} *` : row.name;
+      console.log(`    ${pad(label, 26)} ${pad(type, 9)} ${perRank.join(' / ')}`);
     }
     console.log();
   }
