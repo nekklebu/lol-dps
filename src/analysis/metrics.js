@@ -753,6 +753,25 @@ export function evaluateBuild(unit, target, opts = {}) {
    * and Veigar, and on the single-target figure ability power wins on both, by
    * a margin, which is what a burst mage is.
    */
+  /*
+   * The same ceiling, at the rate this champion actually attacks.
+   *
+   * `potentialDps` is the pure ceiling and stays that way: nothing lost, which
+   * means ten unbroken seconds of auto-attacks for everyone. That is a fair
+   * description of a ceiling and a useless thing to optimise against, because
+   * at full uptime attack damage wins for every champion in the game. Searching
+   * on it returned one identical build -- Runaan's, Botrk, Dominik's, Yun Tal,
+   * Gunmetal Greaves -- for all twenty champions sampled, Veigar and Karthus
+   * included.
+   *
+   * So the search scores this instead: everything still connects, AoE still
+   * reaches its targets, but a mage is not credited with a marksman's time
+   * spent attacking. Both numbers are reported, because the gap between them is
+   * worth seeing.
+   */
+  const effective = potentialDamage(unit, target, {
+    ...opts, duration, attackUptime: sim.attackUptime,
+  });
   const burst = potentialDamage(unit, target, {
     ...opts, duration: 3, attackUptime: sim.attackUptime,
   });
@@ -769,6 +788,8 @@ export function evaluateBuild(unit, target, opts = {}) {
     attackUptime: sim.attackUptime,
     attackUptimeReason: sim.attackUptimeReason,
     potentialDps: potential.perSecond,
+    effectiveDps: effective.perSecond,
+    effectiveSingleTargetDps: effective.singleTargetPerSecond,
     singleTargetDps: potential.singleTargetPerSecond,
     aoeMultiplier: potential.aoeMultiplier,
     /** How much of the ceiling the simulated rotation actually realises. */

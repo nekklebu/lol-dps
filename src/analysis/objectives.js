@@ -10,7 +10,22 @@
  */
 export const OBJECTIVES = {
   damage: {
-    label: 'potential damage',
+    label: 'damage ceiling at this champion\u2019s attack uptime',
+    /*
+     * Not `potentialDps`. That is the pure ceiling -- nothing lost, so ten
+     * unbroken seconds of auto-attacks for everyone -- and at full uptime
+     * attack damage wins for every champion in the game. Optimising it returned
+     * the same six items for twenty champions sampled, Veigar and Karthus
+     * included, because it was answering "who can build the best auto-attack"
+     * rather than "what is this kit's ceiling".
+     *
+     * `effectiveDps` is that ceiling measured at the rate the champion really
+     * attacks. Both are reported; only this one is worth searching on.
+     */
+    score: (m) => m.effectiveDps,
+  },
+  ceiling: {
+    label: 'pure potential damage, nothing lost',
     score: (m) => m.potentialDps,
   },
   dps: {
