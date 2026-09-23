@@ -3,7 +3,7 @@ import { createEngine, loadDataset } from '../index.js';
 import { buildDataset } from '../data/build-dataset.js';
 import { verify } from '../../tools/verify.js';
 import { isMain } from '../data/is-main.js';
-import { ENGINE_ASSUMPTIONS } from '../engine/constants.js';
+import { ENGINE_ASSUMPTIONS, normalizeMaxOrder } from '../engine/constants.js';
 import { printAudit } from './audit.js';
 import { inactiveConditions, exclusiveConflicts } from './conditions.js';
 import { resolveCanonicalItem } from '../data/items-view.js';
@@ -30,6 +30,9 @@ function parseArgs(argv) {
 
 const list = (v) => (v === undefined || v === true ? [] : String(v).split(',').map((s) => s.trim()).filter(Boolean));
 const num = (v, d) => (v === undefined || v === true ? d : Number(v));
+/** `--max wqe`: the basic-ability max order ranks are derived from, or null for an even spread. */
+const maxOrderFlag = (args) => (args.flags.max === undefined || args.flags.max === true
+  ? null : normalizeMaxOrder(args.flags.max));
 
 /* ------------------------------------------------------------- formatting */
 
@@ -92,7 +95,7 @@ function buildUnitFromFlags(engine, args) {
     config.attackUptime = num(args.flags['attack-uptime'], 1);
   }
   Object.assign(config, parseConfigFlag(args.flags.config));
-  return engine.build({ champion: alias, level, ranks, items, runes, config });
+  return engine.build({ champion: alias, level, ranks, maxOrder: maxOrderFlag(args), items, runes, config });
 }
 
 /**
@@ -197,6 +200,8 @@ async function cmdSim(args) {
   console.log(`\n${res.champion}  level ${s.level}  |  patch ${res.patch}`);
   console.log(`build: ${unit.items.map((i) => i.name).join(', ') || '(none)'}`);
   if (unit.runes.length) console.log(`runes: ${unit.runes.map((r) => r.name).join(', ')}`);
+  console.log(`ranks: ${['q', 'w', 'e', 'r'].map((k) => `${k.toUpperCase()}${unit.ranks[k] ?? 0}`).join(' ')}` +
+    (unit.maxOrder ? `  (max ${unit.maxOrder.join('')})` : ''));
   console.log(`\nstats: ${fmt(s.attackDamage, 0)} AD | ${fmt(s.abilityPower, 0)} AP | ` +
     `${s.attackSpeed.toFixed(3)} AS | ${(s.critChance * 100).toFixed(0)}% crit @ ` +
     `${(s.critDamage * 100).toFixed(0)}% | ${fmt(s.abilityHaste, 0)} haste`);
@@ -256,7 +261,7 @@ async function cmdCompare(args) {
 
   const rows = builds.map((spec) => {
     const items = spec.split(',').map((t) => resolveItem(dataset, t.trim()));
-    const unit = engine.build({ champion: alias, level, items, runes });
+    const unit = engine.build({ champion: alias, level, maxOrder: maxOrderFlag(args), items, runes });
     const res = engine.simulate({
       unit, target, duration: num(args.flags.duration, 10), rotation,
       useAutoAttacks: args.flags['no-auto'] !== true,
@@ -311,7 +316,7 @@ async function cmdAbility(args) {
   const alias = resolveChampion(engine.dataset, args._[1]);
   const champ = engine.dataset.champions[alias];
   const level = num(args.flags.level, 18);
-  const unit = engine.build({ champion: alias, level });
+  const unit = engine.build({ champion: alias, level, maxOrder: maxOrderFlag(args) });
 
   console.log(`\n${champ.name}  level ${level}  |  patch ${engine.dataset.patch}`);
   console.log(`base: ${fmt(unit.stats.totalOf('attackDamage'), 1)} AD | ` +
@@ -783,6 +788,7 @@ async function cmdOptimize(args) {
     slots: num(args.flags.slots, 6),
     beam: num(args.flags.beam, 4),
     level: num(args.flags.level, 18),
+    maxOrder: maxOrderFlag(args),
     duration: num(args.flags.duration, 10),
     style: args.flags.style ?? 'auto',
     maxGold: num(args.flags.gold, Infinity),
@@ -819,6 +825,7 @@ async function cmdRecommend(args) {
     slots: num(args.flags.slots, 6),
     beam: num(args.flags.beam, 4),
     level: num(args.flags.level, 18),
+    maxOrder: maxOrderFlag(args),
     duration: num(args.flags.duration, 10),
     rotation: list(args.flags.rotation).length ? list(args.flags.rotation) : undefined,
     style: args.flags.style ?? 'auto',
@@ -907,7 +914,9 @@ lol-dps -- patch-accurate League of Legends damage simulator
 
 flags
   --level N            champion level (default 18)
-  --ranks q/w/e/r      skill ranks (default 5/5/5/3)
+  --ranks q/w/e/r      explicit skill ranks (default: derived from --level)
+  --max qwe            basic-ability max order ranks are derived from, e.g.
+                       wqe maxes W, then Q, then E (default: an even spread)
   --items a,b,c        items by name or id ("Infinity Edge" or 3031)
   --runes a,b          runes by name or id
   --style ad|ap|crit|hybrid
@@ -972,6 +981,7 @@ async function cmdKeystones(args) {
   const { dataset } = engine;
   const alias = resolveChampion(dataset, args._[1]);
   const level = num(args.flags.level, 18);
+  const maxOrder = maxOrderFlag(args);
   const duration = num(args.flags.duration, 10);
   const target = buildTargetFromFlags(engine, args);
   const rotation = list(args.flags.rotation).length ? list(args.flags.rotation) : ['q', 'w', 'e', 'r'];
@@ -987,7 +997,7 @@ async function cmdKeystones(args) {
     const objective = String(args.flags.objective ?? 'dps');
     const res = optimizeBuild({
       engine, champion: alias, target, objective,
-      slots: num(args.flags.slots, 6), beam: num(args.flags.beam, 3), level, duration, rotation,
+      slots: num(args.flags.slots, 6), beam: num(args.flags.beam, 3), level, maxOrder, duration, rotation,
       style: args.flags.style ?? 'auto',
     });
     items = res.items;
@@ -1004,7 +1014,7 @@ async function cmdKeystones(args) {
   }
 
   const measure = (runes) => {
-    const unit = engine.build({ champion: alias, level, items, runes, config: { duration } });
+    const unit = engine.build({ champion: alias, level, maxOrder, items, runes, config: { duration } });
     return evaluateBuild(unit, target, { duration, rotation, registry: engine.registry });
   };
 
@@ -1021,7 +1031,7 @@ async function cmdKeystones(args) {
   }[key] ?? ((m) => m.realisedDps);
   rows.sort((a, b) => pick(b.m) - pick(a.m));
 
-  const unit0 = engine.build({ champion: alias, level, items, config: { duration } });
+  const unit0 = engine.build({ champion: alias, level, maxOrder, items, config: { duration } });
   console.log(`\n${dataset.champions[alias].name}  level ${level}  |  patch ${dataset.patch}`);
   console.log(`build: ${unit0.items.map((i) => i.name).join(', ')}  (${itemNote})`);
   console.log(`target: ${target.snapshot().name ?? 'target'} | attack uptime ${(base.attackUptime * 100).toFixed(0)}% -- ${base.attackUptimeReason}`);

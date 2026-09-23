@@ -325,6 +325,15 @@
     padding: 2px 7px; border: 1px solid var(--edge-hi); color: var(--dim);
   }
   .chip.best { color: var(--gold); border-color: rgba(243, 193, 78, .5); background: rgba(243, 193, 78, .08); }
+  .maxorder {
+    display: inline-flex; align-items: center; gap: 6px; margin-left: 4px;
+    font-family: var(--font-num); font-size: 11px; color: var(--dim);
+  }
+  .maxorder b { font-size: 9.5px; font-weight: 700; letter-spacing: .16em; color: var(--faint); }
+  .maxorder select {
+    font: inherit; color: var(--ink); background: var(--panel-3); border: 1px solid var(--edge-hi);
+    padding: 2px 4px; cursor: pointer;
+  }
   .chip.base { color: var(--cyan); border-color: rgba(47, 227, 255, .5); background: rgba(47, 227, 255, .08); }
   .tools { position: absolute; top: 9px; right: 10px; display: flex; gap: 2px; }
   .tool {
@@ -653,6 +662,7 @@
 <div class="toast cut" id="toast" role="status"><i class="dot"></i><span id="toastText">starting the simulator</span></div>
 
 <script type="module">
+import { encodeBenchRow, decodeBenchRow, maxOrderKey } from './src/ui/bench-link.js';
 /* ── helpers ──────────────────────────────────────────────── */
 const $ = (q) => document.querySelector(q);
 const el = (tag, cls, text) => {
@@ -785,7 +795,13 @@ const fight = () => META.lengths.find((l) => l.key === state.fight) ?? META.leng
 const ctx = () => ({ level: state.level, duration: fight().seconds, composition: state.composition });
 const objective = () => (state.fight === 'burst' ? 'burst' : 'damage');
 const headline = () => (state.fight === 'burst' ? 'burst' : 'team');
-const rowPayload = (r) => ({ id: r.id, champion: r.champion, items: r.items, runes: r.runes });
+const rowPayload = (r) => ({ id: r.id, champion: r.champion, items: r.items, runes: r.runes, maxOrder: r.maxOrder || null });
+/*
+ * Which basic ability a row maxes first. Empty is an even spread, which is
+ * what every row did before the choice existed; AD Yunara plays Q>W>E, AP
+ * Yunara W>Q>E, and below 18 that changes the numbers a lot.
+ */
+const MAX_ORDERS = ['', 'qwe', 'qew', 'wqe', 'weq', 'eqw', 'ewq'];
 const champ = (alias) => champByAlias.get(alias);
 
 /* ── persistence ──────────────────────────────────────────── */
@@ -793,7 +809,7 @@ const STORE = 'rift-bench:v2';
 function save() {
   try {
     const rows = state.rows.map((r) => ({
-      id: r.id, champion: r.champion, items: r.items, runes: r.runes, runeNames: r.runeNames,
+      id: r.id, champion: r.champion, items: r.items, runes: r.runes, runeNames: r.runeNames, maxOrder: r.maxOrder,
     }));
     localStorage.setItem(STORE, JSON.stringify({ ...state, rows }));
   } catch { /* storage unavailable */ }
@@ -810,7 +826,7 @@ function restore() {
       .filter((r) => champByAlias.has(r.champion))
       .map((r) => newRow(r.champion, {
         items: (r.items ?? []).map((id) => (itemById.has(id) ? id : null)).concat([null, null, null, null, null, null]).slice(0, 6),
-        runes: r.runes ?? [], runeNames: r.runeNames ?? [],
+        runes: r.runes ?? [], runeNames: r.runeNames ?? [], maxOrder: maxOrderKey(r.maxOrder),
       }));
     state.baselineId = state.rows.find((r, i) => saved.rows[i]?.id === saved.baselineId)?.id ?? state.rows[0]?.id ?? null;
     state.sortKey = saved.sortKey ?? null;
@@ -825,7 +841,7 @@ function encodeBench() {
   p.set('f', state.fight);
   p.set('c', state.composition);
   p.set('l', String(state.level));
-  p.set('b', state.rows.map((r) => `${r.champion}:${r.items.map((i) => i ?? '').join(',')}:${r.runes.join(',')}`).join(';'));
+  p.set('b', state.rows.map(encodeBenchRow).join(';'));
   return p.toString();
 }
 function importFromHash() {
@@ -839,13 +855,14 @@ function importFromHash() {
   const lvl = Number(p.get('l'));
   if (lvl >= 1 && lvl <= 18) state.level = lvl;
   const rows = (p.get('b') ?? '').split(';').filter(Boolean).map((chunk) => {
-    const [alias, items = '', runes = ''] = chunk.split(':');
+    const { champion: alias, items, runes, maxOrder } = decodeBenchRow(chunk);
     if (!champByAlias.has(alias)) return null;
-    const ids = items.split(',').map((x) => Number(x)).map((id) => (itemById.has(id) ? id : null));
-    const rids = runes.split(',').map(Number).filter((id) => META.runeNames[id]);
+    const ids = items.map((id) => (itemById.has(id) ? id : null));
+    const rids = runes.filter((id) => META.runeNames[id]);
     return newRow(alias, {
       items: [...ids, null, null, null, null, null, null].slice(0, 6),
       runes: rids, runeNames: rids.map((id) => META.runeNames[id]),
+      maxOrder,
     });
   }).filter(Boolean);
   if (rows.length) {
@@ -971,7 +988,7 @@ function newRow(champion, extra = {}) {
   return {
     id: state.nextId++, champion,
     items: [null, null, null, null, null, null],
-    runes: [], runeNames: [],
+    runes: [], runeNames: [], maxOrder: '',
     metrics: null, open: null, stale: true,
     ...extra,
   };
@@ -1040,7 +1057,7 @@ async function forge() {
 
 function duplicate(row) {
   const copy = newRow(row.champion, {
-    items: [...row.items], runes: [...row.runes], runeNames: [...row.runeNames],
+    items: [...row.items], runes: [...row.runes], runeNames: [...row.runeNames], maxOrder: row.maxOrder,
     metrics: row.metrics, stale: false,
   });
   addRow(copy, row);
@@ -1251,6 +1268,7 @@ function renderRow(row, i, best, max, min) {
     if (src) { const im = img(src, name, ''); im.title = name; secondary.appendChild(im); }
   }
   if (secondary.childElementCount) loadout.appendChild(secondary);
+  loadout.appendChild(maxOrderControl(row));
   build.appendChild(loadout);
 
   if (m?.profile) {
@@ -1334,6 +1352,26 @@ function itemSlot(row, slot, id) {
   b.onclick = () => openItemPicker(row, slot);
   b.oncontextmenu = (e) => { if (item) { e.preventDefault(); hideTip(); setItem(row, slot, null); } };
   return b;
+}
+
+/** The row's skill max order, and the ranks it gives at the bench's level. */
+function maxOrderControl(row) {
+  const wrap = el('label', 'maxorder');
+  wrap.title = 'which basic ability this build maxes first; the ultimate is levelled at 6, 11 and 16';
+  wrap.appendChild(el('b', null, 'MAX'));
+  const sel = el('select');
+  sel.setAttribute('aria-label', 'skill max order');
+  for (const o of MAX_ORDERS) {
+    const opt = el('option', null, o ? o.toUpperCase().split('').join('›') : 'EVEN');
+    opt.value = o;
+    opt.selected = o === (row.maxOrder ?? '');
+    sel.appendChild(opt);
+  }
+  sel.onchange = () => { row.maxOrder = sel.value; row.stale = true; save(); rescore(); };
+  wrap.appendChild(sel);
+  const r = row.metrics?.ranks;
+  if (r) wrap.appendChild(el('span', null, ['q', 'w', 'e', 'r'].map((k) => `${k.toUpperCase()}${r[k] ?? 0}`).join(' ')));
+  return wrap;
 }
 
 function keystoneSlot(row) {
@@ -1513,7 +1551,7 @@ function flexPanel(row) {
         alt.onclick = () => {
           const copy = newRow(row.champion, {
             items: [...r.items, null, null, null, null, null, null].slice(0, 6),
-            runes: [...row.runes], runeNames: [...row.runeNames],
+            runes: [...row.runes], runeNames: [...row.runeNames], maxOrder: row.maxOrder,
           });
           addRow(copy, row);
           save();

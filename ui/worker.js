@@ -58,6 +58,7 @@ function scenarioOf(ctx) {
 const unitOf = (row, sc) => engine.build({
   champion: row.champion,
   level: sc.level,
+  maxOrder: row.maxOrder || null,
   items: row.items.filter(Boolean),
   runes: (row.runes ?? []).filter(Boolean),
   config: { duration: sc.duration },
@@ -157,6 +158,7 @@ function evaluate(row, sc) {
     contribution: (tf?.contribution ?? []).filter((r) => r.team > 0).slice(0, 14),
     profile: { physical: profile.physical, magic: profile.magic, true: profile.true },
     uptime: m.attackUptime,
+    ranks: unit.ranks,
     statLine: {
       ad: s.attackDamage, ap: s.abilityPower, as: s.attackSpeed, crit: s.critChance,
       hp: s.maxHealth, armor: s.armor, mr: s.magicResist, haste: s.abilityHaste,
@@ -225,7 +227,7 @@ function flexibility(row, ctx, objective) {
     runes: (row.runes ?? []).filter(Boolean),
     slots: items.length,
     requireBoots: items.some((id) => isBoots(dataset.items[id])),
-    level: sc.level, duration: sc.duration,
+    level: sc.level, maxOrder: row.maxOrder || null, duration: sc.duration,
   };
   const base = optimizeBuild({ ...common, locked: items });
 
@@ -251,7 +253,7 @@ function runePage(row, ctx, keystone, objective) {
   const sc = scenarioOf(ctx);
   const page = optimizeRunePage({
     engine, champion: row.champion, target: sc.target, items: row.items.filter(Boolean),
-    objective, lockKeystone: keystone, level: sc.level, duration: sc.duration,
+    objective, lockKeystone: keystone, level: sc.level, maxOrder: row.maxOrder || null, duration: sc.duration,
   });
   const runes = page?.runes ?? [];
   return { runes, runeNames: runeNames(runes) };
@@ -262,7 +264,7 @@ function runePages(row, ctx, objective, top = 8) {
   const sc = scenarioOf(ctx);
   const page = optimizeRunePage({
     engine, champion: row.champion, target: sc.target, items: row.items.filter(Boolean),
-    objective, level: sc.level, duration: sc.duration,
+    objective, level: sc.level, maxOrder: row.maxOrder || null, duration: sc.duration,
   });
   return {
     pages: (page?.ranked ?? []).slice(0, top).map((r) => ({

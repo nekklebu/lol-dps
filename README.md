@@ -374,7 +374,8 @@ verify                       validate the dataset and every spec
 team; with several, the target carries the team's average defenses and the
 measured damage split drives the mixed-eHP figure and the defensive reading.
 
-Useful flags: `--level`, `--ranks q/w/e/r`, `--items`, `--runes`, `--duration`,
+Useful flags: `--level`, `--max wqe` (skill max order ranks are derived from;
+default an even spread), `--ranks q/w/e/r`, `--items`, `--runes`, `--duration`,
 `--rotation`, `--vs <champion>`, `--hp/--armor/--mr`, `--kill`, `--json`,
 `--patch`.
 

@@ -122,6 +122,8 @@ export function optimizeBuild(p) {
   const {
     engine, champion, target, objective = 'damage', slots = 6, beam = 4,
     locked = [], banned = [], runes = [], level = 18, duration = 10, rotation,
+    /** Basic-ability max order every candidate unit derives its ranks from. */
+    maxOrder = null,
     candidates: providedCandidates, requireBoots = true, style = 'auto',
     maxGold = Infinity,
     /** Seed the open search from the narrowed pools (see `SEED_STYLES`). */
@@ -159,7 +161,7 @@ export function optimizeBuild(p) {
     .filter((i) => !reserveBootsSlot || !isBoots(i));
 
   const make = (items) => new Unit({
-    dataset, registry, champion, level, items, runes, config: { ...config, duration },
+    dataset, registry, champion, level, maxOrder, items, runes, config: { ...config, duration },
   });
   /*
    * Weight effective health by the damage the enemy actually deals. The

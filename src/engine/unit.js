@@ -1,4 +1,4 @@
-import { ENGINE_ASSUMPTIONS } from './constants.js';
+import { ENGINE_ASSUMPTIONS, normalizeMaxOrder } from './constants.js';
 import { attackSpeedCapFor } from '../content/attack-speed-caps.js';
 import { Stats } from './stats.js';
 import { evalCalculation } from '../data/calc.js';
@@ -87,6 +87,8 @@ export class Unit {
     champion,
     level = 18,
     ranks = null,
+    /** Basic-ability max order ('qwe', 'wqe', ...) ranks are derived from; see `ranksAtLevel`. */
+    maxOrder = null,
     items = [],
     runes = [],
     shards = [],
@@ -103,7 +105,8 @@ export class Unit {
      * comparison at a power spike -- used damage the champion could not yet
      * deal.
      */
-    this.ranks = ranks ?? ENGINE_ASSUMPTIONS.ranksAtLevel(level);
+    this.maxOrder = normalizeMaxOrder(maxOrder);
+    this.ranks = ranks ?? ENGINE_ASSUMPTIONS.ranksAtLevel(level, this.maxOrder);
     this.registry = registry;
     this.constants = dataset.constants ?? {};
     /**

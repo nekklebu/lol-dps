@@ -68,22 +68,39 @@ export const ENGINE_ASSUMPTIONS = {
    *
    * One point per level, the ultimate at 6, 11 and 16, and five points maximum
    * in a basic ability. Which basic ability a player maxes first is a
-   * per-champion choice Riot does not publish and this engine will not invent,
-   * so the remaining points are spread as evenly as the rules allow. That
-   * understates a maxed ability and overstates the other two; pass explicit
-   * ranks when the order matters.
+   * per-build choice Riot does not publish -- AD Yunara maxes Q, AP Yunara
+   * maxes W -- so with no `maxOrder` the remaining points are spread as evenly
+   * as the rules allow. That understates a maxed ability and overstates the
+   * other two.
+   *
+   * Given a `maxOrder` such as 'wqe', points are spent the way the game spends
+   * them: one point in each basic ability over levels 1-3 (in max order), then
+   * every point into the first ability in the order that can still take one.
+   * A basic ability cannot pass rank ceil(level / 2) -- rank 5 needs level 9 --
+   * which is why a Q max still puts levels 8 and 10 into the second ability.
    *
    * Before this, every champion had rank 5 abilities at level 1.
    */
-  ranksAtLevel: (level) => {
+  ranksAtLevel: (level, maxOrder = null) => {
     const lvl = Math.max(1, Math.min(18, level));
     const r = [16, 11, 6].filter((n) => lvl >= n).length;
-    let points = lvl - r;
+    const order = normalizeMaxOrder(maxOrder);
     const basics = { q: 0, w: 0, e: 0, r };
-    const order = ['q', 'w', 'e'];
+    if (order) {
+      for (let at = 1; at <= lvl; at++) {
+        if (at === 6 || at === 11 || at === 16) continue;
+        const cap = Math.ceil(at / 2);
+        const slot = order.find((s) => basics[s] === 0)
+          ?? order.find((s) => basics[s] < Math.min(5, cap));
+        if (slot) basics[slot] += 1;
+      }
+      return basics;
+    }
+    let points = lvl - r;
+    const even = ['q', 'w', 'e'];
     let i = 0;
     while (points > 0 && basics.q + basics.w + basics.e < 15) {
-      const slot = order[i % order.length];
+      const slot = even[i % even.length];
       if (basics[slot] < 5) { basics[slot] += 1; points -= 1; }
       i += 1;
     }
@@ -93,5 +110,23 @@ export const ENGINE_ASSUMPTIONS = {
   /** Resistance -> damage multiplier, including the negative-resistance branch. */
   resistMultiplier: (r) => (r >= 0 ? 100 / (100 + r) : 2 - 100 / (100 - r)),
 };
+
+/**
+ * A basic-ability max order as an array of slots, or null for none.
+ *
+ * Accepts 'wqe', 'W>Q>E', 'w,q,e' or just 'wq' (the missing ability goes
+ * last). Anything else -- a repeated slot, R, a stray letter -- throws, since a
+ * silently ignored order would report numbers for a build nobody asked for.
+ */
+export function normalizeMaxOrder(order) {
+  if (order == null || order === '') return null;
+  const raw = Array.isArray(order) ? order.join('') : String(order);
+  const slots = raw.toLowerCase().replace(/[\s,>\/-]/g, '').split('');
+  if (!slots.length) return null;
+  if (slots.some((s) => !'qwe'.includes(s)) || new Set(slots).size !== slots.length) {
+    throw new Error(`Invalid max order "${order}": use the letters q, w and e once each, e.g. "qwe" or "wqe"`);
+  }
+  return [...slots, ...['q', 'w', 'e'].filter((s) => !slots.includes(s))];
+}
 
 export const DAMAGE_TYPES = ['physical', 'magic', 'true'];

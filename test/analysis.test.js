@@ -12,6 +12,8 @@ import { analyseThreat, threatTarget, championDamageProfile } from '../src/analy
 import { attackUptimeFor } from '../src/engine/uptime.js';
 import { optimizeBuild, optimizeRunes, candidateItems, groupsAllow, isBoots }
   from '../src/analysis/optimize.js';
+import { ENGINE_ASSUMPTIONS, normalizeMaxOrder } from '../src/engine/constants.js';
+import { encodeBenchRow, decodeBenchRow, maxOrderKey } from '../src/ui/bench-link.js';
 
 let engine;
 before(async () => { engine = await createEngine(); });
@@ -522,6 +524,97 @@ test('ability ranks follow the level', () => {
     champion: 'annie', level: 1, items: [], ranks: { q: 5, w: 5, e: 5, r: 3 },
   });
   assert.equal(forced.ranks.q, 5);
+});
+
+test('a max order spends points the way the game allows', () => {
+  const at = (level, order) => ENGINE_ASSUMPTIONS.ranksAtLevel(level, order);
+
+  // Levels 1-3 put one point in each basic, in max order.
+  assert.deepEqual(at(1, 'wqe'), { q: 0, w: 1, e: 0, r: 0 });
+  assert.deepEqual(at(2, 'wqe'), { q: 1, w: 1, e: 0, r: 0 });
+  assert.deepEqual(at(3, 'wqe'), { q: 1, w: 1, e: 1, r: 0 });
+
+  // AD Yunara maxes Q, AP Yunara maxes W: at eleven that is Q5/W3 against W5/Q3.
+  assert.deepEqual(at(11, 'qwe'), { q: 5, w: 3, e: 1, r: 2 });
+  assert.deepEqual(at(11, 'wqe'), { q: 3, w: 5, e: 1, r: 2 });
+
+  // Rank 5 needs level 9, so a Q max still puts level 8 into the second ability.
+  assert.deepEqual(at(8, 'qwe'), { q: 4, w: 2, e: 1, r: 1 });
+  assert.deepEqual(at(9, 'qwe'), { q: 5, w: 2, e: 1, r: 1 });
+
+  for (const order of ['qwe', 'qew', 'wqe', 'weq', 'eqw', 'ewq']) {
+    let prev = { q: 0, w: 0, e: 0, r: 0 };
+    for (let level = 1; level <= 18; level++) {
+      const r = at(level, order);
+      const cap = Math.min(5, Math.ceil(level / 2));
+      assert.equal(r.q + r.w + r.e + r.r, level, `${order} spends one point per level (${level})`);
+      assert.equal(r.r, at(level).r, `${order} levels the ultimate at 6/11/16 (${level})`);
+      for (const k of ['q', 'w', 'e']) {
+        assert.ok(r[k] <= cap, `${order} ${k} ${r[k]} over the level ${level} cap`);
+        assert.ok(r[k] >= prev[k], `${order} ${k} never loses a rank`);
+      }
+      prev = r;
+    }
+    assert.deepEqual(prev, { q: 5, w: 5, e: 5, r: 3 });
+  }
+});
+
+test('max orders are read loosely and rejected when wrong', () => {
+  assert.equal(normalizeMaxOrder(null), null);
+  assert.equal(normalizeMaxOrder(''), null);
+  assert.deepEqual(normalizeMaxOrder('WQE'), ['w', 'q', 'e']);
+  assert.deepEqual(normalizeMaxOrder('w>q>e'), ['w', 'q', 'e']);
+  assert.deepEqual(normalizeMaxOrder('e,w'), ['e', 'w', 'q'], 'the missing ability goes last');
+  assert.deepEqual(normalizeMaxOrder(['q', 'e']), ['q', 'e', 'w']);
+  for (const bad of ['qq', 'qwr', 'abc', 'qwee']) {
+    assert.throws(() => normalizeMaxOrder(bad), /Invalid max order/, bad);
+  }
+});
+
+test('a unit derives its ranks from its max order', () => {
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50, immortal: true });
+  const w = (maxOrder) => {
+    const unit = engine.build({ champion: 'yunara', level: 11, items: [], maxOrder });
+    return { unit, dmg: unit.abilityDamage('w', 'Calc_Damage_Initial', { target }) };
+  };
+  const q = w('qwe');
+  const ap = w('wqe');
+  assert.deepEqual(q.unit.maxOrder, ['q', 'w', 'e']);
+  assert.equal(q.unit.ranks.w, 3);
+  assert.equal(ap.unit.ranks.w, 5);
+  assert.ok(ap.dmg > q.dmg * 1.4, `W at rank 5 (${ap.dmg}) well above rank 3 (${q.dmg})`);
+
+  // No order is today's even spread; explicit ranks still beat an order.
+  assert.deepEqual(w(null).unit.ranks, ENGINE_ASSUMPTIONS.ranksAtLevel(11));
+  const forced = engine.build({
+    champion: 'yunara', level: 11, maxOrder: 'wqe', ranks: { q: 5, w: 1, e: 1, r: 2 },
+  });
+  assert.equal(forced.ranks.w, 1);
+});
+
+test('the optimizers score candidates at the max order they are given', () => {
+  const target = engine.target({ health: 2400, armor: 100, magicResist: 50 });
+  const common = {
+    engine, champion: 'yunara', target, level: 11, slots: 1, beam: 1,
+    requireBoots: false, multiStart: false, candidates: [engine.dataset.items[3115]],
+  };
+  const q = optimizeBuild({ ...common, maxOrder: 'qwe' });
+  const w = optimizeBuild({ ...common, maxOrder: 'wqe' });
+  assert.notEqual(q.score, w.score, 'the same item scores differently at a different max order');
+});
+
+test('share links carry the max order and stay readable without one', () => {
+  const row = { champion: 'yunara', items: [3115, null, 3020], runes: [8005, 8009], maxOrder: 'wqe' };
+  const link = encodeBenchRow(row);
+  assert.equal(link, 'yunara:3115,,3020:8005,8009:wqe');
+  assert.deepEqual(decodeBenchRow(link), { ...row });
+
+  // A link made before the option existed decodes to the even spread.
+  assert.equal(encodeBenchRow({ ...row, maxOrder: '' }), 'yunara:3115,,3020:8005,8009');
+  assert.equal(decodeBenchRow('yunara:3115,,3020:8005,8009').maxOrder, '');
+  // A garbled order is dropped, not trusted.
+  assert.equal(decodeBenchRow('yunara:3115::qq').maxOrder, '');
+  assert.equal(maxOrderKey('W>Q'), 'wqe');
 });
 
 test('every boots-like item is treated as boots', () => {

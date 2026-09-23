@@ -80,14 +80,14 @@ export function placementOf(placement, id, preferRow = null) {
  */
 function bestPageForPair(ctx, primary, secondary) {
   const {
-    engine, champion, target, items, level, duration, rotation, obj, baseline,
+    engine, champion, target, items, level, maxOrder, duration, rotation, obj, baseline,
     modelled, config,
   } = ctx;
   const { byTree } = ctx.index;
   const canUse = (id) => modelled.has(id);
 
   const make = (runes) => new Unit({
-    dataset: engine.dataset, registry: engine.registry, champion, level, items, runes, config,
+    dataset: engine.dataset, registry: engine.registry, champion, level, maxOrder, items, runes, config,
   });
   /*
    * `-Infinity` is reserved for a rune that genuinely cannot be evaluated --
@@ -322,7 +322,7 @@ function bestPageForPair(ctx, primary, secondary) {
 export function optimizeRunePage(p) {
   const {
     engine, champion, target, items = [], objective = 'damage',
-    level = 18, duration = 10, rotation,
+    level = 18, duration = 10, rotation, maxOrder = null,
   } = p;
   const { dataset, registry } = engine;
   const obj = OBJECTIVES[objective];
@@ -340,12 +340,12 @@ export function optimizeRunePage(p) {
    * the first place.
    */
   const config = { ...(p.config ?? {}), duration };
-  const build = (runes) => new Unit({ dataset, registry, champion, level, items, runes, config });
+  const build = (runes) => new Unit({ dataset, registry, champion, level, maxOrder, items, runes, config });
 
   const baseline = evaluateBuild(build([]), target, { duration, rotation, registry });
 
   const ctx = {
-    engine, champion, target, items, level, duration, rotation,
+    engine, champion, target, items, level, maxOrder, duration, rotation,
     obj, baseline, modelled, index, config,
     /*
      * Force a keystone and build the best legal page around it. Ranking

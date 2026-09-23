@@ -9,15 +9,15 @@ import { isMain } from '../src/data/is-main.js';
  * imports -- so there is nothing to port and nothing to keep in sync. Staging is
  * only a copy: the engine graph carries no `node:` imports and the dataset now
  * carries its own item exclusions, so everything under `src/engine`,
- * `src/content`, `src/analysis` and the four pure files in `src/data` runs in a
- * worker as-is.
+ * `src/content`, `src/analysis`, the page's own `src/ui` and the four pure
+ * files in `src/data` runs in a worker (or the page) as-is.
  *
  * Run it after `npm run data` to publish a page on a new patch.
  */
 const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 
 /** Directories copied wholesale; each is plain JavaScript with no Node imports. */
-const TREES = ['src/engine', 'src/content', 'src/analysis'];
+const TREES = ['src/engine', 'src/content', 'src/analysis', 'src/ui'];
 
 /** `src/data` also holds the dataset builder, which is Node-only, so name these. */
 const FILES = ['src/data/calc.js', 'src/data/items-view.js',
