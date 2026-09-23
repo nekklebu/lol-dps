@@ -1,5 +1,5 @@
-import { defineRune, damage, isRanged, runeActive, runeEnvironment } from '../schema.js';
-import { parse, tryParse, byLevel, offCooldown, adaptiveType, ADAPTIVE_AP_PER_AD } from './core.js';
+import { defineRune, damage, isRanged, runeActive, runeEnvironment, atCeiling } from '../schema.js';
+import { parse, tryParse, byLevel, offCooldown, adaptiveType, addAdaptiveForce } from './core.js';
 
 /**
  * The remaining runes.
@@ -26,19 +26,23 @@ add({
     const [lo, hi] = parse(rune, /dealing (\d+)\s*-\s*(\d+) based on level/i, 'damage range');
     const [apRatio] = parse(rune, /\(\+([\d.]+) AP\)/i, 'AP ratio');
     const [adRatio] = parse(rune, /\(\+([\d.]+) bonus AD\)/i, 'AD ratio');
-    return {
-      /** Aery must return before she can be sent again, so she is not per-hit. */
-      onHit: ({ unit: u, time }) => {
-        if (!offCooldown(u, 'aery', time, 2)) return [];
-        return [damage({
-          amount: byLevel(lo, hi, u.level)
-            + apRatio * u.stats.totalOf('abilityPower')
-            + adRatio * u.stats.bonusOf('attackDamage'),
-          type: adaptiveType(u),
-          source: 'Summon Aery',
-        })];
-      },
+    /*
+     * Aery must return before she can be sent again, so she is not per-hit.
+     * Abilities send her as well as attacks -- the text says so, and she is a
+     * mage's keystone -- but only attacks did, so an ability-first kit barely
+     * sent her at all.
+     */
+    const send = ({ unit: u, time }) => {
+      if (!offCooldown(u, 'aery', time, 2)) return [];
+      return [damage({
+        amount: byLevel(lo, hi, u.level)
+          + apRatio * u.stats.totalOf('abilityPower')
+          + adRatio * u.stats.bonusOf('attackDamage'),
+        type: adaptiveType(u),
+        source: 'Summon Aery',
+      })];
     };
+    return { onHit: send, onAbilityHit: send };
   },
 });
 
@@ -76,15 +80,54 @@ add({
     const [adRatio] = parse(rune, /\(\+([\d.]+) bonus AD/i, 'AD ratio');
     const [apRatio] = parse(rune, /([\d.]+) AP\)/i, 'AP ratio');
     const asBonus = (isRanged(unit) ? ranged : melee) / 100;
+    const [cd] = tryParse(rune, /Cooldown:\s*(\d+(?:\.\d+)?)s/i) ?? [10];
+    /*
+     * The first attack on a champion opens a window of `attacks` empowered
+     * attacks, and the rune then waits out its cooldown. Walked in attack order
+     * by both the simulator and the ceiling's attack chain.
+     */
+    const open = (u, key, time) => {
+      let w = u.state.buffs.get(key);
+      if (w && w.used >= attacks) { u.state.buffs.delete(key); w = null; }
+      if (!w) {
+        const last = u.state.counters.get(`${key}:start`) ?? -Infinity;
+        if (time - last < cd) return null;
+        w = { used: 0 };
+        u.state.buffs.set(key, w);
+        u.state.counters.set(`${key}:start`, time);
+      }
+      return w;
+    };
     return {
-      onBuild(u) {
-        // The burst window is short; enable it explicitly rather than assuming it.
-        if (runeActive(u, 'hailOfBladesActive')) u.stats.add('attackSpeedPct', asBonus);
+      /*
+       * The attack speed belongs to the three attacks, not the fight. It was
+       * added to the stat block, so Hail of Blades was a permanent 90% attack
+       * speed rune -- a level 18 Kha'Zix attacked seven times in ten seconds
+       * instead of four.
+       *
+       * "Allows you to temporarily exceed the Attack Speed limit."
+       */
+      exceedsAttackSpeedCap: true,
+      attackSpeedBonusPct: (ctx) => {
+        if (!runeActive(ctx, 'hailOfBladesActive')) return 0;
+        const { unit: u, time } = ctx;
+        // The ceiling's attack chain is walked before any on-hit fires, so it
+        // keeps its own window; the rule is the same.
+        if (atCeiling(ctx)) {
+          const w = open(u, 'hobChain', time);
+          if (!w) return 0;
+          w.used += 1;
+          return w.used < attacks ? asBonus : 0;
+        }
+        const w = u.state.buffs.get('hob');
+        return w && w.used < attacks ? asBonus : 0;
       },
       onHit: (ctx) => {
-        const { unit: u, attackIndex } = ctx;
+        const { unit: u, time } = ctx;
         if (!runeActive(ctx, 'hailOfBladesActive')) return [];
-        if (attackIndex > attacks) return [];
+        const w = open(u, 'hob', time);
+        if (!w) return [];
+        w.used += 1;
         return [damage({
           amount: byLevel(lo, hi, u.level)
             + adRatio * u.stats.bonusOf('attackDamage')
@@ -224,7 +267,8 @@ add({
     return {
       onBuild(u) {
         const stacks = Math.min(u.config?.legendStacks ?? maxStacks, maxStacks);
-        u.stats.add('abilityHaste', perStack * stacks);
+        // "basic ability haste": the ultimate's cooldown does not read it.
+        u.stats.add('basicAbilityHaste', perStack * stacks);
       },
     };
   },
@@ -257,9 +301,10 @@ add({
     const [base, perStack] = parse(
       rune, /ultimate gains (\d+) Ability Haste, plus an additional (\d+) Ability Haste per/i,
       'ultimate haste');
+    const haste = base + perStack * (unit.config?.bountyStacks ?? 0);
     return {
-      /** Ultimate-only haste, so it is not added to the general haste pool. */
-      ultimateHaste: base + perStack * (unit.config?.bountyStacks ?? 0),
+      /** Ultimate-only haste: its own pool, read by the ultimate's cooldown alone. */
+      onBuild: (u) => u.stats.add('ultimateHaste', haste),
     };
   },
 });
@@ -292,9 +337,7 @@ add({
       /** Only active in the river, so it is off unless declared. */
       onBuild(u) {
         if (!runeEnvironment(u, 'inRiver')) return;
-        const force = byLevel(lo, hi, u.level);
-        if (adaptiveType(u) === 'physical') u.stats.add('attackDamage', force);
-        else u.stats.add('abilityPower', force * ADAPTIVE_AP_PER_AD);
+        addAdaptiveForce(u, byLevel(lo, hi, u.level));
       },
     };
   },
@@ -307,12 +350,21 @@ const adaptiveStacks = (id, name, assertText) => add({
     const [ad, ap] = parse(
       rune, /adaptive bonus of ([\d.]+) Attack Damage or ([\d.]+) Ability Power/i,
       'adaptive bonus');
+    // The completion bonus, stated either as force or as an explicit pair.
+    const [force] = tryParse(rune, /additionally gain (\d+(?:\.\d+)?) adaptive force/i) ?? [0];
+    const pair = tryParse(rune,
+      /additionally gain an adaptive bonus of (\d+(?:\.\d+)?) Attack Damage,? or (\d+(?:\.\d+)?) Ability Power/i);
+    const [cap] = tryParse(rune, /up to (\d+)/i) ?? tryParse(rune, /at (\d+) eyeballs/i) ?? [10];
     return {
       onBuild(u) {
-        const stacks = u.config?.adaptiveStacks ?? 0;
+        const stacks = Math.min(u.config?.adaptiveStacks ?? 0, cap);
         if (!stacks) return;
-        if (adaptiveType(u) === 'physical') u.stats.add('attackDamage', ad * stacks);
+        const physical = adaptiveType(u) === 'physical';
+        if (physical) u.stats.add('attackDamage', ad * stacks);
         else u.stats.add('abilityPower', ap * stacks);
+        if (stacks < cap) return;
+        if (pair) u.stats.add(physical ? 'attackDamage' : 'abilityPower', physical ? pair[0] : pair[1]);
+        else addAdaptiveForce(u, force);
       },
     };
   },
@@ -328,12 +380,18 @@ add({
   assertText: ['Ability Haste'],
   build(unit, rune) {
     const [perStack] = parse(rune, /Each stack grants you (\d+) Ability Haste/i, 'haste per stack');
+    const bonus = tryParse(rune, /Gain (\d+) or (\d+) bonus Adaptive Force at (\d+) and (\d+) stacks/i);
     return {
       onBuild(u) {
         // One stack per distinct stat granted by the build's items.
         const stats = new Set();
         for (const item of u.items) for (const k of Object.keys(item.stats)) stats.add(k);
         u.stats.add('abilityHaste', perStack * stats.size);
+        // And Adaptive Force at the two thresholds, which was not modelled.
+        if (bonus) {
+          const [low, high, lowAt, highAt] = bonus;
+          addAdaptiveForce(u, stats.size >= highAt ? high : stats.size >= lowAt ? low : 0);
+        }
       },
     };
   },
@@ -347,6 +405,8 @@ add({
     const [armor, mr] = parse(rune, /\+(\d+) Armor and \+(\d+) Magic Resist/i, 'flat resists');
     const [pct] = parse(rune, /increase your Armor and Magic Resist by (\d+)%/i, 'resist amp');
     return {
+      // A percentage of total resistances, so it reads them after the flat ones.
+      buildOrder: 10,
       onBuild(u) {
         u.stats.add('armor', armor);
         u.stats.add('magicResist', mr);

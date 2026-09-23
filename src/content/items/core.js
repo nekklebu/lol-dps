@@ -1,4 +1,6 @@
-import { defineItem, damage, isRanged, atCeiling, conditionOn, dotWindow, CONFIDENCE } from '../schema.js';
+import {
+  defineItem, damage, isRanged, atCeiling, conditionOn, dotWindow, spellblade, CONFIDENCE,
+} from '../schema.js';
 import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
@@ -57,8 +59,12 @@ add({
           dv.AttackSpeedPerStack * u.averageStacks(dv.MaxStacks, 1));
       },
       onHit: () => [damage({ amount: dv.OnHitDamage, type: 'magic', source: 'Wrath' })],
-      /** Fully stacked, every third attack applies on-hit effects twice. */
-      onHitMultiplier: ({ attackIndex }) => (attackIndex % 3 === 0 ? 2 : 1),
+      /*
+       * "While fully stacked, every third Attack applies On-Hit effects twice."
+       * One stack per attack, so not before attack `MaxStacks`.
+       */
+      onHitMultiplier: ({ attackIndex }) => (
+        attackIndex >= dv.MaxStacks && attackIndex % 3 === 0 ? 2 : 1),
     };
   },
 });
@@ -172,6 +178,8 @@ add({
         u.state.counters.set('cleaver', stacks);
         target.armorPercentReduction = perStack * stacks;
       },
+      /** The stacks were on the enemy that died; the next one starts clean. */
+      onKill: ({ unit: u }) => u.state.counters.delete('cleaver'),
     };
   },
 });
@@ -183,12 +191,21 @@ add({
   assertText: ['bonus Health'],
   build(unit, dv) {
     return {
-      /** Giant Slayer scales on the target's *bonus* health. */
+      /**
+       * Giant Slayer scales on the target's *bonus* health, and applies to all
+       * damage: Riot dropped the "physical" qualifier, so magic and true damage
+       * are amplified too.
+       */
       amps: (ctx) => {
-        // A ceiling assumes a target worth buying this against, i.e. one
-        // carrying at least the bonus health the item caps out at.
-        if (atCeiling(ctx)) return [dv.MaxBonusDamagePercent];
-        const bonusHp = ctx.target.bonusHealth?.() ?? 0;
+        const bonusHp = ctx.target?.bonusHealth?.() ?? 0;
+        /*
+         * A bare dummy does not say how much health it bought, so a ceiling
+         * against one assumes a target worth buying this against. A target that
+         * does say is believed -- otherwise every enemy in a composition reads
+         * at the cap and the item cannot tell a 2,200 health carry from a
+         * 4,200 health tank, which is the only thing it is for.
+         */
+        if (!(bonusHp > 0) && atCeiling(ctx)) return [dv.MaxBonusDamagePercent];
         return [dv.MaxBonusDamagePercent * Math.min(1, bonusHp / dv.MaxBonusHealth)];
       },
     };
@@ -204,9 +221,11 @@ add({
     return {
       /**
        * Magical Opus multiplies *total* AP, so it must apply after every other
-       * AP source. Ordering matters: applied first it would miss AP from other
-       * items, which is why it runs in onBuild after item stats aggregate.
+       * AP source -- item stats, but also runes and the conversions that other
+       * items perform at build time (Archangel's mana, Riftmaker's health). It
+       * runs last, whatever slot the Deathcap was bought in.
        */
+      buildOrder: 30,
       onBuild(u) {
         u.stats.add('abilityPower', u.stats.totalOf('abilityPower') * dv.APAmp);
       },
@@ -234,11 +253,14 @@ add({
       amps: (ctx) => {
         const { target, type, source } = ctx;
         // The damage-type restriction is a property of the item and always
-        // applies. The health threshold is situational, so a ceiling
-        // measurement assumes it is met.
+        // applies. The health threshold is read off the target: measurement
+        // runs a kill chain, so it is met for the stretch of each kill spent
+        // below it. It used to be assumed met at the ceiling -- every point of
+        // magic damage amplified -- and never met in the simulation, where the
+        // dummy stayed at full health; both were wrong.
         if (type !== 'magic' && type !== 'true') return [];
         const hpPct = target.maxHealth > 0 ? target.currentHealth / target.maxHealth : 1;
-        if (!atCeiling(ctx) && hpPct >= dv.HealthThreshold) return [];
+        if (hpPct >= dv.HealthThreshold) return [];
         const isDot = typeof source === 'string' && /burn|torment|blaze|inflame/i.test(source);
         return [isDot ? dv.DamageOverTimeAmp : dv.SpellItemDamageAmp];
       },
@@ -254,6 +276,8 @@ add({
   assertText: ['bonus damage'],
   build(unit, dv) {
     return {
+      // Reads bonus health, so it runs after the items that amplify it.
+      buildOrder: 20,
       onBuild(u) {
         // Void Infusion: a share of bonus health becomes ability power.
         u.stats.add('abilityPower', u.stats.bonusOf('maxHealth') * dv.HealthToAPConversionPercent);
@@ -337,21 +361,12 @@ add({
   requires: ['SpellbladeMultiplier', 'SpellbladeCooldown'],
   assertText: ['Spellblade'],
   build(unit, dv) {
-    return {
-      onHit: ({ unit: u, time }) => {
-        const armed = u.state.buffs.get('spellblade');
-        if (!armed || time < armed.readyAt) return [];
-        u.state.buffs.delete('spellblade');
-        return [damage({
-          amount: u.stats.baseOf('attackDamage') * dv.SpellbladeMultiplier,
-          type: 'physical',
-          source: 'Spellblade',
-        })];
-      },
-      onAbilityCast({ unit: u, time }) {
-        u.state.buffs.set('spellblade', { readyAt: time });
-      },
-    };
+    // Riot's `SpellbladeDamage` is base AD times SpellbladeMultiplier today.
+    return spellblade(dv, {
+      type: 'physical',
+      amount: ({ unit: u }) => u.itemDamage(3078, 'SpellbladeDamage')
+        ?? u.stats.baseOf('attackDamage') * dv.SpellbladeMultiplier,
+    });
   },
 });
 
@@ -361,22 +376,12 @@ add({
   requires: ['SpellbladeADRatio', 'LichBaneAPValue', 'SpellbladeCooldown'],
   assertText: ['Spellblade'],
   build(unit, dv) {
-    return {
-      onHit: ({ unit: u, time }) => {
-        const armed = u.state.buffs.get('spellblade');
-        if (!armed || time < armed.readyAt) return [];
-        u.state.buffs.delete('spellblade');
-        return [damage({
-          amount: u.stats.baseOf('attackDamage') * dv.SpellbladeADRatio
-                + u.stats.totalOf('abilityPower') * dv.LichBaneAPValue,
-          type: 'magic',
-          source: 'Spellblade',
-        })];
-      },
-      onAbilityCast({ unit: u, time }) {
-        u.state.buffs.set('spellblade', { readyAt: time });
-      },
-    };
+    return spellblade(dv, {
+      type: 'magic',
+      amount: ({ unit: u }) => u.itemDamage(3100, 'SpellbladeDamage')
+        ?? u.stats.baseOf('attackDamage') * dv.SpellbladeADRatio
+          + u.stats.totalOf('abilityPower') * dv.LichBaneAPValue,
+    });
   },
 });
 
@@ -385,15 +390,36 @@ add({
 add({
   id: 3032,
   name: 'Yun Tal Wildarrows',
-  requires: ['CritMax', 'ASMod', 'ASDuration'],
-  assertText: ['Critical Strike Chance permanently'],
+  requires: ['CritMax', 'ASMod', 'ASDuration', 'Cooldown', 'AACDR', 'CritCDR'],
+  assertText: ['Critical Strike Chance permanently', 'Attacks reduce this cooldown'],
   build(unit, dv) {
     return {
       onBuild(u) {
         // CritMax is in percent units (25 = 25%), per the item description.
         u.stats.add('critChance', dv.CritMax / 100);
-        // Flurry: assumed active during sustained combat.
-        u.stats.add('attackSpeedPct', dv.ASMod);
+      },
+      /*
+       * Flurry: attacking a champion grants ASMod attack speed for ASDuration
+       * seconds on a Cooldown that each attack shortens by AACDR, or CritCDR
+       * when it critically strikes. It was a permanent stat; at two attacks a
+       * second it comes back about a second and a half after it ends, so it is
+       * up most of a fight but not all of it, and the gap is larger the slower
+       * the build attacks.
+       *
+       * Walked once per attack by the simulator and by the ceiling's attack
+       * chain alike, each from a cleared state.
+       */
+      attackSpeedBonusPct: ({ unit: u, time }) => {
+        const crit = Math.min(1, u.stats.totalOf('critChance'));
+        const s = u.state.counters.get('flurry') ?? { until: -Infinity, readyAt: 0 };
+        if (time >= s.readyAt - 1e-9 && time > s.until) {
+          s.until = time + dv.ASDuration;
+          s.readyAt = time + dv.Cooldown;
+        }
+        // This attack shortens the wait, by more when it is expected to crit.
+        s.readyAt -= dv.AACDR * (1 - crit) + dv.CritCDR * crit;
+        u.state.counters.set('flurry', s);
+        return time <= s.until ? dv.ASMod : 0;
       },
     };
   },
@@ -406,13 +432,13 @@ add({
   assertText: ['executes champions'],
   build(unit, dv) {
     return {
-      /** Death executes outright below the threshold. */
-      onDamage({ target }) {
-        if (target.maxHealth <= 0 || target.immortal) return;
-        if (target.currentHealth / target.maxHealth < dv.ExecuteThreshold) {
-          target.takeDamage(target.currentHealth);
-        }
-      },
+      /*
+       * Death executes outright below the threshold. Declared rather than
+       * performed: it used to take the health straight off the target, which
+       * against the dummy that never lost any meant it never happened, and
+       * which the damage totals could not see when it did.
+       */
+      executeBelow: dv.ExecuteThreshold,
     };
   },
 });
@@ -432,7 +458,14 @@ add({
         const last = u.state.counters.get('sunderedSky') ?? -Infinity;
         if (time - last < dv.Cooldown) return [];
         u.state.counters.set('sunderedSky', time);
-        const bonus = (u.stats.critMultiplier() - 1) * dv.CritModifier;
+        /*
+         * A guaranteed critical strike adds nothing to an attack that was going
+         * to critically strike anyway, and the attack itself is already dealt
+         * at its expected crit value. Only the share that would not have
+         * crit gains the bonus; at 100% crit chance the passive adds no damage.
+         */
+        const crit = Math.min(1, u.stats.totalOf('critChance'));
+        const bonus = (u.stats.critMultiplier() - 1) * dv.CritModifier * (1 - crit);
         return [damage({
           amount: u.stats.totalOf('attackDamage') * bonus,
           type: 'physical',
@@ -544,12 +577,21 @@ add({
     /** Hexcharged runs for HasteDuration after an ultimate, then goes away. */
     const windowOpen = (ctx) => {
       const { unit: u, time } = ctx;
-      if (atCeiling(ctx)) return true;
+      /*
+       * The ceiling opens the fight with the ultimate, so the window covers
+       * its first HasteDuration seconds. Open for the whole window instead, it
+       * was a permanent attack speed stat on any fight longer than eight
+       * seconds.
+       */
+      if (atCeiling(ctx)) return time <= dv.HasteDuration;
       const w = u.state.buffs.get('hexplate');
       return !!w && time <= w.until;
     };
 
     return {
+      /** Flat ultimate ability haste, on top of whatever else it does. */
+      onBuild: (u) => u.stats.add('ultimateHaste', dv.UltimateHaste),
+
       onAbilityCast({ unit: u, time, slot }) {
         if (slot !== 'r') return;
         const last = u.state.counters.get('hexplateLast') ?? -Infinity;
@@ -581,6 +623,11 @@ add({
        * modelled explicitly rather than silently inflating single-target DPS.
        */
       extraTargets: 2,
+      /*
+       * "Each bolt ... applies On-Hit effects": the one extra-target item that
+       * carries the rest of the build's on-hit to the enemies it reaches.
+       */
+      carriesOnHit: true,
       /*
        * A bolt carries 65% of attack damage, so an effect whose size comes from
        * the attack reaches an extra target at that share rather than in full.

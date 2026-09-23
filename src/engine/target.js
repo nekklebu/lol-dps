@@ -29,13 +29,33 @@ export class Target {
      */
     items = [],
     immortal = false,
+    respawn = false,
   } = {}) {
     /**
-     * A practice-tool dummy that never dies. Sustained DPS must be measured
-     * over the full window; letting the target die mid-run silently reports
-     * burst DPS over a shorter interval instead.
+     * How the target's health behaves, which decides what a window measures.
+     *
+     *  - `respawn`: a kill chain. Health really drains; at zero the enemy is
+     *    killed, damage past zero is wasted, and a fresh health bar of the same
+     *    enemy steps in. This is the default for measurement: every effect that
+     *    reads the target's health -- Shadowflame, Kraken Slayer, Blade of the
+     *    Ruined King, executes, missing-health abilities -- sees the health it
+     *    would really see, and a fixed window still measures a whole fight.
+     *  - `immortal`: the practice-tool dummy, held at full health. Kept for
+     *    comparison and for tests that pin behaviour at a known health; as a
+     *    default it froze every health-dependent effect at 100% health.
+     *  - neither: a single kill. The run ends when the target dies.
      */
     this.immortal = immortal;
+    this.respawn = !immortal && respawn;
+    /** Kills landed so far, and when; only a respawning target counts past one. */
+    this.kills = 0;
+    this.killTimes = [];
+    /**
+     * Reads of `currentHealth`. The ceiling uses this to learn whether anything
+     * in a build depends on the target's health at all, and skips re-evaluating
+     * the window along the health trajectory when nothing does.
+     */
+    this.healthReads = 0;
     /** Explicit bonus health, or null to infer it from the champion base. */
     this.bonusHealthValue = bonusHealth > 0 ? bonusHealth : null;
     this.name = name;
@@ -56,7 +76,7 @@ export class Target {
       this.baseMagicResist = magicResist;
     }
 
-    this.currentHealth = this.maxHealth;
+    this.hp = this.maxHealth;
 
     // Resistance debuffs applied by the attacker's kit/items.
     this.armorFlatReduction = 0;
@@ -101,6 +121,20 @@ export class Target {
     return 0;
   }
 
+  get currentHealth() {
+    this.healthReads += 1;
+    return this.hp;
+  }
+
+  set currentHealth(v) {
+    this.hp = v;
+  }
+
+  /** How the target's health behaves: 'respawn', 'immortal' or 'kill'. */
+  get mode() {
+    return this.immortal ? 'immortal' : this.respawn ? 'respawn' : 'kill';
+  }
+
   missingHealth() {
     return Math.max(0, this.maxHealth - this.currentHealth);
   }
@@ -109,27 +143,52 @@ export class Target {
     return this.maxHealth > 0 ? this.missingHealth() / this.maxHealth : 0;
   }
 
-  takeDamage(amount) {
-    this.totalTaken = (this.totalTaken ?? 0) + amount;
-    /*
-     * An immortal dummy holds at full health rather than draining to zero.
-     * If it drained, % current-health effects (Blade of the Ruined King) would
-     * decay toward zero over the run and % missing-health effects (Kraken
-     * Slayer) would inflate -- both silently distorting a sustained-DPS number.
-     * Use --kill for the realistic depleting-health case.
-     */
-    if (this.immortal) return this.currentHealth;
-    this.currentHealth = Math.max(0, this.currentHealth - amount);
-    return this.currentHealth;
+  /**
+   * Apply damage and return how much health it actually removed.
+   *
+   * An immortal dummy takes every point and never moves. Anything else can
+   * only lose the health it has, so a killing blow is credited up to the
+   * health that was left and the rest is overkill. A respawning target is then
+   * restored to a fresh health bar with its resistance debuffs cleared, since
+   * the enemy stepping in has not been shredded yet.
+   */
+  takeDamage(amount, time = 0) {
+    if (!(amount > 0)) return 0;
+    if (this.immortal) {
+      this.totalTaken = (this.totalTaken ?? 0) + amount;
+      return amount;
+    }
+    if (this.hp <= 0) return 0;
+    const credited = Math.min(amount, this.hp);
+    this.totalTaken = (this.totalTaken ?? 0) + credited;
+    this.hp -= credited;
+    if (this.hp <= 1e-9) {
+      this.hp = 0;
+      this.kills += 1;
+      this.killTimes.push(time);
+      if (this.respawn) this.freshHealthBar();
+    }
+    return credited;
+  }
+
+  /** The next enemy steps in: full health, none of the last one's debuffs. */
+  freshHealthBar() {
+    this.hp = this.maxHealth;
+    this.armorFlatReduction = 0;
+    this.armorPercentReduction = 0;
+    this.mrFlatReduction = 0;
+    this.mrPercentReduction = 0;
   }
 
   isDead() {
-    return !this.immortal && this.currentHealth <= 0;
+    return !this.immortal && !this.respawn && this.hp <= 0;
   }
 
   reset() {
-    this.currentHealth = this.maxHealth;
+    this.hp = this.maxHealth;
     this.totalTaken = 0;
+    this.kills = 0;
+    this.killTimes = [];
     this.armorFlatReduction = 0;
     this.armorPercentReduction = 0;
     this.mrFlatReduction = 0;
@@ -155,7 +214,8 @@ export class Target {
     return {
       name: this.name,
       maxHealth: this.maxHealth,
-      currentHealth: this.currentHealth,
+      currentHealth: this.hp,
+      kills: this.kills,
       armor: this.armor(),
       magicResist: this.magicResist(),
       armorFlatReduction: this.armorFlatReduction,

@@ -10,7 +10,8 @@ import {
 } from '../src/analysis/metrics.js';
 import { analyseThreat, threatTarget, championDamageProfile } from '../src/analysis/threat.js';
 import { attackUptimeFor } from '../src/engine/uptime.js';
-import { optimizeBuild, optimizeRunes, candidateItems } from '../src/analysis/optimize.js';
+import { optimizeBuild, optimizeRunes, candidateItems, groupsAllow, isBoots }
+  from '../src/analysis/optimize.js';
 
 let engine;
 before(async () => { engine = await createEngine(); });
@@ -455,9 +456,15 @@ test('content declares no field the engine never reads', () => {
     'amount', 'tags', 'targets', 'kind',
   ]);
 
+  // A statement calling one of the content layer's own helpers is not a field.
+  const helpers = new Set();
+  for (const m of contentSrc.matchAll(/(?:function\s+([a-z][A-Za-z0-9]*)\s*\(|const\s+([a-z][A-Za-z0-9]*)\s*=\s*(?:\([^)]*\)|[a-z]\w*)\s*=>)/g)) {
+    helpers.add(m[1] ?? m[2]);
+  }
+
   const declared = new Set();
   for (const m of contentSrc.matchAll(/^\s{4,}([a-z][A-Za-z0-9]*)\s*[:(]/gm)) {
-    declared.add(m[1]);
+    if (!helpers.has(m[1])) declared.add(m[1]);
   }
 
   /*
@@ -469,7 +476,6 @@ test('content declares no field the engine never reads', () => {
     ['healingReduction', 'Grievous Wounds reduces healing on the target, which does not heal'],
     ['shieldReduction', 'the target is not modelled as shielded'],
     ['reflectDamage', 'Bramble Vest damages the attacker; the simulation is one-way'],
-    ['ultimateHaste', 'the engine has no per-slot ability haste'],
     ['cleaveRadius', 'informational: cleave targeting is counted by extraTargets'],
     ['buffDuration', 'informational: the buff itself is modelled where it applies'],
     // Registry bookkeeping for the coverage report, not runtime behaviour.
@@ -728,7 +734,12 @@ test('every hydra deals its cleave', () => {
       target, { duration: 10, registry: engine.registry },
     ).potentialDps);
 
-  for (const v of values) assert.ok(v > base * 1.5, 'a hydra must add substantial area damage');
+  /*
+   * 1.3x rather than the 1.5x this was first written with: Darius's base now
+   * includes Hemorrhage and Noxian Might, which were missing, so the same
+   * cleave is a smaller multiple of a larger kit.
+   */
+  for (const v of values) assert.ok(v > base * 1.3, 'a hydra must add substantial area damage');
   assert.ok(Math.max(...values) / Math.min(...values) < 1.5,
     `hydras should land in one band, got ${values.map((v) => v.toFixed(0)).join(', ')}`);
 });
@@ -908,6 +919,52 @@ test('a larger candidate pool never produces a worse build', () => {
         : objective === 'dps' ? narrowed.best.realisedDps : narrowed.best.potentialDps;
       assert.ok(openScore >= narrowScore * 0.999,
         `${objective}: open pool scored ${openScore.toFixed(0)} against ${style} at ${narrowScore.toFixed(0)}`);
+    }
+  }
+});
+
+test('no single swap improves a finished build', () => {
+  /*
+   * The postcondition of the swap pass, checked the same way the pass works:
+   * every legal one-item replacement of the finished build must score no
+   * better. If the pass stops running or skips a slot, a swap turns up here.
+   */
+  const target = engine.target({ health: 2400, armor: 180, magicResist: 110, immortal: true });
+  const params = {
+    engine, champion: 'yunara', target, objective: 'damage', slots: 6, beam: 4,
+    level: 18, duration: 10,
+  };
+  const built = optimizeBuild(params);
+  const pool = candidateItems(engine.dataset, engine.registry, 'yunara', { level: 18 });
+
+  const score = (items) => {
+    const unit = engine.build({
+      champion: 'yunara', level: 18, items, config: { duration: 10 },
+    });
+    return evaluateBuild(unit, target, { duration: 10, registry: engine.registry }).effectiveDps;
+  };
+  const baseline = score(built.items);
+
+  for (let i = 0; i < built.items.length; i++) {
+    const current = engine.dataset.items[built.items[i]];
+    for (const item of pool) {
+      if (built.items.includes(item.id)) continue;
+      // Boots swap only for boots, so the build keeps exactly one pair.
+      if (isBoots(current) !== isBoots(item)) continue;
+      /*
+       * And the swap has to be legal. Mortal Reminder outscores Blade of The
+       * Ruined King in this build by 2%, but the build already holds Lord
+       * Dominik's Regards and Riot caps that group at one -- it is not a build
+       * anyone could buy, so it is not an improvement the search missed.
+       */
+      const rest = built.items.filter((_, j) => j !== i);
+      if (!groupsAllow(engine.dataset, rest, item)) continue;
+      const items = built.items.map((id, j) => (j === i ? item.id : id));
+      let got;
+      try { got = score(items); } catch { continue; }
+      assert.ok(got <= baseline * 1.001,
+        `swapping ${current.name} for ${item.name} scores ${got.toFixed(0)} `
+        + `against the recommended ${baseline.toFixed(0)}`);
     }
   }
 });

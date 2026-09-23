@@ -88,6 +88,8 @@ export function defineAbilities(spec) {
  * @typedef {object} HitSpec
  * @property {string}  calc            calculation name in the dataset
  * @property {number}  [instances]     how many times it lands (default 1)
+ * @property {string} [label]   what to call this hit in a damage breakdown,
+ *   when the slot it is declared on is not what a player would call it
  * @property {boolean} [canCrit]       default false
  * @property {boolean} [appliesOnHit]  triggers on-hit effects
  * @property {number}  [onHitEffectiveness] partial on-hit, e.g. 0.5
@@ -152,11 +154,66 @@ export function damage({
    * rather than typed in, so a balance change follows automatically.
    */
   internalCooldown = 0,
+  /*
+   * Whether an extra application of on-hit effects (Guinsoo's Phantom Hit,
+   * Dusk and Dawn) repeats this instance. False for damage that *is* the extra
+   * application's trigger, which would otherwise pay for itself twice.
+   */
+  repeatsOnHit = true,
 }) {
   return {
     amount, type, source, canCrit, appliesOnHit, tags, extraTargetsOnly,
-    internalCooldown,
+    internalCooldown, repeatsOnHit,
   };
+}
+
+/**
+ * Spellblade: after an ability, the next attack inside the window is
+ * empowered, and the item then waits out its cooldown before a cast can arm it
+ * again.
+ *
+ * Seven items carried their own copy of this and none read the cooldown they
+ * all `require`, so casts in quick succession armed a Spellblade per cast. The
+ * Sheen family shares one `key` because only one Spellblade is armed at a time.
+ * `amount(ctx)` is the item's own calculation wherever Riot ships one: Essence
+ * Reaver's hand-built figure left out its critical strike scaling and read 175
+ * where Riot's `SpellbladeDamage` reads 213.
+ */
+export function spellblade(dv, {
+  key = 'spellblade', amount, type, source = 'Spellblade', onHitMultiplier = 1,
+}) {
+  const cooldown = dv.SpellbladeCooldown ?? dv.Cooldown ?? 0;
+  const window = dv.SpellBladeDuration ?? 10;
+  const armedAt = (u, time) => {
+    const armed = u.state.buffs.get(key);
+    return !!armed && time >= armed.readyAt && time <= armed.until;
+  };
+  const effect = {
+    onAbilityCast({ unit: u, time }) {
+      const last = u.state.counters.get(`${key}:proc`) ?? -Infinity;
+      if (time - last < cooldown) return;
+      u.state.buffs.set(key, { readyAt: time, until: time + window });
+    },
+    onHit(ctx) {
+      const { unit: u, time } = ctx;
+      if (!armedAt(u, time)) return [];
+      u.state.buffs.delete(key);
+      u.state.counters.set(`${key}:proc`, time);
+      const v = amount(ctx);
+      return v > 0
+        ? [damage({ amount: v, type, source, repeatsOnHit: onHitMultiplier <= 1 })] : [];
+    },
+  };
+  /*
+   * Dusk and Dawn applies on-hit effects again on the empowered attack. The
+   * multiplier is read before any on-hit fires, so it only *looks* at the
+   * buff; spending it there, as the old spec did, left the item's own damage
+   * nothing to find, and it never landed once.
+   */
+  if (onHitMultiplier > 1) {
+    effect.onHitMultiplier = ({ unit: u, time }) => (armedAt(u, time) ? onHitMultiplier : 1);
+  }
+  return effect;
 }
 
 /** Helper: read a data value with a clear error if the name has gone away. */
@@ -246,6 +303,23 @@ export function dotWindow(unit, key, time, duration) {
   unit.state?.counters?.set(key, time);
   if (last === undefined || time - last >= duration) return duration;
   return Math.max(0, time - last);
+}
+
+/**
+ * Whether a timed state (Yunara's Transcendent State) covers `time`.
+ *
+ * Windows are open at the start: a cast in the same instant as the one that
+ * enters the state was made before it, as a rotation casts them in order, so
+ * Yunara's opening W is Arc of Judgment and the one after her ultimate is Arc
+ * of Ruin.
+ */
+export function stateActive(unit, name, time, { attack = false } = {}) {
+  for (const [start, end] of unit.state?.stateWindows?.[name] ?? []) {
+    // An attack in the same instant as the cast comes after it, so it is inside.
+    const after = attack ? time >= start - 1e-9 : time > start + 1e-9;
+    if (after && time <= end + 1e-9) return true;
+  }
+  return false;
 }
 
 /** Ranged vs melee, which many item passives branch on. */

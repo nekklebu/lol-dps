@@ -91,7 +91,18 @@ add('drmundo', {
   e: {
     hits: [{ calc: 'AdditionalDamage', type: 'physical', appliesOnHit: true }],
     empowersNextAttack: true,
-    notes: 'PassiveBonusAD is a standing stat rather than a damage instance.',
+    /** Blunt Force Trauma's passive: attack damage from bonus health, always on. */
+    effect() {
+      return {
+        // Reads bonus health, so after anything that raises it.
+        buildOrder: 20,
+        onBuild(u) {
+          if (!u.isLearned('e')) return;
+          const ad = u.evaluate('e', 'PassiveBonusAD', { target: null }) ?? 0;
+          if (ad > 0) u.stats.add('attackDamage', ad);
+        },
+      };
+    },
   },
 });
 
@@ -141,19 +152,55 @@ add('gragas', {
 });
 
 add('gwen', {
+  w: {
+    hits: [],
+    /*
+     * Hallowed Mist: `TotalResists` armour and magic resist while inside it,
+     * for `ZoneDuration` of every cooldown. Survivability only, applied at the
+     * share of the fight the mist covers.
+     */
+    effect() {
+      return {
+        buildOrder: 15,
+        onBuild(u) {
+          if (!u.isLearned('w')) return;
+          const resists = u.evaluate('w', 'TotalResists', { target: null }) ?? 0;
+          const lasts = u.atRank(u.spell('w')?.dataValues?.ZoneDuration, 'w');
+          const cd = u.cooldownOf('w');
+          if (!(resists > 0) || !(lasts > 0) || !(cd > 0)) return;
+          const share = Math.min(1, lasts / cd);
+          u.stats.add('armor', resists * share);
+          u.stats.add('magicResist', resists * share);
+        },
+      };
+    },
+  },
   q: {
-    /** Snip Snip: mini snips per stack, then a stronger final snip. */
-    hits: [
-      { calc: 'MiniSwipeDamage', type: 'magic', instances: 4 },
-      { calc: 'FinalSwipeDamage', type: 'magic' },
-    ],
-    notes: 'Assumes four stacks, the maximum.',
+    /*
+     * Snip Snip! at four stacks: one snip, one more per stack consumed, then
+     * the final snip -- five mini snips and a final, which is exactly Riot's
+     * own `MaxDamage`. It was modelled as four mini snips, one short.
+     *
+     * "The center of each strike converts 50% of the damage into true damage
+     * instead and applies A Thousand Cuts." The conversion is read from
+     * `TrueDamageConversion`; the six A Thousand Cuts procs are dealt by the
+     * passive's own spec.
+     */
+    hits: [{ calc: 'MaxDamage', type: 'magic', trueConversion: 'TrueDamageConversion' }],
+    // Four stacks, one per attack: cast once they are there, not at t=0.
+    stackedByAttacks: 4,
+    notes: 'Cast at four stacks, the maximum, with every snip landing its centre.',
   },
   r: {
+    /*
+     * Needlework is cast up to three times with `LockoutTime` between casts.
+     * All three landed in the same instant, so a kill-chain window saw a
+     * whole ultimate's damage at t=0.
+     */
     hits: [
       { calc: 'TotalDamage', type: 'magic' },
-      { calc: 'TotalDamage3', type: 'magic' },
-      { calc: 'TotalDamage5', type: 'magic' },
+      { calc: 'TotalDamage3', type: 'magic', delay: { dataValue: 'LockoutTime', times: 1 } },
+      { calc: 'TotalDamage5', type: 'magic', delay: { dataValue: 'LockoutTime', times: 2 } },
     ],
     notes: 'Needlework is cast up to three times; all three are counted.',
   },
@@ -468,7 +515,18 @@ add('katarina', {
      * Death Lotus was being counted as a single knife.
      */
     hits: [
-      { calc: 'TotalDamageCalc', type: 'magic' },
+      {
+        calc: 'TotalDamageCalc', type: 'magic',
+        /*
+         * "applies on-hit and on-attack effects, with on-hit and on-attack
+         * damage reduced in effectiveness": `OnHitRatio` per dagger, 25/30/35%,
+         * and `TicksPerSecond` over `Duration` daggers to each champion.
+         */
+        onHitApplications: (u, slot) => {
+          const dv = u.spell(slot)?.dataValues ?? {};
+          return u.atRank(dv.OnHitRatio, slot) * u.atRank(dv.TicksPerSecond, slot) * u.atRank(dv.Duration, slot);
+        },
+      },
       { calc: 'TotalADDamageCalc', type: 'physical' },
     ],
   },
@@ -522,6 +580,24 @@ add('riven', {
       calc: 'MinDamage', maxCalc: 'MaxDamage', lerpBy: 'missingHealth',
       type: 'physical',
     }],
+    /*
+     * Blade of the Exile also grants `BonusAD` for `Duration` seconds, which
+     * was noted and never applied. A fight is opened with it, so it covers the
+     * window up to its duration; stats are fixed while a window runs, so a
+     * longer window gets it at the share it covers.
+     */
+    effect() {
+      return {
+        buildOrder: 25,
+        onBuild(u) {
+          if (!u.isLearned('r')) return;
+          const ad = u.evaluate('r', 'BonusAD', { target: null }) ?? 0;
+          const lasts = u.atRank(u.spell('r')?.dataValues?.Duration, 'r');
+          const window = u.config?.duration ?? 10;
+          if (ad > 0 && lasts > 0) u.stats.add('attackDamage', ad * Math.min(1, lasts / window));
+        },
+      };
+    },
   },
 });
 
@@ -535,14 +611,14 @@ add('riven', {
 add('yasuo', {
   q: {
     /** Steel Tempest critically strikes; it is an attack in all but name. */
-    hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
+    hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: true, appliesOnHit: true, onHitApplications: 1 }],
   },
 });
 
 add('yone', {
   q: {
     /** Mortal Steel, the same. */
-    hits: [{ calc: 'QDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
+    hits: [{ calc: 'QDamage', type: 'physical', canCrit: true, appliesOnHit: true, onHitApplications: 1 }],
   },
 });
 
@@ -837,8 +913,18 @@ add('evelynn', {
 });
 add('belveth', {
   e: {
-    /** Royal Maelstrom strikes repeatedly; the per-strike figure rises as the target's health falls. */
-    hits: [{ calc: 'DamagePerStrike', type: 'physical', alternatives: ['MaxDamagePerStrikeTooltip'] }],
+    /**
+     * Royal Maelstrom strikes repeatedly; the per-strike figure rises as the
+     * target's health falls. It was counted as one strike a cast: Riot ships
+     * the count as `TotalStrikes`, 6 plus one per 40% bonus attack speed.
+     * Each strike applies on-hit at `OnHitRatio`, 12% rising to 24% against a
+     * low target; the floor is taken, as the per-strike damage's is not.
+     */
+    hits: [{
+      calc: 'DamagePerStrike', type: 'physical', alternatives: ['MaxDamagePerStrikeTooltip'],
+      instances: 'TotalStrikes',
+      onHitApplications: (u, slot) => u.atRank(u.spell(slot)?.dataValues?.OnHitRatio, slot) * u.hitInstances(slot, { instances: 'TotalStrikes' }),
+    }],
   },
 });
 add('yone', {
@@ -1012,14 +1098,17 @@ add('nasus', {
 
 add('alistar', {
   e: {
-    /** Trample: a total over its duration, plus a bonus on each attack during it. */
+    /*
+     * Trample deals TotalDamage over its duration, and at MaxStacks its next
+     * attack deals AttackBonusDamage once. Both were marked as riding every
+     * attack, which dealt the whole trample on each of nine attacks in ten
+     * seconds and put Alistar third in the roster. Both are once per cast.
+     */
     hits: [
       { calc: 'TotalDamage', type: 'magic' },
       { calc: 'AttackBonusDamage', type: 'magic', appliesOnHit: true },
     ],
-    onHitWhileActive: true,
-    /** UNCONFIRMED: whether a bolt carries Trample's attack bonus. */
-    propagatesOnHit: false,
+    empowersNextAttack: true,
   },
 });
 
@@ -1068,10 +1157,11 @@ add('kled', {
 add('zeri', {
   e: {
     /** Spark Surge empowers her shots for BuffDuration. */
-    hits: [{ calc: 'BonusDamageTotal', type: 'magic', appliesOnHit: true }],
+    hits: [{ calc: 'BonusDamageTotal', type: 'magic', appliesOnHit: true, onlyInState: 'zeri.e' }],
     /* A timed buff, not a permanent attack playstyle. */
     attackCentric: false,
     onHitWhileActive: true,
+    entersState: { name: 'zeri.e', durationFrom: 'BuffDuration' },
     /** UNCONFIRMED: Zeri's shots are their own mechanic. */
     propagatesOnHit: false,
   },
@@ -1440,21 +1530,50 @@ add('qiyana', {
 add('gwen', {
   e: {
     /** "Empowered Attacks gain @OnHitDamage@ magic damage On-Hit" for BuffDuration. */
-    hits: [{ calc: 'OnHitDamage', type: 'magic', appliesOnHit: true }],
+    hits: [{ calc: 'OnHitDamage', type: 'magic', appliesOnHit: true, onlyInState: 'gwen.e' }],
     /* A timed buff, not a permanent attack playstyle. */
     attackCentric: false,
     onHitWhileActive: true,
+    /*
+     * The buff runs BuffDuration seconds and its first hit refunds CDRefund of
+     * the cooldown, which at high rank brings it back before the buff ends.
+     */
+    entersState: { name: 'gwen.e', durationFrom: 'BuffDuration', cutCooldowns: { e: 'CDRefund' } },
     propagatesOnHit: true,
+    /*
+     * The empowered attacks also gain `BonusAttackSpeed` -- 80% at rank 5 --
+     * which was not modelled, so the kit's main steroid was missing. The first
+     * hit refunds `CDRefund` of the cooldown, so the ability comes back well
+     * inside its own buff at high rank and the steroid is up continuously; at
+     * rank 1 it is up for four seconds of every eleven. It is applied at the
+     * share of the fight it covers.
+     */
+    effect() {
+      return {
+        buildOrder: 20,
+        onBuild(u) {
+          if (!u.isLearned('e')) return;
+          const as = u.evaluate('e', 'BonusAttackSpeed', { target: null }) ?? 0;
+          const dv = u.spell('e')?.dataValues ?? {};
+          const buff = u.atRank(dv.BuffDuration, 'e');
+          const refund = u.atRank(dv.CDRefund, 'e');
+          if (!(as > 0) || !(buff > 0)) return;
+          const cycle = Math.max(buff, u.cooldownOf('e') * (1 - refund));
+          u.stats.add('attackSpeedPct', as * Math.min(1, buff / cycle));
+        },
+      };
+    },
   },
 });
 
 add('nautilus', {
   w: {
     /** "Nautilus' Attacks deal an additional @DotDamageCalc@ magic damage" while shielded. */
-    hits: [{ calc: 'DotDamageCalc', type: 'magic', appliesOnHit: true }],
+    hits: [{ calc: 'DotDamageCalc', type: 'magic', appliesOnHit: true, onlyInState: 'nautilus.w' }],
     /* A timed buff, not a permanent attack playstyle. */
     attackCentric: false,
     onHitWhileActive: true,
+    entersState: { name: 'nautilus.w', durationFrom: 'ShieldDuration' },
     /** UNCONFIRMED: whether a bolt carries Titan's Wrath is unverified. */
     propagatesOnHit: false,
   },

@@ -1,19 +1,20 @@
 /**
  * The simulator, off the main thread.
  *
- * This imports the project's own engine unchanged -- the same modules the CLI
- * runs -- so every number the page shows is produced by the simulator rather
- * than precomputed or approximated. A full build search takes seconds, which is
- * exactly why it belongs in a worker: the controls stay live while it runs.
+ * This imports the project's own engine unchanged, so every number the page
+ * shows is produced by the simulator. Scoring a build takes milliseconds; a
+ * build search takes a minute, which is why it runs here and not on the page.
  */
 import { Registry } from './src/content/registry.js';
 import { Unit } from './src/engine/unit.js';
 import { Target } from './src/engine/target.js';
+import { ENGINE_ASSUMPTIONS } from './src/engine/constants.js';
 import { evaluateBuild } from './src/analysis/metrics.js';
-import { optimizeBuild, recommend, resistsAfterPenetration }
-  from './src/analysis/optimize.js';
+import { optimizeBuild, resistsAfterPenetration, isBoots } from './src/analysis/optimize.js';
 import { optimizeRunePage, buildRuneIndex } from './src/analysis/runes.js';
 import { canonicalItems } from './src/data/items-view.js';
+import { COMPOSITIONS, FIGHT_LENGTHS } from './src/analysis/composition.js';
+import { describeBuild } from './src/analysis/archetype.js';
 
 let dataset = null;
 let registry = null;
@@ -31,22 +32,61 @@ async function boot() {
   };
 }
 
-const targetOf = (t) => engine.target({
-  health: t.health, armor: t.armor, magicResist: t.magicResist, immortal: true,
+/**
+ * The scenario every row is scored under: a fight length, an enemy team, a
+ * level. Single-target figures are taken against the team's priority enemy.
+ */
+function scenarioOf(ctx) {
+  const comp = COMPOSITIONS[ctx.composition] ?? COMPOSITIONS.dummy;
+  const enemy = comp.enemies[comp.priority ?? 0];
+  return {
+    level: ctx.level ?? 18,
+    duration: ctx.duration ?? 10,
+    comp,
+    /*
+     * A kill chain: the carry really loses health, dies, and the next health
+     * bar steps in, so every effect that reads the target's health sees the
+     * health it would really see.
+     */
+    target: engine.target({
+      health: enemy.health, bonusHealth: enemy.bonusHealth ?? 0,
+      armor: enemy.armor, magicResist: enemy.magicResist, respawn: true,
+    }),
+  };
+}
+
+const unitOf = (row, sc) => engine.build({
+  champion: row.champion,
+  level: sc.level,
+  items: row.items.filter(Boolean),
+  runes: (row.runes ?? []).filter(Boolean),
+  config: { duration: sc.duration },
 });
 
-const unitOf = (s, ctx) => engine.build({
-  champion: s.champion,
-  level: ctx.level,
-  items: s.items.filter(Boolean),
-  runes: s.runes.filter(Boolean),
-  config: { duration: ctx.duration },
-});
+const runeNames = (ids) => ids.map((id) => dataset.runes.perks[id]?.name ?? String(id));
+const itemNames = (ids) => ids.map((id) => dataset.items[id]?.name ?? String(id));
 
-/** Everything the controls need to render: champions, items, the rune trees. */
+/** Stat keys the item picker filters and labels by. */
+const STAT_TAGS = {
+  attackDamage: 'ad', abilityPower: 'ap', attackSpeedPct: 'as', critChance: 'crit',
+  health: 'hp', armor: 'armor', magicResist: 'mr', abilityHaste: 'haste',
+  lethality: 'lethality', percentArmorPen: 'pen', flatMagicPen: 'pen', percentMagicPen: 'pen',
+  lifeSteal: 'vamp', omnivamp: 'vamp', mana: 'mana',
+  moveSpeedFlat: 'ms', moveSpeedPct: 'ms',
+};
+
+/** An item's passive text, without the stat lines the picker shows separately. */
+const passiveLines = (item) => String(item.description ?? '')
+  .split('\n').map((l) => l.replace(/\s+/g, ' ').trim())
+  .filter((l) => l && !/^[+\-]?\d/.test(l));
+
+/** Everything the controls need: champions, items, rune trees, scenarios. */
 function meta() {
   const champions = Object.values(dataset.champions)
-    .map((c) => ({ alias: c.alias, name: c.name }))
+    .map((c) => ({
+      alias: c.alias, name: c.name, key: c.key, title: c.title ?? '', roles: c.roles ?? [],
+      ranged: (c.stats?.attackRange ?? 0) > 300,
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const items = canonicalItems(dataset)
@@ -54,213 +94,200 @@ function meta() {
       id: i.id,
       name: i.name,
       gold: i.gold?.total ?? 0,
-      boots: (i.tags ?? []).includes('Boots') || (i.stats?.moveSpeedFlat ?? 0) >= 40,
+      boots: isBoots(i),
+      stats: i.stats ?? {},
+      tags: [...new Set(Object.keys(i.stats ?? {}).map((k) => STAT_TAGS[k]).filter(Boolean))],
+      passive: passiveLines(i),
+      purchaseIdentities: i.purchaseIdentities ?? [],
+      modelled: registry.itemHasBehaviour(i.id),
     }))
     .filter((i) => i.gold >= 800)
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const index = buildRuneIndex(dataset);
   const trees = [];
-  for (const [id, tree] of index.byTree) {
-    const rows = {};
-    for (const [row, ids] of tree.rows) {
-      rows[row] = ids.map((rid) => ({
-        id: rid,
-        name: dataset.runes.perks[rid].name,
-        modelled: registry.runes.has(rid),
-      }));
-    }
-    trees.push({ id, name: tree.name, rows });
+  for (const [id, tree] of buildRuneIndex(dataset).byTree) {
+    trees.push({
+      id,
+      name: tree.name,
+      keystones: (tree.rows.get(0) ?? []).map((rid) => ({ id: rid, name: dataset.runes.perks[rid].name })),
+    });
   }
-  return { patch: dataset.patch, champions, items, trees };
+
+  const compositions = Object.entries(COMPOSITIONS)
+    .map(([key, c]) => ({ key, label: c.label, enemies: c.enemies.map((e) => e.name) }));
+  const lengths = Object.entries(FIGHT_LENGTHS)
+    .map(([key, l]) => ({ key, label: l.label, seconds: l.seconds }));
+  const runeNames = Object.fromEntries(
+    Object.values(dataset.runes.perks).map((r) => [r.id, r.name]));
+  return { patch: dataset.patch, champions, items, trees, compositions, lengths, runeNames };
 }
 
-/** One scenario's full metric set, plus the rows behind the potential figure. */
-function evaluate(s, ctx) {
-  const target = targetOf(ctx.target);
-  const unit = unitOf(s, ctx);
-  const m = evaluateBuild(unit, target, { duration: ctx.duration, registry });
+/** One row's figures under one scenario. */
+function evaluate(row, sc) {
+  const unit = unitOf(row, sc);
+  const m = evaluateBuild(unit, sc.target, {
+    duration: sc.duration, registry, composition: sc.comp, fightLength: sc.duration,
+  });
+  const tf = m.teamfight;
+
+  /*
+   * A slot decided by nothing looks arbitrary until it is said plainly: a
+   * resistance already stripped to zero, or attack speed already on its cap.
+   */
+  const resists = resistsAfterPenetration(unit, sc.target);
+  const profile = m.damageProfile;
+  const cap = Math.max(ENGINE_ASSUMPTIONS.attackSpeedCap, unit.stats.attackSpeedCapOverride);
+  const notes = [];
+  if (resists.magicResist <= 0.01 && profile.magic > 0.02) notes.push('magic resistance is already at zero, so magic penetration adds nothing');
+  if (resists.armor <= 0.01 && profile.physical > 0.02) notes.push('armour is already at zero, so armour penetration adds nothing');
+  if (unit.stats.totalAttackSpeed() >= cap - 1e-3) notes.push(`attack speed is at its ${cap} cap, so more of it adds nothing`);
+
+  const s = unit.stats.snapshot();
   return {
-    /*
-     * What the target has left once this build's penetration is applied. A zero
-     * here is the whole reason a slot can look arbitrary: with nothing left to
-     * strip, another point of penetration is worth exactly nothing, and the
-     * search picks among items that all score the same.
-     */
-    resists: resistsAfterPenetration(unit, target),
-    potential: m.potentialDps,
-    realised: m.realisedDps,
+    team: tf?.team ?? null,
+    carry: tf?.priority ?? null,
     burst: m.burstDamage,
+    ttk: m.timeToKill,
+    simulated: m.realisedDps * sc.duration,
     ehp: m.survivability.effectiveDamageAbsorbed,
     gold: m.gold,
+    duration: sc.duration,
+    madeOf: describeBuild(row.items.filter(Boolean), engine).label,
+    enemies: tf?.enemies ?? [],
+    contribution: (tf?.contribution ?? []).filter((r) => r.team > 0).slice(0, 14),
+    profile: { physical: profile.physical, magic: profile.magic, true: profile.true },
     uptime: m.attackUptime,
-    uptimeReason: m.attackUptimeReason,
-    profile: m.damageProfile,
-    stats: m.stats,
-    breakdown: m.potentialBreakdown
-      .filter((r) => r.total > 0)
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 14)
-      .map((r) => ({
-        source: r.source, type: r.type, total: r.total,
-        targets: r.targets, kind: r.aoeKind,
-      })),
+    statLine: {
+      ad: s.attackDamage, ap: s.abilityPower, as: s.attackSpeed, crit: s.critChance,
+      hp: s.maxHealth, armor: s.armor, mr: s.magicResist, haste: s.abilityHaste,
+    },
+    notes,
+  };
+}
+
+/** Score every row on the bench under one scenario. */
+function bench(rows, ctx) {
+  const sc = scenarioOf(ctx);
+  return {
+    rows: rows.map((r) => {
+      try { return { id: r.id, ok: true, metrics: evaluate(r, sc) }; } catch (e) {
+        return { id: r.id, ok: false, error: e.message };
+      }
+    }),
   };
 }
 
 /**
- * Every keystone measured alone on one build.
+ * The builds worth putting on the bench for a champion.
  *
- * Alone is the point: a keystone swapped into a page built around a different
- * tree is not a better page, it is an illegal one, so the comparison isolates
- * the keystone instead of the page around it.
+ * Two open searches run, one on the fight in front of the user and one on
+ * burst. Each seeds itself from the attack damage, ability power and critical
+ * strike pools, so up to eight candidates come back for the price of two
+ * searches. Whatever is distinct among them is a version of this champion, and
+ * each gets the rune page that suits it so the comparison is fair.
  */
-function keystones(s, ctx, objective) {
-  const target = targetOf(ctx.target);
-  const index = buildRuneIndex(dataset);
-  const score = (runes) => {
-    const unit = engine.build({
-      champion: s.champion, level: ctx.level,
-      items: s.items.filter(Boolean), runes, config: { duration: ctx.duration },
-    });
-    const m = evaluateBuild(unit, target, { duration: ctx.duration, registry });
-    return { potential: m.potentialDps, realised: m.realisedDps, burst: m.burstDamage };
-  };
+function versions(champion, ctx, objective) {
+  const sc = scenarioOf(ctx);
+  const common = { engine, champion, target: sc.target, slots: 6, beam: 3, level: sc.level, duration: sc.duration };
+  const page = (items, obj) => optimizeRunePage({ ...common, items, objective: obj });
 
-  const none = score([]);
-  const key = objective === 'burst' ? 'burst' : objective === 'dps' ? 'realised' : 'potential';
+  const seen = new Map();
+  /*
+   * Three searches: the fight on screen, damage on the carry alone, and burst.
+   * The first credits area damage and cleave on the enemies beside the target,
+   * which can crowd out the build that kills the carry fastest.
+   */
+  for (const obj of objective === 'burst' ? ['burst', 'carry', 'damage'] : [objective, 'carry', 'burst']) {
+    const runes = page([], obj)?.runes ?? [];
+    let res;
+    try { res = optimizeBuild({ ...common, objective: obj, runes }); } catch { continue; }
+
+    for (const c of [{ items: res.items }, ...(res.seedBuilds ?? [])]) {
+      const items = (c.items ?? []).filter(Boolean);
+      const key = [...items].sort((a, b) => a - b).join(',');
+      if (items.length < 2 || seen.has(key)) continue;
+      const own = page(items, obj)?.runes ?? runes;
+      seen.set(key, { items, itemNames: itemNames(items), runes: own, runeNames: runeNames(own) });
+    }
+  }
+  return { versions: [...seen.values()] };
+}
+
+/**
+ * What a build loses without each item, and what the search puts there instead.
+ * Each item is banned in turn and the search re-run on the same slots.
+ */
+function flexibility(row, ctx, objective) {
+  const sc = scenarioOf(ctx);
+  const items = row.items.filter(Boolean);
+  const common = {
+    engine, champion: row.champion, target: sc.target, objective, beam: 3,
+    runes: (row.runes ?? []).filter(Boolean),
+    slots: items.length,
+    requireBoots: items.some((id) => isBoots(dataset.items[id])),
+    level: sc.level, duration: sc.duration,
+  };
+  const base = optimizeBuild({ ...common, locked: items });
+
   const rows = [];
-  for (const [id, places] of index.placement) {
-    const row0 = places.find((p) => p.row === 0);
-    if (!row0) continue;
-    let m = null;
-    try { m = score([id]); } catch { m = null; }
-    if (!m) continue;
+  for (const id of items) {
+    let res;
+    try { res = optimizeBuild({ ...common, banned: [id] }); } catch { continue; }
     rows.push({
       id,
-      name: dataset.runes.perks[id].name,
-      tree: index.byTree.get(row0.style).name,
-      treeId: row0.style,
-      ...m,
-      gain: none[key] > 0 ? (m[key] - none[key]) / none[key] : 0,
+      name: dataset.items[id]?.name ?? String(id),
+      cost: base.score > 0 ? (res.score / base.score) - 1 : 0,
+      replacedBy: itemNames(res.items.filter((x) => !items.includes(x))),
+      items: res.items,
+      itemNames: itemNames(res.items),
     });
   }
-  rows.sort((a, b) => b[key] - a[key]);
-  return { rows, none, key };
+  rows.sort((a, b) => a.cost - b.cost);
+  return { rows };
 }
 
-/**
- * The genuinely different ways to build this champion for one objective.
- *
- * Searching each item style separately and showing five columns is mostly
- * noise: on Kled's burst, four of the five styles converge on the same six
- * items. So identical builds are collapsed into one result carrying every style
- * that produced it, and what comes back is the list of real choices rather than
- * a fixed number of columns.
- *
- * The rune page is optimised once and shared, deliberately -- the question is
- * which items suit the champion, and moving the runes alongside them would
- * confound it.
- */
-function styles(scenario, ctx, objective) {
-  const target = targetOf(ctx.target);
-  const base = optimizeBuild({
-    engine, champion: scenario.champion, target, runes: [],
-    objective, style: 'auto', slots: 6, beam: 3,
-    level: ctx.level, duration: ctx.duration,
-  });
+/** The best legal page built around one keystone, for one build. */
+function runePage(row, ctx, keystone, objective) {
+  const sc = scenarioOf(ctx);
   const page = optimizeRunePage({
-    engine, champion: scenario.champion, target, items: base.items,
-    objective, level: ctx.level, duration: ctx.duration,
+    engine, champion: row.champion, target: sc.target, items: row.items.filter(Boolean),
+    objective, lockKeystone: keystone, level: sc.level, duration: sc.duration,
   });
   const runes = page?.runes ?? [];
-
-  const byBuild = new Map();
-  for (const style of ['auto', 'ad', 'ap', 'crit', 'hybrid']) {
-    let res;
-    try {
-      res = optimizeBuild({
-        engine, champion: scenario.champion, target, runes,
-        objective, style, slots: 6, beam: 3,
-        level: ctx.level, duration: ctx.duration,
-      });
-    } catch { continue; }
-    const key = [...res.items].sort((a, b) => a - b).join(',');
-    if (!byBuild.has(key)) {
-      byBuild.set(key, { items: res.items, itemNames: res.itemNames, styles: [] });
-    }
-    byBuild.get(key).styles.push(style);
-  }
-
-  const builds = [];
-  for (const entry of byBuild.values()) {
-    const m = evaluate({ champion: scenario.champion, items: entry.items, runes }, ctx);
-    builds.push({ ...entry, metrics: m });
-  }
-  const key = objective === 'burst' ? 'burst'
-    : objective === 'dps' ? 'realised'
-      : objective === 'survivability' ? 'ehp' : 'potential';
-  builds.sort((a, b) => b.metrics[key] - a.metrics[key]);
-  return { runes, runeNames: page?.runeNames ?? [], builds, rankedBy: key };
+  return { runes, runeNames: runeNames(runes) };
 }
 
-/** Every keystone's best page for this build, strongest first. */
-function runePages(scenario, ctx, objective, top = 5) {
+/** Every keystone's best page for one build, strongest first. */
+function runePages(row, ctx, objective, top = 8) {
+  const sc = scenarioOf(ctx);
   const page = optimizeRunePage({
-    engine, champion: scenario.champion, target: targetOf(ctx.target),
-    items: scenario.items.filter(Boolean), objective,
-    level: ctx.level, duration: ctx.duration,
+    engine, champion: row.champion, target: sc.target, items: row.items.filter(Boolean),
+    objective, level: sc.level, duration: sc.duration,
   });
-  if (!page) return { pages: [] };
   return {
-    pages: page.ranked.slice(0, top).map((r) => ({
-      keystone: r.keystone,
-      primaryTree: r.primaryTree,
-      secondaryTree: r.secondaryTree,
-      names: r.names,
-      runes: r.runes,
-      behind: r.behind,
+    pages: (page?.ranked ?? []).slice(0, top).map((r) => ({
+      keystone: r.keystone, primaryTree: r.primaryTree, secondaryTree: r.secondaryTree,
+      names: r.names, runes: r.runes, behind: r.behind,
     })),
   };
 }
+
+const COMMANDS = {
+  meta: () => meta(),
+  bench: (p) => bench(p.rows, p.ctx),
+  versions: (p) => versions(p.champion, p.ctx, p.objective),
+  flexibility: (p) => flexibility(p.row, p.ctx, p.objective),
+  runePage: (p) => runePage(p.row, p.ctx, p.keystone, p.objective),
+  runePages: (p) => runePages(p.row, p.ctx, p.objective, p.top),
+};
 
 self.onmessage = async (ev) => {
   const { id, cmd, payload } = ev.data;
   try {
     if (!engine) await boot();
-    let result;
-    if (cmd === 'meta') result = meta();
-    else if (cmd === 'evaluate') result = evaluate(payload.scenario, payload.ctx);
-    else if (cmd === 'keystones') result = keystones(payload.scenario, payload.ctx, payload.objective);
-    else if (cmd === 'styles') result = styles(payload.scenario, payload.ctx, payload.objective);
-    else if (cmd === 'runePages') result = runePages(payload.scenario, payload.ctx, payload.objective, payload.top);
-    else if (cmd === 'optimizeRunes') {
-      const page = optimizeRunePage({
-        engine, champion: payload.scenario.champion, target: targetOf(payload.ctx.target),
-        items: payload.scenario.items.filter(Boolean), objective: payload.objective,
-        level: payload.ctx.level, duration: payload.ctx.duration,
-      });
-      result = { runes: page.runes, layout: page.layout };
-    } else if (cmd === 'optimizeBuild') {
-      const res = optimizeBuild({
-        engine, champion: payload.scenario.champion, target: targetOf(payload.ctx.target),
-        runes: payload.scenario.runes.filter(Boolean),
-        objective: payload.objective, style: payload.style ?? 'auto',
-        locked: payload.locked ?? [], slots: 6, beam: 4,
-        level: payload.ctx.level, duration: payload.ctx.duration,
-      });
-      result = { items: res.items, path: res.path.map((p) => ({ item: p.item, gold: p.gold })) };
-    } else if (cmd === 'recommend') {
-      const res = recommend({
-        engine, champion: payload.scenario.champion, target: targetOf(payload.ctx.target),
-        objective: payload.objective, style: payload.style ?? 'auto',
-        locked: payload.locked ?? [], slots: 6, beam: 4,
-        level: payload.ctx.level, duration: payload.ctx.duration,
-      });
-      result = { items: res.build.items, runes: res.runes.runes };
-    } else throw new Error(`unknown command "${cmd}"`);
-
-    self.postMessage({ id, ok: true, result });
+    const run = COMMANDS[cmd];
+    if (!run) throw new Error(`unknown command "${cmd}"`);
+    self.postMessage({ id, ok: true, result: run(payload ?? {}) });
   } catch (e) {
     self.postMessage({ id, ok: false, error: e?.message ?? String(e) });
   }

@@ -139,7 +139,16 @@ function evalPart(node, ctx) {
        */
       let total = f32(node.mLevel1Value ?? 0);
       const bps = [...(node.mBreakpoints ?? [])].sort((a, b) => a.mLevel - b.mLevel);
-      let perLevel = f32(node.mBonusPerLevel ?? 0);
+      /*
+       * The per-level increment before the first breakpoint is
+       * `mInitialBonusPerLevel` -- every one of the 81 nodes in the game that
+       * carries one names it so, and none uses `mBonusPerLevel`. Reading only the
+       * latter dropped all growth below the first breakpoint: Jhin's Whisper
+       * read 36% at level 18 against the 44% his tooltip states, and Cassiopeia's
+       * E, Sona's and Akali's passives and Rengar's empowered abilities were all
+       * short by the same shape.
+       */
+      let perLevel = f32(node.mInitialBonusPerLevel ?? node.mBonusPerLevel ?? 0);
       for (let lvl = 2; lvl <= ctx.level; lvl++) {
         for (const bp of bps) {
           if (bp.mBonusPerLevelAtAndAfter !== undefined && lvl >= bp.mLevel) {

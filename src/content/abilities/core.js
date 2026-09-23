@@ -1,4 +1,4 @@
-import { defineAbilities } from '../schema.js';
+import { defineAbilities, damage } from '../schema.js';
 
 /**
  * Ability semantics.
@@ -141,9 +141,19 @@ add({
   abilities: {
     q: { hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: false }] },
     w: {
-      /** Ricochet bounces apply on-hit effects at reduced damage. */
-      hits: [{ calc: 'BounceDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
+      /**
+       * Ricochet bounces apply on-hit effects at reduced damage, for
+       * `BuffDuration` seconds after the cast.
+       * A timed buff: the on-hit lands only inside the window the cast opens.
+       * Declared on every attack, it ran for the whole fight -- the buff's
+       * cooldown and duration never mattered.
+       */
+      hits: [{
+        calc: 'BounceDamage', type: 'physical', canCrit: true, appliesOnHit: true,
+        onlyInState: 'sivir.w',
+      }],
       onHitWhileActive: true,
+      entersState: { name: 'sivir.w', durationFrom: 'BuffDuration' },
       /** Ricochet replaces the attack with its own bounce chain. */
       propagatesOnHit: false,
       notes: 'Bounces hit additional targets; single-target value is the primary hit.',
@@ -235,9 +245,16 @@ add({
   champion: 'kogmaw',
   abilities: {
     w: {
-      /** Bio-Arcane Barrage adds % max health magic damage on-hit. */
-      hits: [{ calc: 'TotalHealthDamage', type: 'magic' }],
+      /**
+       * Bio-Arcane Barrage adds % max health magic damage on-hit for
+       * `Duration` seconds.
+       * A timed buff: the on-hit lands only inside the window the cast opens.
+       * Declared on every attack, it ran for the whole fight -- the buff's
+       * cooldown and duration never mattered.
+       */
+      hits: [{ calc: 'TotalHealthDamage', type: 'magic', onlyInState: 'kogmaw.w' }],
       onHitWhileActive: true,
+      entersState: { name: 'kogmaw.w', durationFrom: 'Duration' },
       /** Bio-Arcane Barrage is a listed on-hit effect. */
       propagatesOnHit: true,
     },
@@ -256,7 +273,42 @@ add({
       onHitWhileActive: true,
       /** Blighted Quiver is a listed on-hit effect. */
       propagatesOnHit: true,
-      notes: 'PercentHPPerStack applies when Q or R detonates Blight stacks.',
+      /*
+       * Blight: each attack stacks it, up to `MaxStacks` for `DebuffDuration`,
+       * and Varus' other abilities detonate it for `PercentHPPerStack` of the
+       * target's maximum health per stack. The detonation was noted and never
+       * dealt, which is most of what an on-hit Varus build is for.
+       */
+      effect(unit) {
+        if (!unit.isLearned('w')) return null;
+        const dv = unit.spell('w')?.dataValues ?? {};
+        const max = unit.atRank(dv.MaxStacks, 'w') || 3;
+        const lasts = unit.atRank(dv.DebuffDuration, 'w') || 6;
+        const get = (u, time) => {
+          const s = u.state.counters.get('blight') ?? { n: 0, last: -Infinity };
+          if (time - s.last > lasts) s.n = 0;
+          return s;
+        };
+        return {
+          onHit: ({ unit: u, time }) => {
+            const s = get(u, time);
+            s.n = Math.min(max, s.n + 1);
+            s.last = time;
+            u.state.counters.set('blight', s);
+            return [];
+          },
+          onAbilityHit: ({ unit: u, target, time, source }) => {
+            if (!/^[QER] /.test(source ?? '')) return [];
+            const s = get(u, time);
+            if (!(s.n > 0)) return [];
+            const per = u.abilityDamage('w', 'PercentHPPerStack', { target }) ?? 0;
+            const amount = per * s.n;
+            u.state.counters.set('blight', { n: 0, last: time });
+            return amount > 0 ? [damage({ amount, type: 'magic', source: 'Blight (detonation)' })] : [];
+          },
+          onKill: ({ unit: u }) => u.state.counters.delete('blight'),
+        };
+      },
     },
     q: { hits: [{ calc: 'TotalDamageMax', type: 'physical' }] },
     e: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
@@ -273,13 +325,33 @@ add({
       notes: 'Double Strike: every third attack strikes twice.',
     },
     q: {
-      hits: [{ calc: 'SingleTotalDamage', type: 'physical' }],
+      hits: [{
+        calc: 'SingleTotalDamage', type: 'physical',
+        /*
+         * "on-hit damage reduced to 75% effectiveness" on the first mark and
+         * 18.75% on each further mark on the same enemy: `BaseOnHitMultiplier`
+         * and `SubsequentHitMultiplier` of it, over `AlphaStrikeBounces`.
+         * Alpha Strike carried none of the on-hit a Yi build is made of.
+         */
+        onHitApplications: (u, slot) => {
+          const dv = u.spell(slot)?.dataValues ?? {};
+          const base = u.atRank(dv.BaseOnHitMultiplier, slot);
+          const strikes = u.atRank(dv.AlphaStrikeBounces, slot);
+          return base * (1 + Math.max(0, strikes - 1) * u.atRank(dv.SubsequentHitMultiplier, slot));
+        },
+      }],
       notes: 'Single-target value; SubesquentDamage covers additional bounces.',
     },
     e: {
-      /** Wuju Style adds true damage to every attack while active. */
-      hits: [{ calc: 'TotalDamage', type: 'true' }],
+      /**
+       * Wuju Style adds true damage to every attack for `Duration` seconds.
+       * A timed buff: the on-hit lands only inside the window the cast opens.
+       * Declared on every attack, it ran for the whole fight -- the buff's
+       * cooldown and duration never mattered.
+       */
+      hits: [{ calc: 'TotalDamage', type: 'true', onlyInState: 'masteryi.e' }],
       onHitWhileActive: true,
+      entersState: { name: 'masteryi.e', durationFrom: 'Duration' },
       /** Wuju Style is a listed on-hit effect. */
       propagatesOnHit: true,
     },

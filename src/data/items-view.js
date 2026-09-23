@@ -1,12 +1,15 @@
 /**
  * Hand-maintained exclusions.
  *
- * Riot's public data does not separate alternate-mode items from Summoner's
- * Rift ones once they carry a four-digit id: map flags, `inStore`,
- * `displayInItemSets`, shop-tree tags and categories are identical between
- * Hexoptics C44 and Infinity Edge. Six-digit ids are filtered automatically,
- * but nothing in the data catches the rest, so the remainder is a list a person
- * maintains rather than a rule invented from a pattern that does not exist.
+ * Six-digit ids are filtered automatically. This list exists for anything that
+ * slips through with a four-digit id, because no field in Riot's data separates
+ * a four-digit alternate-mode item from a Summoner's Rift one -- map flags,
+ * `inStore`, `displayInItemSets`, shop-tree tags and categories all match.
+ *
+ * It is empty, and correctly so. The 25xx block (Hexoptics C44, Actualizer,
+ * Dusk and Dawn, Fiendhunter Bolts, Endless Hunger, Bastionbreaker, Bandlepipes,
+ * Protoplasm Harness) reads like mode gear but is the 2026 Summoner's Rift item
+ * pass. Check the wiki before adding an item on the strength of its name.
  *
  * The list is carried *in the dataset*, written there at build time from
  * `data/excluded-items.json`. It used to be read off disk here on first use,
@@ -57,6 +60,22 @@ export function canonicalItems(dataset) {
   }
   return [...byName.values()];
 }
+
+/**
+ * Whether a champion may buy an item. Riot restricts a few by attack type
+ * (`purchaseIdentities`, e.g. Runaan's Hurricane is `["Ranged"]`); a champion
+ * is ranged when its base attack range is over 300, as everywhere else here.
+ */
+export function canPurchase(item, champion) {
+  const ids = item?.purchaseIdentities ?? [];
+  if (!ids.length) return true;
+  const ranged = (champion?.stats?.attackRange ?? 0) > 300;
+  return ids.some((id) => (id === 'Ranged' ? ranged : id === 'Melee' ? !ranged : true));
+}
+
+/** Boots, by the two signals the dataset carries. */
+export const isBoots = (item) => !!item
+  && ((item.tags ?? []).includes('Boots') || (item.stats?.moveSpeedFlat ?? 0) >= 40);
 
 /** Canonical items that carry a unique passive or active. */
 export function itemsWithPassive(dataset) {

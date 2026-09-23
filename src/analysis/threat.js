@@ -175,6 +175,8 @@ export function threatTarget(dataset, threat, opts = {}) {
      */
     bonusHealth: threat.defenses.avgBonusHealth ?? 0,
     constants: dataset.constants,
-    immortal: opts.immortal !== false,
+    // A kill chain unless the caller asks for the dummy or a single kill.
+    immortal: opts.immortal === true,
+    respawn: opts.respawn ?? opts.immortal !== true,
   });
 }

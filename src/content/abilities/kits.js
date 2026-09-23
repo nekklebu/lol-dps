@@ -1,4 +1,5 @@
-import { defineAbilities, damage } from '../schema.js';
+import { defineAbilities, damage, atCeiling, stateActive } from '../schema.js';
+import { computeDamage } from '../../engine/damage.js';
 
 /**
  * Kits whose mechanics are amplifiers, auras or on-hit states rather than
@@ -36,8 +37,7 @@ add('yunara', {
      * bonus is weighted by crit chance here for consistency.
      */
     effect(unit) {
-      const amp = unit.evaluate('p', 'Calc_Damage_Amp', { target: null }) ?? 0;
-      if (!(amp > 0)) return null;
+      if (!((unit.evaluate('p', 'Calc_Damage_Amp', { target: null }) ?? 0) > 0)) return null;
       return {
         /*
          * Its size comes from the attack that triggered it, so it does not
@@ -48,6 +48,13 @@ add('yunara', {
         onHit: ({ unit: u }) => {
           const critChance = u.stats.totalOf('critChance');
           if (!(critChance > 0)) return [];
+          /*
+           * Read when it fires, not when the effect is created: effects are
+           * created before build-time stat changes run, so an ability power
+           * ratio read then missed Rabadon's, adaptive runes and every
+           * conversion.
+           */
+          const amp = u.evaluate('p', 'Calc_Damage_Amp', { target: null }) ?? 0;
           const critHit = u.autoAttackDamage() * u.stats.critMultiplier();
           return [damage({
             amount: critHit * amp * critChance,
@@ -62,35 +69,121 @@ add('yunara', {
 
   q: {
     /**
-     * Cultivation of Spirit is an on-hit ability, not a cast-once nuke.
-     *   Passive: Calc_Passive_Damage magic damage on every attack.
-     *   Active:  consumes Unleash for Calc_Attack_Speed and adds Calc_Damage
-     *            magic damage on-hit for the duration.
+     * Cultivation of Spirit.
+     *   Passive: Calc_Passive_Damage magic damage on every attack, always.
+     *   Active:  8 Unleash, two per attack on a champion, buy Buff_Duration
+     *            seconds of Calc_Attack_Speed and Calc_Damage on-hit. During
+     *            the Transcendent State it is simply on, for the whole state.
+     *
+     * The active used to be on permanently -- its attack speed added to the
+     * stat block and its on-hit on every attack. That is right for a fight
+     * opened with the ultimate and shorter than it, and wrong for everything
+     * else: between ultimates it is up for five seconds, then down for the four
+     * attacks it takes to recharge.
+     *
      * Calc_Damage_Spread is the attack spread to nearby enemies during the
      * active, so it adds nothing against a single target.
      */
-    hits: [
-      { calc: 'Calc_Passive_Damage', type: 'magic' },
-      { calc: 'Calc_Damage', type: 'magic' },
-    ],
+    hits: [{ calc: 'Calc_Passive_Damage', type: 'magic', label: 'Q passive (on-hit)' }],
     onHitWhileActive: true,
     /** Cultivation of Spirit is on-hit magic damage, passive and active alike. */
     propagatesOnHit: true,
     effect(unit) {
-      const q = unit.spell('q');
-      const rank = unit.rankOf('q');
-      const as = unit.evaluate('q', 'Calc_Attack_Speed', { target: null }) ?? 0;
-      if (!(as > 0)) return null;
+      if (!unit.isLearned('q')) return null;
+      const dv = unit.spell('q')?.dataValues ?? {};
+      const at = (k) => unit.atRank(dv[k], 'q');
+      const maxStacks = at('Resource_Max');
+      const perAttack = at('Resource_Champion');
+      const activeFor = at('Buff_Duration');
+      const spreadEfficacy = at('Spread_Onhit_Efficacy');
+      if (!(maxStacks > 0) || !(perAttack > 0)) return null;
+      const on = (u, s, time) => time <= s.until + 1e-9 || stateActive(u, 'transcendent', time, { attack: true });
+      /*
+       * One attack under the rule. An attack made while the active is up is
+       * empowered; one made while it is down adds Unleash, and the eighth
+       * stack is spent at once on activation, so the attacks after it are
+       * the empowered ones.
+       */
+      const attack = (u, key, time) => {
+        const s = u.state.counters.get(key) ?? { stacks: 0, until: -Infinity };
+        const active = on(u, s, time);
+        if (active) s.spreadAt = time;
+        else {
+          s.stacks = Math.min(maxStacks, s.stacks + perAttack);
+          if (s.stacks >= maxStacks) { s.stacks = 0; s.until = time + activeFor; }
+        }
+        u.state.counters.set(key, s);
+        return { active, s };
+      };
       return {
-        /** The active's attack speed is a large part of her damage. */
-        onBuild(u) {
-          if (u.config?.yunaraQActive !== false) u.stats.add('attackSpeedPct', as);
+        /** The active's on-hit is an on-hit effect: Guinsoo's applies it again. */
+        isOnHit: true,
+        /*
+         * While active her attacks also spread to enemies near the target for
+         * Calc_Damage_Spread physical damage -- the same two nearby enemies a
+         * hydra's cleave is credited with, and nothing on the target itself.
+         */
+        extraTargets: 2,
+        /*
+         * "Each spread attack applies life steal and on-hit effects, with
+         * on-hit damage reduced to 30% effectiveness" -- `Spread_Onhit_Efficacy`.
+         * The ceiling asks after every on-hit of an attack has fired, so the
+         * whole build's on-hit that attack reaches the spread targets at that
+         * share. It was missing, and Nashor's, Botrk and her own Q stopped at
+         * the attacked enemy.
+         */
+        spreadsOnHit: ({ unit: u, time }) => {
+          const s = u.state.counters.get('yunaraQ');
+          return s && s.spreadAt === time && spreadEfficacy > 0
+            ? { targets: 2, efficacy: spreadEfficacy, source: 'Q spread (on-hit)' } : null;
         },
-        buffDuration: dvAt(q, 'Buff_Duration', rank),
+        onHit: ({ unit: u, target, time }) => {
+          if (!attack(u, 'yunaraQ', time).active) return [];
+          const out = [];
+          const v = u.abilityDamage('q', 'Calc_Damage', { target });
+          if (v > 0) out.push(damage({ amount: v, type: 'magic', source: 'Q active (on-hit)' }));
+          const spread = u.abilityDamage('q', 'Calc_Damage_Spread', { target });
+          if (spread > 0) {
+            out.push(damage({
+              // "will critically strike if the triggering attack does".
+              amount: spread * 2, type: 'physical', source: 'Q spread', extraTargetsOnly: true,
+              canCrit: true,
+            }));
+            /*
+             * A spread that crits carries Vow of the First Lands to the enemy it
+             * lands on: bonus magic damage of the passive's share of that
+             * critical spread. Confirmed in the practice tool -- the wiki is
+             * silent on it. Weighted by crit chance, as the passive is on the
+             * attacked enemy.
+             */
+            const amp = u.evaluate('p', 'Calc_Damage_Amp', { target: null }) ?? 0;
+            const critChance = u.stats.totalOf('critChance');
+            if (amp > 0 && critChance > 0) {
+              out.push(damage({
+                amount: spread * 2 * u.stats.critMultiplier() * amp * critChance,
+                type: 'magic', source: 'Vow of the First Lands (spread)', extraTargetsOnly: true,
+              }));
+            }
+          }
+          return out;
+        },
+        /*
+         * The active's attack speed, for the gap after an attack made while it
+         * is up. The ceiling walks its attack chain before any on-hit fires, so
+         * that walk keeps its own count under the same rule.
+         */
+        attackSpeedBonusPct: (ctx) => {
+          const { unit: u, time } = ctx;
+          const as = u.evaluate('q', 'Calc_Attack_Speed', { target: null }) ?? 0;
+          if (!(as > 0)) return 0;
+          if (atCeiling(ctx)) return on(u, attack(u, 'yunaraQChain', time).s, time) ? as : 0;
+          const s = u.state.counters.get('yunaraQ');
+          return s && on(u, s, time) ? as : 0;
+        },
       };
     },
-    notes: 'Calc_Damage applies only while the active is up; Calc_Damage_Spread ' +
-           'hits nearby enemies and contributes nothing single-target.',
+    notes: 'The active runs Buff_Duration seconds on eight Unleash, and for the whole '
+         + 'Transcendent State; Calc_Damage_Spread hits nearby enemies only.',
   },
 
   w: {
@@ -103,32 +196,103 @@ add('yunara', {
      * for a quarter of the rate each. Its damage is the rate across
      * `Linger_Duration`, which is one second, so the whole burn is one
      * `Calc_Damage_Per_Second` and the model was counting two.
+     *
+     * In the Transcendent State every W is Arc of Ruin instead, whose damage
+     * lives on the ultimate's spell as `Calc_RW_Damage` and scales with the
+     * ultimate's rank. It used to be dealt once, when the ultimate was cast,
+     * beside an Arc of Judgment on every W -- one Ruin per ultimate where the
+     * state holds two or three.
      */
     hits: [
-      { calc: 'Calc_Damage_Initial', type: 'magic' },
-      { calc: 'Calc_Damage_Per_Second', type: 'magic' },
+      {
+        calc: 'Calc_Damage_Initial', type: 'magic', label: 'W Arc of Judgment (impact)',
+        notInState: 'transcendent',
+      },
+      {
+        calc: 'Calc_Damage_Per_Second', type: 'magic', label: 'W Arc of Judgment (burn)',
+        notInState: 'transcendent',
+      },
+      {
+        calc: 'Calc_RW_Damage', from: 'r', type: 'magic', typeSource: 'stated',
+        label: 'W Arc of Ruin', onlyInState: 'transcendent',
+      },
     ],
-    notes: 'Transcendent State replaces this with Arc of Ruin, whose damage ' +
-           'lives on R as Calc_RW_Damage.',
   },
 
   r: {
     /**
-     * Transcend One's Self is a state change, but it carries the empowered W
-     * (Arc of Ruin) damage on its own spell: Calc_RW_Damage, built from
-     * RW_Damage_Base with RW_ADRatio 1.2 and RW_APRatio 0.75.
-     *
-     * W's tooltip references it as @Spell.YunaraR:Calc_RW_Damage@, so the
-     * calculation belongs to R and is credited here.
+     * Transcend One's Self deals nothing itself: it enters the Transcendent
+     * State for Buff_Duration seconds. W becomes Arc of Ruin with its remaining
+     * cooldown cut by RW_CDR as the state starts and again as it ends, and Q's
+     * active is on throughout -- so W, then the ultimate, then W again.
      */
-    hits: [{ calc: 'Calc_RW_Damage', type: 'magic', typeSource: 'stated' }],
-    notes: 'Damage is the empowered Arc of Ruin cast during the Transcendent ' +
-           'State, which lasts Buff_Duration seconds.',
+    hits: [],
+    entersState: {
+      name: 'transcendent', durationFrom: 'Buff_Duration', cutCooldowns: { w: 'RW_CDR' },
+    },
+    notes: 'A state, not a hit: its damage is the Arc of Ruin casts it enables.',
   },
 
   e: {
     hits: [],
     notes: 'Kanmei\'s Steps is move speed; the Transcendent form is a dash.',
+  },
+});
+
+add('gwen', {
+  p: {
+    hits: [],
+    /**
+     * A Thousand Cuts: every attack deals a share of the target's maximum
+     * health as magic damage -- 1% plus 0.6% per 100 ability power, in
+     * `PercentHealth1000Cuts` -- and so does the centre of every Snip Snip!
+     * snip and every Needlework needle. It heals her for part of what it deals.
+     *
+     * It had no spec. Riot ships passives as prose with no damage markup, so
+     * the derived path found nothing to count, and the ability power scaling
+     * that makes her an ability power champion was absent: her best simulated
+     * builds were all attack damage.
+     *
+     * How many procs a Q and an R carry is read from Riot's own tooltip values,
+     * `PassiveMaxQTooltip` and `PassiveMaxRTooltip`, which are those counts
+     * times one proc.
+     */
+    effect(unit) {
+      const per = (u) => u.evaluate('p', 'PercentHealth1000Cuts', { target: null }) ?? 0;
+      const one = per(unit);
+      if (!(one > 0)) return null;
+      const procs = (name) => Math.round((unit.evaluate('p', name, { target: null }) ?? 0) / one);
+      const qProcs = procs('PassiveMaxQTooltip');
+      const rProcs = procs('PassiveMaxRTooltip');
+      const cut = (u, target, n, source) => damage({
+        amount: target.maxHealth * per(u) * n, type: 'magic', source,
+      });
+      return {
+        /** An on-hit effect, so Guinsoo's Phantom Hit applies it again. */
+        isOnHit: true,
+        onHit: ({ unit: u, target }) => [cut(u, target, 1, 'A Thousand Cuts')],
+        onAbilityHit: ({ unit: u, target, source }) => {
+          const n = source?.startsWith('Q ') ? qProcs : source?.startsWith('R ') ? rProcs : 0;
+          return n > 0 ? [cut(u, target, n, `A Thousand Cuts (${source[0]})`)] : [];
+        },
+        /**
+         * Healing: `HealingPercent` of each proc's damage to champions, capped
+         * per proc at `HealCap`. Counted over the procs the window holds.
+         */
+        sustainAmount: ({ unit: u, target, duration = 10 }) => {
+          if (!target) return 0;
+          const pct = u.evaluate('p', 'HealingPercent', { target: null }) ?? 0;
+          const cap = u.evaluate('p', 'HealCap', { target: null }) ?? Infinity;
+          const dealt = computeDamage({
+            amount: target.maxHealth * per(u), type: 'magic', attacker: u.stats, target,
+          }).final;
+          const perProc = Math.min(dealt * pct, cap);
+          const attacks = 1 + duration * u.stats.totalAttackSpeed();
+          const casts = (slot) => (u.isLearned(slot) ? u.castsInWindow(slot, { duration }) : 0);
+          return perProc * (attacks + casts('q') * qProcs + casts('r') * rProcs);
+        },
+      };
+    },
   },
 });
 
@@ -142,13 +306,14 @@ add('mordekaiser', {
      */
     effect(unit) {
       const p = unit.spell('p');
-      const perTick = unit.evaluate('p', 'AuraDamagePerStack', { target: null }) ?? 0;
-      if (!(perTick > 0)) return null;
+      if (!((unit.evaluate('p', 'AuraDamagePerStack', { target: null }) ?? 0) > 0)) return null;
       return {
         tick({ unit: u, time }) {
           const last = u.state.counters.get('darknessRise') ?? -Infinity;
           if (time - last < 1) return [];
           u.state.counters.set('darknessRise', time);
+          // Read when it ticks, with the finished stat block (see Yunara's passive).
+          const perTick = u.evaluate('p', 'AuraDamagePerStack', { target: null }) ?? 0;
           return [damage({ amount: perTick, type: 'magic', source: 'Darkness Rise' })];
         },
       };
@@ -177,6 +342,8 @@ add('rammus', {
      */
     effect(unit) {
       return {
+        // Reads armour and magic resist, so it runs after anything that raises them.
+        buildOrder: 20,
         onBuild(u) {
           const bonusAd = u.abilityDamage('p', 'TotalDamage', { target: null }) ?? 0;
           if (bonusAd > 0) u.stats.add('attackDamage', bonusAd);
@@ -375,6 +542,7 @@ add('ornn', {
       const amp = dvAt(spell, 'BaseStatAmp', 1);
       if (!(amp > 0)) return null;
       return {
+        buildOrder: 10,
         onBuild(u) {
           const bonusArmor = u.stats.bonusOf('armor');
           const bonusMr = u.stats.bonusOf('magicResist');

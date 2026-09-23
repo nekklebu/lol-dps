@@ -123,13 +123,18 @@ add({
   assertText: ['Move Speed'],
   build(unit, dv) {
     return {
+      buildOrder: 20,
       onBuild(u) {
-        // Noxian Fervor converts a share of move speed into adaptive force.
+        /*
+         * Noxian Fervor converts a share of move speed into Adaptive Force:
+         * one ability power or 0.6 attack damage per point, not the attack
+         * damage-per-point this used to grant.
+         */
         const force = u.stats.totalOf('moveSpeed') * dv.MSAdaptiveRatio;
         if (u.stats.bonusOf('attackDamage') >= u.stats.totalOf('abilityPower')) {
-          u.stats.add('attackDamage', force);
+          u.stats.add('attackDamage', force * 0.6);
         } else {
-          u.stats.add('abilityPower', force * (5 / 3));
+          u.stats.add('abilityPower', force);
         }
       },
     };

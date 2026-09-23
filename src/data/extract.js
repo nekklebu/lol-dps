@@ -132,6 +132,13 @@ export function baseStatsFromRecord(rec = {}, dd = null) {
     // Regen is per second in the record and per 5 seconds in ddragon.
     hpRegen: pick(['baseStaticHPRegenModifiable'], 'hpregen', 1 / 5),
     hpRegenPerLevel: pick(['hpRegenPerLevelModifiable'], 'hpregenperlevel', 1 / 5),
+    /*
+     * Mana regeneration. The record keeps it in the resource block under hashed
+     * field names, so ddragon supplies it. Without it the simulator read a stat
+     * that did not exist and every mage fought on the mana they started with.
+     */
+    mpRegen: pick([], 'mpregen', 1 / 5),
+    mpRegenPerLevel: pick([], 'mpregenperlevel', 1 / 5),
   };
 }
 
@@ -140,8 +147,17 @@ export function baseStatsFromRecord(rec = {}, dd = null) {
  * Stored as an offset from a 0.3 baseline, per champion.
  */
 export function windupFrom(rec = {}) {
-  const off = rec?.basicAttack?.mAttackDelayCastOffsetPercent;
-  return off === undefined ? null : f32(0.3 + off);
+  const ba = rec?.basicAttack ?? {};
+  const off = ba.mAttackDelayCastOffsetPercent;
+  if (off !== undefined) return f32(0.3 + off);
+  /*
+   * The other way a record states it: a cast time out of a total attack time.
+   * Yunara ships 0.25 of 1.538, a 16.3% windup, and was read as the 30%
+   * default along with Gwen, Viego, Smolder and the rest of the 67 champions
+   * written this way.
+   */
+  if (ba.mAttackCastTime > 0 && ba.mAttackTotalTime > 0) return f32(ba.mAttackCastTime / ba.mAttackTotalTime);
+  return null;
 }
 
 /**

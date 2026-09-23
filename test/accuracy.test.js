@@ -1,0 +1,540 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createEngine } from '../src/index.js';
+import { potentialDamage } from '../src/analysis/metrics.js';
+import { candidateItems } from '../src/analysis/optimize.js';
+
+/**
+ * Regressions from an accuracy review of the simulator, the ceiling and the
+ * item and rune specs. Each test pins an invariant the engine was breaking
+ * rather than a number, so a balance patch does not break them.
+ */
+
+let engine;
+before(async () => { engine = await createEngine(); });
+
+const dummy = () => engine.target({ health: 2800, armor: 100, magicResist: 80, immortal: true });
+const itemId = (name) => Object.values(engine.dataset.items)
+  .find((i) => i.name === name && String(i.id).length <= 4)?.id;
+const runeId = (name) => Object.values(engine.dataset.runes.perks).find((r) => r.name === name)?.id;
+const rows = (res, re) => res.breakdown.filter((r) => re.test(r.source));
+
+test('an ability with no point in it is never cast', () => {
+  // ranksAtLevel leaves W, E and R at rank 0 on level 1, and every rank lookup
+  // clamps to the first entry of its array -- so they were cast at rank 1.
+  const unit = engine.build({ champion: 'annie', level: 1 });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  assert.deepEqual(rows(sim, /^[WER] /), [], 'unlearned abilities dealt damage in the simulation');
+  const pot = potentialDamage(unit, dummy(), { duration: 10 });
+  assert.deepEqual(rows(pot, /^[WER] /), [], 'unlearned abilities dealt damage in the ceiling');
+  assert.ok(rows(sim, /^Q /).length > 0, 'the one learned ability still casts');
+});
+
+test('the simulated attack count matches the attack rate exactly', () => {
+  // The next attack was scheduled from the step that reached the last one, so
+  // the 1/60s step leaked into every gap and 1.7 AS landed 16 attacks, not 17.
+  for (const as of [0.9, 1.3, 1.7, 2.0, 2.3, 2.9]) {
+    const probe = engine.build({ champion: 'caitlyn', level: 18 });
+    const need = (as - probe.stats.totalAttackSpeed()) / probe.stats.base.attackSpeedRatio;
+    const unit = engine.build({
+      champion: 'caitlyn', level: 18,
+      config: { extraStats: { attackSpeedPct: need }, attackUptime: 1 },
+    });
+    const res = engine.simulate({ unit, target: dummy(), duration: 10, rotation: [] });
+    const rate = unit.stats.totalAttackSpeed();
+    assert.equal(res.attacks, Math.floor(10 * rate - 1e-9) + 1, `at ${rate.toFixed(2)} attack speed`);
+  }
+});
+
+test('mana regenerates, and items that raise it do', () => {
+  const bare = engine.build({ champion: 'annie', level: 18 });
+  const charm = engine.build({ champion: 'annie', level: 18, items: [itemId('Faerie Charm')] });
+  assert.ok(bare.stats.totalOf('manaRegen') > 0, 'base mana regeneration is zero');
+  assert.ok(charm.stats.totalOf('manaRegen') > bare.stats.totalOf('manaRegen'),
+    'a base mana regeneration item adds nothing');
+});
+
+test('the ceiling does not depend on what ran against the target before it', () => {
+  // Black Cleaver's shred was read off the target: after a simulation it was
+  // all five stacks from t=0, on a fresh target it was none.
+  const unit = engine.build({ champion: 'darius', level: 18, items: [itemId('Black Cleaver')] });
+  const fresh = potentialDamage(unit, dummy(), { duration: 10 }).singleTarget;
+  const used = dummy();
+  engine.simulate({ unit, target: used, duration: 10 });
+  const shredBefore = used.armorPercentReduction;
+  const after = potentialDamage(unit, used, { duration: 10 }).singleTarget;
+  assert.ok(Math.abs(fresh - after) < 1e-6, `${fresh.toFixed(1)} fresh against ${after.toFixed(1)} after a sim`);
+  assert.equal(used.armorPercentReduction, shredBefore, 'the ceiling changed the target it was given');
+
+  const without = potentialDamage(
+    engine.build({ champion: 'darius', level: 18, items: [] }), dummy(), { duration: 10 },
+  ).singleTarget;
+  assert.ok(fresh > without, 'Black Cleaver shred contributes nothing to the ceiling');
+});
+
+test('item order does not change the stat block', () => {
+  // Rabadon's multiplied whatever ability power existed when it happened to
+  // run, so the same two items bought in the other order scored differently.
+  const pairs = [
+    ["Rabadon's Deathcap", "Archangel's Staff"],
+    ["Rabadon's Deathcap", 'Riftmaker'],
+    ["Warmog's Armor", 'Riftmaker'],
+  ];
+  for (const [a, b] of pairs) {
+    const one = engine.build({ champion: 'annie', level: 18, items: [itemId(a), itemId(b)] });
+    const two = engine.build({ champion: 'annie', level: 18, items: [itemId(b), itemId(a)] });
+    for (const stat of ['abilityPower', 'maxHealth', 'attackDamage']) {
+      assert.ok(Math.abs(one.stats.totalOf(stat) - two.stats.totalOf(stat)) < 1e-9,
+        `${a} + ${b}: ${stat} depends on purchase order`);
+    }
+  }
+});
+
+test('Adaptive Force is 0.6 attack damage or 1 ability power per point', () => {
+  const bare = engine.build({ champion: 'darius', level: 18 });
+  const shard = engine.build({ champion: 'darius', level: 18, runes: [5008] });
+  const force = Number(/\+(\d+(?:\.\d+)?) Adaptive Force/.exec(engine.dataset.runes.perks[5008].longDesc)[1]);
+  const gained = shard.stats.totalOf('attackDamage') - bare.stats.totalOf('attackDamage');
+  assert.ok(Math.abs(gained - force * 0.6) < 1e-9, `the +${force} shard granted ${gained} AD`);
+
+  const mage = engine.build({ champion: 'annie', level: 18, runes: [5008] });
+  const plain = engine.build({ champion: 'annie', level: 18 });
+  const ap = mage.stats.totalOf('abilityPower') - plain.stats.totalOf('abilityPower');
+  assert.ok(Math.abs(ap - force) < 1e-9, `the +${force} shard granted ${ap} AP`);
+});
+
+test("Hail of Blades' attack speed covers its attacks, not the fight", () => {
+  const hob = runeId('Hail of Blades');
+  const without = engine.build({ champion: 'khazix', level: 18 });
+  const withIt = engine.build({ champion: 'khazix', level: 18, runes: [hob] });
+  assert.equal(withIt.stats.totalAttackSpeed(), without.stats.totalAttackSpeed(),
+    'Hail of Blades raised the stat block');
+
+  const a = engine.simulate({ unit: without, target: dummy(), duration: 10, rotation: [] });
+  const b = engine.simulate({ unit: withIt, target: dummy(), duration: 10, rotation: [] });
+  assert.ok(b.attacks > a.attacks, 'the opening attacks are no faster');
+  assert.ok(b.attacks <= a.attacks + 2, `${b.attacks} attacks against ${a.attacks}: the bonus outlasted its window`);
+  const procs = rows(b, /Hail of Blades/)[0]?.hits ?? 0;
+  assert.ok(procs >= 3 && procs <= 6, `${procs} empowered attacks in ten seconds`);
+});
+
+test('Spellblade reaches the ceiling and respects its cooldown', () => {
+  // The ceiling never cast, so Spellblade was never armed there: Lich Bane and
+  // Trinity Force were worth their stats alone to the build search.
+  for (const [champion, item] of [['ekko', 'Lich Bane'], ['jax', 'Trinity Force']]) {
+    const unit = engine.build({ champion, level: 18, items: [itemId(item)] });
+    const pot = potentialDamage(unit, dummy(), { duration: 10 });
+    assert.ok(rows(pot, /Spellblade/).length > 0, `${item} contributes nothing to the ceiling`);
+
+    const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+    const procs = rows(sim, /Spellblade/)[0]?.hits ?? 0;
+    const cd = engine.dataset.items[itemId(item)].dataValues.SpellbladeCooldown;
+    assert.ok(procs >= 1 && procs <= Math.floor(10 / cd) + 1, `${item} procced ${procs} times`);
+  }
+});
+
+test('Dusk and Dawn lands its own Spellblade', () => {
+  // Its multiplier spent the buff before its damage could read it.
+  const unit = engine.build({ champion: 'ekko', level: 18, items: [itemId('Dusk and Dawn')] });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  assert.ok(rows(sim, /Spellblade/).length > 0, 'Dusk and Dawn never procced');
+});
+
+test('Electrocute and Aery count abilities, not only attacks', () => {
+  for (const name of ['Electrocute', 'Summon Aery']) {
+    const unit = engine.build({
+      champion: 'annie', level: 18, items: [itemId("Rabadon's Deathcap")], runes: [runeId(name)],
+    });
+    const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+    assert.ok(rows(sim, new RegExp(name)).length > 0, `${name} never fired for an ability-first mage`);
+  }
+});
+
+test('Press the Attack waits out its cooldown between procs', () => {
+  const unit = engine.build({
+    champion: 'caitlyn', level: 18, items: [itemId('Infinity Edge'), itemId('Rapid Firecannon')],
+    runes: [runeId('Press the Attack')],
+  });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 20 });
+  const procs = rows(sim, /Press the Attack/)[0]?.hits ?? 0;
+  assert.ok(procs >= 1 && procs <= 3, `${procs} procs in 20 seconds from ${sim.attacks} attacks`);
+});
+
+test('a guaranteed critical strike adds nothing to an attack that already crits', () => {
+  const unit = engine.build({
+    champion: 'jax', level: 18, items: [itemId('Sundered Sky')],
+    config: { extraStats: { critChance: 1 } },
+  });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  assert.deepEqual(rows(sim, /Lightshield/), [], 'Lightshield Strike added damage at 100% crit');
+});
+
+test('Spear of Shojin grants basic ability haste and ramps its stacks', () => {
+  const bare = engine.build({ champion: 'jax', level: 18 });
+  const spear = engine.build({ champion: 'jax', level: 18, items: [itemId('Spear of Shojin')] });
+  assert.ok(spear.cooldownOf('q') < bare.cooldownOf('q'), 'no basic ability haste');
+  assert.equal(spear.cooldownOf('r'), bare.cooldownOf('r'), 'basic ability haste reached the ultimate');
+
+  // The opening cast has no stacks; a later one does.
+  const effect = spear.effects.find((e) => e.name === 'Spear of Shojin');
+  spear.state.abilityCastTimes = [0, 1, 2];
+  assert.deepEqual(effect.amps({ unit: spear, source: 'Q Empower', time: 0 }), []);
+  assert.ok(effect.amps({ unit: spear, source: 'Q Empower', time: 2.5 })[0] > 0);
+  assert.deepEqual(effect.amps({ unit: spear, source: 'Spellblade', time: 2.5 }), [],
+    'Shojin amplified an item proc');
+});
+
+test('the simulator deals data-value damage and per-second ticks', () => {
+  // Rek'Sai's percent-health half ships as a data value; Udyr's storm ticks.
+  const reksai = engine.build({ champion: 'reksai', level: 18 });
+  const r = engine.simulate({ unit: reksai, target: dummy(), duration: 10 });
+  assert.ok((rows(r, /^R /)[0]?.hits ?? 0) >= 2, "Rek'Sai's ultimate dealt only its base half");
+
+  const udyr = engine.build({ champion: 'udyr', level: 18 });
+  const u = engine.simulate({ unit: udyr, target: dummy(), duration: 10 });
+  const ticks = rows(u, /^R /).reduce((n, x) => n + x.hits, 0);
+  assert.ok(ticks > 2, `Udyr's storm ticked ${ticks} times in ten seconds`);
+});
+
+test("Guinsoo's Phantom Hit repeats a kit's true on-hit damage", () => {
+  const unit = engine.build({ champion: 'yunara', level: 18, items: [itemId("Guinsoo's Rageblade")] });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  const passive = rows(sim, /Q passive/)[0]?.hits ?? 0;
+  assert.ok(passive > sim.attacks, `${passive} on-hit applications from ${sim.attacks} attacks`);
+});
+
+test("Seraph's Embrace and Muramana convert their mana", () => {
+  const ryze = engine.build({ champion: 'ryze', level: 18, items: [itemId("Seraph's Embrace")] });
+  const plain = engine.build({ champion: 'ryze', level: 18 });
+  assert.ok(ryze.stats.totalOf('abilityPower') > plain.stats.totalOf('abilityPower') + 70,
+    "Seraph's grants only its listed ability power");
+
+  const ez = engine.build({ champion: 'ezreal', level: 18, items: [itemId('Muramana')] });
+  const pot = potentialDamage(ez, dummy(), { duration: 10 });
+  assert.ok(rows(pot, /Shock/).length >= 2, 'Muramana deals no Shock damage');
+});
+
+/* ─────────────────────────────── a target that loses health: the kill chain */
+
+const chain = (extra = {}) => engine.target({
+  health: 2200, bonusHealth: 1100, armor: 90, magicResist: 60, respawn: true, ...extra,
+});
+
+test('a kill-chain target loses health, dies, and a fresh health bar steps in', () => {
+  const unit = engine.build({ champion: 'caitlyn', level: 18, items: [itemId('Infinity Edge'), itemId('Kraken Slayer')] });
+  const target = chain();
+  const sim = engine.simulate({ unit, target, duration: 10 });
+  assert.ok(sim.kills >= 1, 'a full build never killed a 2,200 health carry in ten seconds');
+  assert.ok(sim.timeToKill > 0 && sim.timeToKill < 10, `time to kill ${sim.timeToKill}`);
+  // Credited damage is health removed, so it cannot pass the health bars it went through.
+  assert.ok(sim.totalDamage <= 2200 * (sim.kills + 1) + 1e-6, 'overkill was credited as damage');
+
+  const pot = potentialDamage(unit, chain(), { duration: 10 });
+  assert.ok(pot.kills >= 1 && pot.timeToKill > 0, 'the ceiling reports no kill');
+  assert.ok(pot.singleTarget <= 2200 * (pot.kills + 1) + 1e-6, 'the ceiling credited overkill');
+});
+
+test('health-dependent effects see the health the target really has', () => {
+  // Shadowflame: off at full health, on below its threshold. The dummy gave it
+  // to every point of magic damage at the ceiling and to none in the simulation.
+  const sf = engine.build({ champion: 'annie', level: 18, items: [itemId('Shadowflame')] });
+  const effect = sf.effects.find((e) => e.name === 'Shadowflame');
+  const amp = (target) => effect.amps({ unit: sf, target, type: 'magic', source: 'Q', ceiling: true });
+  const target = chain();
+  assert.deepEqual(amp(target), [], 'Shadowflame amplified damage against a full-health target');
+  target.currentHealth = target.maxHealth * 0.2;
+  assert.ok(amp(target).length > 0, 'Shadowflame did nothing below its threshold');
+
+  // Kraken Slayer ramps with missing health; the dummy pinned every proc at its base.
+  const caitlyn = engine.build({ champion: 'caitlyn', level: 18, items: [itemId('Kraken Slayer'), itemId('Infinity Edge')] });
+  const perProc = (res) => {
+    const row = res.breakdown.find((r) => /Bring It Down/.test(r.source));
+    return row.damage / row.hits;
+  };
+  const onDummy = perProc(engine.simulate({ unit: caitlyn, target: dummy(), duration: 10 }));
+  const onChain = perProc(engine.simulate({ unit: caitlyn, target: chain(), duration: 10 }));
+  assert.ok(onChain > onDummy * 1.02, `Kraken's ramp never engaged: ${onChain.toFixed(0)} against ${onDummy.toFixed(0)}`);
+});
+
+test('an execute takes what is left below its threshold', () => {
+  const unit = engine.build({ champion: 'caitlyn', level: 18, items: [itemId('The Collector'), itemId('Infinity Edge')] });
+  const pot = potentialDamage(unit, chain(), { duration: 35 });
+  assert.ok(pot.breakdown.some((r) => /execute/.test(r.source)), 'The Collector never executed');
+  const effect = unit.effects.find((e) => e.name === 'The Collector');
+  assert.ok(effect.executeBelow > 0 && effect.executeBelow < 1);
+});
+
+test("Gwen's passive deals her ability power scaling", () => {
+  const gwen = (items) => engine.build({ champion: 'gwen', level: 18, items: items.map(itemId) });
+  const ap = gwen(["Nashor's Tooth", "Rabadon's Deathcap"]);
+  const pot = potentialDamage(ap, chain(), { duration: 10 });
+  const cuts = pot.breakdown.filter((r) => /A Thousand Cuts/.test(r.source));
+  assert.ok(cuts.some((r) => r.source === 'A Thousand Cuts'), 'A Thousand Cuts is absent from attacks');
+  assert.ok(cuts.some((r) => /\(Q\)/.test(r.source)), 'Snip Snip! does not apply A Thousand Cuts');
+  assert.ok(pot.breakdown.some((r) => /^Q /.test(r.source) && r.type === 'true'),
+    "Snip Snip!'s centre deals no true damage");
+
+  // It scales on ability power, read from the finished stat block.
+  const effect = ap.effects.find((e) => e.source === 'champion:gwen.p');
+  const t = chain();
+  const hit = effect.onHit({ unit: ap, target: t })[0].amount;
+  const bare = gwen([]);
+  const hitBare = bare.effects.find((e) => e.source === 'champion:gwen.p').onHit({ unit: bare, target: t })[0].amount;
+  assert.ok(hit > hitBare * 2, `A Thousand Cuts barely scales: ${hitBare.toFixed(0)} -> ${hit.toFixed(0)}`);
+});
+
+test('ranged-only items are not in a melee champion\'s pool', () => {
+  const runaans = itemId("Runaan's Hurricane");
+  const melee = candidateItems(engine.dataset, engine.registry, 'gwen', { level: 18 });
+  const ranged = candidateItems(engine.dataset, engine.registry, 'caitlyn', { level: 18 });
+  assert.ok(!melee.some((i) => i.id === runaans), "Runaan's Hurricane offered to Gwen");
+  assert.ok(ranged.some((i) => i.id === runaans), "Runaan's Hurricane missing for Caitlyn");
+});
+
+test("a hydra's cleave does not carry other on-hit effects to its targets", () => {
+  // Only Runaan's bolts apply on-hit. Counting a cleave as carrying them
+  // tripled every on-hit effect in any build with a hydra.
+  const gwen = (items) => engine.build({ champion: 'gwen', level: 18, items: items.map(itemId) });
+  const nashor = (u) => potentialDamage(u, chain(), { duration: 10 })
+    .breakdown.filter((r) => r.source === 'Icathian Bite')
+    .reduce((n, r) => n + r.total / Math.max(1e-9, r.singleTarget), 0);
+  assert.equal(nashor(gwen(["Nashor's Tooth", 'Profane Hydra'])), 1,
+    "Nashor's reached more than its target because of a hydra");
+});
+
+test('kit effects read the finished stat block', () => {
+  // Effects are created before build-time stat changes run; an ability power
+  // ratio read then missed Rabadon's multiplier.
+  const withCap = engine.build({ champion: 'yunara', level: 18, items: [itemId('Infinity Edge'), itemId("Rabadon's Deathcap")] });
+  const ap = withCap.stats.totalOf('abilityPower');
+  const flat = engine.build({
+    champion: 'yunara', level: 18, items: [itemId('Infinity Edge')], config: { extraStats: { abilityPower: ap } },
+  });
+  const vow = (u) => u.effects.find((e) => e.source === 'champion:yunara.p').onHit({ unit: u })[0].amount;
+  assert.ok(Math.abs(vow(withCap) - vow(flat)) < 1e-6,
+    `the passive read ${vow(withCap).toFixed(1)} against ${vow(flat).toFixed(1)} at the same ability power`);
+});
+
+/* ──────────────────────────── the evaluator, attack speed and missing passives */
+
+test('level breakpoints grow from level 2, as mInitialBonusPerLevel says', () => {
+  // Every breakpoint node in the game names its early growth
+  // mInitialBonusPerLevel; the evaluator read mBonusPerLevel, which none use.
+  const at = (level) => engine.build({ champion: 'jhin', level }).evaluate('p', 'TotalADPercent', { target: null });
+  // Jhin's own tooltip: 4% at level 1, 44% at level 18.
+  assert.ok(Math.abs(at(1) - 0.04) < 1e-6, `level 1 reads ${at(1)}`);
+  assert.ok(Math.abs(at(18) - 0.44) < 1e-6, `level 18 reads ${at(18)}`);
+  const cass = engine.build({ champion: 'cassiopeia', level: 18 }).evaluate('e', 'BasicDamage', { target: null });
+  // Riot's values are 32-bit floats, so equal to a hundredth.
+  assert.ok(Math.abs(cass - 120) < 0.01, `Cassiopeia's E base is ${cass}, stated 52-120`);
+});
+
+test('bonus attack speed is the percentage, whatever the ratio', () => {
+  const unit = engine.build({ champion: 'akshan', level: 1, config: { extraStats: { attackSpeedPct: 0.4 } } });
+  assert.ok(Math.abs(unit.stats.bonusOf('attackSpeed') - 0.4) < 1e-9);
+  // Jhin's ratio is zero: Lethal Tempo divided by it and dealt infinite damage.
+  const jhin = engine.build({ champion: 'jhin', level: 18, runes: [runeId('Lethal Tempo')] });
+  const lt = jhin.effects.find((e) => e.name === 'Lethal Tempo');
+  const [proc] = lt.onHit({ unit: jhin, attackIndex: 10 });
+  assert.ok(Number.isFinite(proc.amount), `Lethal Tempo on Jhin dealt ${proc.amount}`);
+});
+
+test('Jhin fires four shots, reloads, and converts attack speed to damage', () => {
+  const jhin = engine.build({ champion: 'jhin', level: 18, items: [itemId('Rapid Firecannon')] });
+  const plain = engine.build({ champion: 'jhin', level: 18 });
+  assert.ok(jhin.stats.totalAttackSpeed() > 0.625 + 0.1, 'no attack speed growth by level');
+  assert.equal(jhin.stats.totalAttackSpeed(), plain.stats.totalAttackSpeed(), 'an item raised his attack speed');
+  assert.ok(jhin.stats.totalOf('attackDamage') > plain.stats.totalOf('attackDamage'),
+    'bonus attack speed did not become attack damage');
+  const sim = engine.simulate({ unit: plain, target: chain(), duration: 10, rotation: [] });
+  const cycle = 3 / plain.stats.totalAttackSpeed() + 2.5;
+  assert.ok(sim.attacks <= 4 * Math.ceil(10 / cycle), `${sim.attacks} attacks ignores the reload`);
+  assert.ok(sim.breakdown.some((r) => /fourth shot/.test(r.source)), 'no fourth shot');
+});
+
+test("crit is worth something to Ashe", () => {
+  // Her crits deal no bonus damage; Frost Shot pays their value on every attack.
+  // At 100% crit chance Frost Shot adds a whole attack's damage to each attack.
+  const crit = engine.build({ champion: 'ashe', level: 18, config: { extraStats: { critChance: 1 } } });
+  const sim = engine.simulate({ unit: crit, target: dummy(), duration: 10, rotation: [] });
+  const row = (re) => sim.breakdown.find((r) => re.test(r.source))?.damage ?? 0;
+  const ratio = row(/Frost Shot/) / row(/^Auto Attack$/);
+  assert.ok(Math.abs(ratio - 1) < 0.01, `Frost Shot was ${ratio.toFixed(3)} of the attack at full crit`);
+});
+
+test('passives that ship only as calculations now deal their damage', () => {
+  const sources = {
+    darius: /Hemorrhage/, twitch: /Deadly Venom/, talon: /Blade's End/, volibear: /Lightning Claws/,
+    ziggs: /Short Fuse/, aurora: /Spirit Abjuration/, naafiri: /Packmates/, gwen: /A Thousand Cuts/,
+  };
+  for (const [champion, re] of Object.entries(sources)) {
+    const unit = engine.build({ champion, level: 18 });
+    const pot = potentialDamage(unit, chain(), { duration: 10 });
+    assert.ok(pot.breakdown.some((r) => re.test(r.source) && r.singleTarget > 0),
+      `${champion}'s passive dealt nothing`);
+  }
+});
+
+test("Yunara's ultimate turns her W into Arc of Ruin and brings it back sooner", () => {
+  const unit = engine.build({ champion: 'yunara', level: 18 });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 35 });
+  const ruin = sim.breakdown.find((r) => /Arc of Ruin/.test(r.source))?.hits ?? 0;
+  const judgment = sim.breakdown.find((r) => /Arc of Judgment \(impact\)/.test(r.source))?.hits ?? 0;
+  assert.ok(ruin >= 2, `${ruin} Arc of Ruin in a fifteen second state`);
+  assert.ok(judgment >= 1, 'Arc of Judgment vanished outside the state');
+  const w = sim.events.filter((e) => e.kind === 'ability' && e.slot === 'w').map((e) => e.time);
+  assert.ok(w[1] - w[0] < unit.cooldownOf('w') * 0.5, 'entering the state did not cut W\'s cooldown');
+});
+
+test('a timed buff lands its on-hit only inside its window', () => {
+  // Master Yi's Wuju Style, Sivir's Ricochet, Kog'Maw's Barrage and Zeri's
+  // Spark Surge were declared on every attack for the whole fight.
+  for (const [champion, re] of [['masteryi', /^E /], ['sivir', /^W /], ['kogmaw', /^W /], ['zeri', /^E /]]) {
+    const unit = engine.build({ champion, level: 18, items: [itemId('Infinity Edge')], config: { duration: 35 } });
+    const sim = engine.simulate({ unit, target: dummy(), duration: 35 });
+    const hits = sim.breakdown.filter((r) => re.test(r.source)).reduce((n, r) => n + r.hits, 0);
+    assert.ok(hits > 0, `${champion}'s buff never landed`);
+    assert.ok(hits < sim.attacks * 0.8, `${champion}'s buff landed on ${hits} of ${sim.attacks} attacks`);
+  }
+  // Gwen's refund brings Skip 'n Slash back before it ends: near-permanent.
+  const gwen = engine.build({ champion: 'gwen', level: 18, config: { duration: 35 } });
+  const g = engine.simulate({ unit: gwen, target: dummy(), duration: 35 });
+  const onHits = g.breakdown.filter((r) => /^E /.test(r.source)).reduce((n, r) => n + r.hits, 0);
+  assert.ok(onHits >= g.attacks * 0.85, `Gwen's E covered ${onHits} of ${g.attacks} attacks`);
+});
+
+test("Alistar's Trample lands once per cast", () => {
+  const unit = engine.build({ champion: 'alistar', level: 18, config: { duration: 10 } });
+  const pot = potentialDamage(unit, dummy(), { duration: 10 });
+  const casts = unit.castsInWindow('e', { duration: 10 });
+  for (const r of pot.breakdown.filter((x) => /^E /.test(x.source))) {
+    assert.ok(r.instances <= casts + 1e-9, `${r.source} landed ${r.instances} times from ${casts} casts`);
+  }
+});
+
+test("Endless Hunger grants its haste, more for melee", () => {
+  const hunger = itemId('Endless Hunger');
+  const gain = (champion) => engine.build({ champion, level: 18, items: [hunger] }).stats.totalOf('abilityHaste')
+    - engine.build({ champion, level: 18 }).stats.totalOf('abilityHaste');
+  assert.ok(gain('darius') > 5, 'no haste from Famine');
+  const bonus = (champion) => engine.build({ champion, level: 18, items: [hunger] }).stats.bonusOf('attackDamage');
+  // Melee 13% of bonus AD, ranged 10%, both on a base of 5 -- compare per point.
+  assert.ok((gain('darius') - 5) / bonus('darius') > (gain('caitlyn') - 5) / bonus('caitlyn'));
+});
+
+test('the carry objective scores single-target damage', async () => {
+  const { OBJECTIVES } = await import('../src/analysis/objectives.js');
+  assert.equal(OBJECTIVES.carry.score({ effectiveSingleTargetDps: 123, effectiveDps: 456 }), 123);
+});
+
+test('every cast time in the table reads a data value that still exists', async () => {
+  const { CAST_TIMES } = await import('../src/content/cast-times.js');
+  for (const [alias, slots] of Object.entries(CAST_TIMES)) {
+    const champ = Object.values(engine.dataset.champions).find((c) => c.alias === alias);
+    assert.ok(champ, `${alias} is not in the dataset`);
+    for (const [slot, entry] of Object.entries(slots)) {
+      const spell = Object.values(champ.spells).find((s) => s.slot === slot);
+      for (const set of [entry, entry.inState].filter(Boolean)) {
+        for (const k of ['base', 'min', 'cap', 'perBonusAs', 'cutPerBonusAs', 'cutMax']) {
+          if (typeof set[k] !== 'string') continue;
+          assert.ok(spell?.dataValues?.[set[k]], `${alias} ${slot}: "${set[k]}" is missing this patch`);
+        }
+      }
+    }
+  }
+});
+
+test('scaled cast times fall with bonus attack speed to their floor', async () => {
+  const { tableCastTime } = await import('../src/engine/cast-time.js');
+  const cast = (champion, slot, as, inState = false) => tableCastTime(
+    engine.build({ champion, level: 1, config: { extraStats: { attackSpeedPct: as } } }), slot, () => inState);
+  // The wiki's ranges: Yunara 0.45 - 0.225 (Ruin 0.6 - 0.45), Zeri 0.55 - 0.3, Jinx 0.6 - 0.4.
+  assert.ok(Math.abs(cast('yunara', 'w', 0) - 0.45) < 1e-9);
+  assert.ok(Math.abs(cast('yunara', 'w', 5) - 0.225) < 1e-9);
+  assert.ok(Math.abs(cast('yunara', 'w', 0, true) - 0.6) < 1e-9);
+  assert.ok(Math.abs(cast('zeri', 'w', 0) - 0.55) < 1e-9);
+  assert.ok(Math.abs(cast('zeri', 'w', 5) - 0.3) < 1e-9);
+  assert.ok(Math.abs(cast('jinx', 'w', 5) - 0.4) < 1e-9);
+  assert.ok(cast('jinx', 'w', 1) < cast('jinx', 'w', 0));
+});
+
+test("no attack starts inside one of Yunara's W casts", async () => {
+  /*
+   * Arc of Judgment ships no spellCastTime, so she attacked straight through
+   * it. A cast between attacks costs nothing when it ends before the next one
+   * is due -- the game does not reset the attack timer -- so the invariant is
+   * that no attack begins while the cast is still running.
+   */
+  const { tableCastTime } = await import('../src/engine/cast-time.js');
+  for (const items of [[], [itemId('Infinity Edge'), itemId("Guinsoo's Rageblade")]]) {
+    const unit = engine.build({ champion: 'yunara', level: 18, items, config: { duration: 30 } });
+    const { events } = engine.simulate({ unit, target: dummy(), duration: 30 });
+    const casts = events.filter((e) => e.slot === 'w');
+    assert.ok(casts.length > 0);
+    const length = tableCastTime(unit, 'w', () => false);
+    for (const w of casts) {
+      const clash = events.find((e) => e.kind === 'attack' && e.time > w.time + 1e-9 && e.time < w.time + length - 1 / 60);
+      assert.equal(clash, undefined, `an attack at ${clash?.time} began inside the W cast at ${w.time}`);
+    }
+  }
+});
+
+test("Yunara's Q spread crits and carries on-hit at its reduced share", () => {
+  const pot = (items) => potentialDamage(engine.build({ champion: 'yunara', level: 18, items }), dummy(), { duration: 10 });
+  const spread = (p, source) => p.breakdown.filter((r) => r.source === source).reduce((n, r) => n + r.total, 0);
+  const plain = pot([]);
+  const crit = pot([itemId('Infinity Edge')]);
+  assert.ok(spread(crit, 'Q spread') > spread(plain, 'Q spread') * 1.1, 'the spread did not crit');
+  const onHit = spread(plain, 'Q spread (on-hit)');
+  assert.ok(onHit > 0, 'no on-hit reached the spread targets');
+  // 30% to each of two nearby enemies: 0.6 of the on-hit that landed on the target while active.
+  const active = plain.breakdown.find((r) => r.source === 'Q active (on-hit)');
+  assert.ok(onHit < (active.singleTarget * 2) * 0.6 + 1e-6, 'spread on-hit exceeds its 30% share');
+  for (const r of plain.breakdown.filter((x) => x.source.startsWith('Q spread'))) {
+    assert.equal(r.singleTarget, 0, `${r.source} was credited to the attacked enemy`);
+  }
+  // A critical spread carries the passive to the enemy it lands on (practice tool).
+  const vow = crit.breakdown.find((r) => r.source === 'Vow of the First Lands (spread)');
+  assert.ok(vow && vow.total > 0 && vow.singleTarget === 0, 'the passive did not reach the spread targets');
+  assert.equal(plain.breakdown.find((r) => r.source === 'Vow of the First Lands (spread)'), undefined,
+    'the passive fired on spreads with no crit chance');
+});
+
+test('abilities that apply on-hit carry the build\'s on-hit, at their stated strength', () => {
+  const onHitBuild = [itemId('Blade of The Ruined King'), itemId("Nashor's Tooth"), itemId("Wit's End")];
+  const spec = (c, s) => engine.registry.abilitySpec(c, s);
+  const apps = (c, s) => {
+    const u = engine.build({ champion: c, level: 18 });
+    return spec(c, s).hits.reduce((n, h) => n + u.onHitApplications(s, h), 0);
+  };
+  // Death Lotus: 15 daggers at 35% at rank 3. Alpha Strike: 75%, then 18.75% for three more marks.
+  assert.ok(Math.abs(apps('katarina', 'r') - 0.35 * 15) < 1e-6, `Katarina R ${apps('katarina', 'r')}`);
+  assert.ok(Math.abs(apps('masteryi', 'q') - 0.75 * 1.75) < 1e-6, `Yi Q ${apps('masteryi', 'q')}`);
+
+  // The ceiling must count it too, or it no longer bounds the simulation.
+  for (const champion of ['yone', 'yasuo', 'katarina', 'masteryi']) {
+    const unit = () => engine.build({ champion, level: 18, items: onHitBuild, config: { duration: 10 } });
+    const sim = engine.simulate({ unit: unit(), target: dummy(), duration: 10 });
+    const pot = potentialDamage(unit(), dummy(), { duration: 10 });
+    assert.ok(sim.totalDamage <= pot.singleTarget * 1.001,
+      `${champion}: simulated ${sim.totalDamage.toFixed(0)} above ceiling ${pot.singleTarget.toFixed(0)}`);
+  }
+});
+
+test("Bel'Veth's Royal Maelstrom strikes as many times as Riot's TotalStrikes says", () => {
+  const hit = engine.registry.abilitySpec('belveth', 'e').hits[0];
+  const plain = engine.build({ champion: 'belveth', level: 18 });
+  const fast = engine.build({ champion: 'belveth', level: 18, config: { extraStats: { attackSpeedPct: 2 } } });
+  assert.ok(plain.hitInstances('e', hit) >= 6, 'fewer than the six base strikes');
+  // 6 + 6 x 0.4 x bonus attack speed, whole strikes: 10 at +200%.
+  assert.equal(fast.hitInstances('e', hit), 10, 'bonus attack speed did not add its strikes');
+});
+
+test('a kit hit riding every attack lands as often as the attacks do', () => {
+  // The chain ends in a partial attack timed past the window; kit hits dropped
+  // it while the auto-attack row kept it (13.00 against 13.61 on Yunara).
+  const pot = potentialDamage(engine.build({ champion: 'yunara', level: 18 }), dummy(), { duration: 10 });
+  const auto = pot.breakdown.find((r) => r.source === 'Auto Attack');
+  const passive = pot.breakdown.find((r) => r.source === 'Q passive (on-hit)');
+  assert.ok(Math.abs(auto.instances - passive.instances) < 1e-9, `${passive.instances} Q passives beside ${auto.instances} attacks`);
+});

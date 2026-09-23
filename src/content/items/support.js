@@ -121,6 +121,7 @@ add({
   assertText: ['Ability Power per'],
   build(unit, dv) {
     return {
+      buildOrder: 20,
       onBuild(u) {
         /*
          * First Light converts base mana regeneration into ability power and

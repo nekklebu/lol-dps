@@ -1,4 +1,5 @@
 import { ENGINE_ASSUMPTIONS } from './constants.js';
+import { attackSpeedCapFor } from '../content/attack-speed-caps.js';
 import { Stats } from './stats.js';
 import { evalCalculation } from '../data/calc.js';
 
@@ -133,11 +134,128 @@ export class Unit {
       if (Number.isFinite(amount)) this.stats.add(stat, amount);
     }
 
+    // A kit that plays under its own attack speed cap, before any effect runs.
+    this.stats.attackSpeedCapOverride = attackSpeedCapFor(this.champion.alias);
+
     /** Runtime state the content layer reads and writes during a sim. */
-    this.state = { buffs: new Map(), counters: new Map(), stacks: new Map() };
+    this.state = {
+      buffs: new Map(), counters: new Map(), stacks: new Map(),
+      /** When this unit's damaging casts landed, for effects that stack on them. */
+      abilityCastTimes: [],
+    };
     /** Effects contributed by items, runes and the champion's own kit. */
     this.effects = registry ? registry.effectsFor(this) : [];
-    for (const e of this.effects) e.onBuild?.(this);
+    /*
+     * Build-time stat effects run in dependency order, not purchase order.
+     * Rabadon's multiplies *total* ability power and Riftmaker converts *bonus*
+     * health, so each has to run after everything it reads. In purchase order
+     * a Deathcap bought before an Archangel's Staff missed the staff's ability
+     * power, and the same six items scored differently depending on which slot
+     * each sat in. `buildOrder` is 0 for flat grants, 10 for percentage
+     * increases to a stat, 15 for mana-to-health, 20 for conversions between
+     * stats and 30 for Rabadon's; the sort is stable within a phase.
+     */
+    const ordered = this.effects
+      .map((e, i) => ({ e, i }))
+      .sort((a, b) => ((a.e.buildOrder ?? 0) - (b.e.buildOrder ?? 0)) || a.i - b.i);
+    for (const { e } of ordered) e.onBuild?.(this);
+  }
+
+  /**
+   * Whether a slot has a point in it. `ranksAtLevel` leaves the ultimate at
+   * rank 0 until level 6 and two basic abilities at rank 0 on level 1, and every
+   * rank lookup clamps to the first entry of its array -- so an unlearned
+   * ability used to be cast at rank 1. A level 1 Annie fired her ultimate.
+   */
+  isLearned(slot) {
+    return slot === 'p' || this.rankOf(slot) > 0;
+  }
+
+  /**
+   * Seconds until the next attack after the one that just landed. Normally
+   * one over attack speed; a kit can override a gap outright -- Jhin reloads
+   * for `ReloadTime` after his fourth shot, whatever his attack speed.
+   */
+  attackGapAt(ctx) {
+    // Asked first either way: windowed attack speed walks its state per attack.
+    const as = this.attackSpeedAt(ctx);
+    for (const e of this.effects) {
+      const g = e.attackGap?.({ unit: this, ...ctx });
+      if (g > 0) return g;
+    }
+    return as > 0 ? 1 / as : Infinity;
+  }
+
+  /**
+   * Seconds after the cast a hit lands. A recast is declared as a hit with a
+   * `delay`: a number, or `{ dataValue, times }` read from the spell, so
+   * Needlework's second and third casts land one and two `LockoutTime`s after
+   * the first rather than all in the same instant.
+   */
+  hitInstances(slot, hit) {
+    /*
+     * How many times a hit lands per cast: a number, or the name of a
+     * calculation Riot ships for it. Bel'Veth's Royal Maelstrom counts its
+     * strikes as `TotalStrikes`, 6 plus one per 40% bonus attack speed, and a
+     * fixed count could not follow her attack speed.
+     */
+    const n = hit.instances ?? 1;
+    if (typeof n !== 'string') return n;
+    const v = this.evaluate(hit.from ?? slot, n, { target: null });
+    return Number.isFinite(v) && v > 0 ? Math.floor(v + 1e-9) : 1;
+  }
+
+  /**
+   * Full on-hit applications one cast of a hit is worth, or 0 when it applies
+   * none of its own. An ability that applies on-hit at reduced strength per
+   * instance declares the sum: Katarina's Death Lotus is fifteen daggers at
+   * 25-35% each. A number, or a function of the unit.
+   */
+  onHitApplications(slot, hit) {
+    const a = hit.onHitApplications;
+    if (typeof a === 'function') return Math.max(0, a(this, slot) || 0);
+    return Math.max(0, a ?? 0);
+  }
+
+  hitDelay(slot, hit) {
+    const d = hit.delay;
+    if (!d) return 0;
+    if (typeof d === 'number') return d;
+    return this.atRank(this.spell(slot)?.dataValues?.[d.dataValue], slot) * (d.times ?? 1);
+  }
+
+  /**
+   * How a hit's damage divides by type. Most hits are one type; a hit that
+   * names a `trueConversion` data value deals that share as true damage and
+   * the rest as its own type. Gwen's Snip Snip! converts half of every snip
+   * that lands with its centre, and dealt all of it as magic damage, so magic
+   * resist was mitigating damage it never touches.
+   */
+  hitParts(slot, hit) {
+    const share = hit.trueConversion
+      ? this.atRank(this.spell(slot)?.dataValues?.[hit.trueConversion], slot) : 0;
+    if (!(share > 0) || hit.type === 'true') return [{ type: hit.type, share: 1 }];
+    const c = Math.min(1, share);
+    return [{ type: hit.type, share: 1 - c }, { type: 'true', share: c }];
+  }
+
+  /**
+   * Attack speed for the attack that has just landed, with windowed bonuses
+   * (Hail of Blades, Opening Barrage, Hexcharged) folded in. A bonus from an
+   * effect that is allowed past the cap -- Hail of Blades says so outright --
+   * lifts the cap for that attack.
+   */
+  attackSpeedAt(ctx) {
+    let pct = 0;
+    let uncapped = false;
+    for (const e of this.effects) {
+      const v = e.attackSpeedBonusPct?.({ unit: this, ...ctx }) ?? 0;
+      if (!(v > 0)) continue;
+      pct += v;
+      if (e.exceedsAttackSpeedCap) uncapped = true;
+    }
+    if (!(pct > 0)) return this.stats.totalAttackSpeed();
+    return this.stats.attackSpeedWith(pct, uncapped ? { cap: Infinity } : undefined);
   }
 
   #resolveItem(i) {
@@ -215,7 +333,7 @@ export class Unit {
     const rank = this.rankOf(slot);
     const i = spell.cooldown.length >= 7 ? rank : rank - 1;
     const base = spell.cooldown[Math.max(0, Math.min(i, spell.cooldown.length - 1))] ?? 0;
-    return this.stats.cooldown(base);
+    return this.stats.cooldown(base, { ultimate: slot === 'r' });
   }
 
   /**
@@ -224,7 +342,7 @@ export class Unit {
    */
   evaluate(slot, calcName, { target = null, onGap = null, overrides = {} } = {}) {
     const spell = this.spell(slot);
-    if (!spell) return null;
+    if (!spell || !this.isLearned(slot)) return null;
     const calc = spell.calcs?.[calcName];
     if (!calc) return null;
 
@@ -482,12 +600,37 @@ export class Unit {
    */
   castsInWindow(slot, { duration = this.config.duration } = {}) {
     if (this.isResourceGated(slot)) return 1;
-    const cd = this.cooldownOf(slot);
+    const cd = this.attackRefundedCooldown(slot, this.cooldownOf(slot));
     const byCooldown = Math.max(1, cd > 0 ? Math.floor(duration / cd) + 1 : 1);
     return Math.max(1, Math.min(
       byCooldown,
       this.chargeLimitedCasts(slot, { duration }),
       this.castsAffordable(slot, { duration })));
+  }
+
+  /**
+   * A basic ability's cooldown once attacks that refund it are counted, so the
+   * ceiling sees Navori Flickerblade the way the simulation already does.
+   *
+   * Cooldown falls at one second per second and each attack removes a share of
+   * what is left, so with attack rate `a` and refund `f`:
+   *
+   *   dR/dt = -(1 + a*f*R)   =>   T = ln(1 + a*f*C) / (a*f)
+   *
+   * which tends to C as f tends to zero. Ultimates are excluded, as in the item's text.
+   */
+  attackRefundedCooldown(slot, cd) {
+    if (slot === 'r' || !(cd > 0) || !this.effects?.length) return cd;
+    let frac = 0;
+    for (const e of this.effects) {
+      if (!e.cooldownReductionOnHit) continue;
+      const v = e.cooldownReductionOnHit({ unit: this, target: null, time: 0, attackIndex: 1 });
+      if (v > frac) frac = v;
+    }
+    if (!(frac > 0)) return cd;
+    const k = this.stats.totalAttackSpeed() * Math.min(frac, 0.95);
+    if (!(k > 0)) return cd;
+    return Math.log(1 + k * cd) / k;
   }
 
   /**
@@ -505,9 +648,9 @@ export class Unit {
   abilityDataValueDamage(slot, name, { target = null } = {}) {
     const spell = this.spell(slot);
     const values = spell?.dataValues?.[name];
-    if (!Array.isArray(values) || !values.length) return null;
-    const rank = this.ranks?.[slot] ?? 1;
-    const raw = values[Math.min(values.length >= 7 ? rank : rank - 1, values.length - 1)];
+    if (!Array.isArray(values) || !values.length || !this.isLearned(slot)) return null;
+    // The same rank lookup as every other per-rank array, which caps at maxRank.
+    const raw = this.atRank(values, slot);
     if (!Number.isFinite(raw)) return null;
 
     const meta = percentBasisFromText(spell, name);

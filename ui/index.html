@@ -1,488 +1,1790 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rift Bench</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 1.5 29 9v14l-13 7.5L3 23V9z' fill='%2305070d' stroke='%232fe3ff' stroke-width='2'/%3E%3Cpath d='M12 21.5 16 9l4 12.5M13.3 17.5h5.4' fill='none' stroke='%23f3c14e' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap">
 
 <style>
   :root {
-    --ground:#eff1f3; --surface:#ffffff; --raised:#f6f7f9;
-    --ink:#161a20; --muted:#5c6470; --faint:#8d95a1;
-    --line:#dcdfe4; --line-soft:#e7e9ed;
-    --accent:#8a6d24; --accent-bg:#f3ecd9;
-    --best:#2f7d4f; --best-bg:#e6f2ea; --warn:#a8512c;
-    --t-precision:#a8842f; --t-domination:#b8433f; --t-sorcery:#5766c4;
-    --t-resolve:#3d7d4e; --t-inspiration:#2c8798;
-    --phys:#b8643a; --mag:#5766c4; --true:#7a8290;
-    --font-label:'Barlow Condensed','Arial Narrow',sans-serif;
-    --font-body:'IBM Plex Sans',system-ui,sans-serif;
-    --font-num:'IBM Plex Mono',ui-monospace,Menlo,monospace;
-    --r:5px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --ground:#0d1015; --surface:#14181f; --raised:#1a1f27;
-      --ink:#e4e8ee; --muted:#8d96a4; --faint:#69717e;
-      --line:#242a34; --line-soft:#1d222a;
-      --accent:#c9a961; --accent-bg:#2a2415;
-      --best:#4fa877; --best-bg:#16281f; --warn:#d1795a;
-      --t-precision:#c9a961; --t-domination:#d6615c; --t-sorcery:#7e8ce0;
-      --t-resolve:#5aa972; --t-inspiration:#46a8bb;
-      --phys:#d68a5e; --mag:#7e8ce0; --true:#9aa3b1;
-    }
-  }
-  :root[data-theme="dark"] {
-    --ground:#0d1015; --surface:#14181f; --raised:#1a1f27;
-    --ink:#e4e8ee; --muted:#8d96a4; --faint:#69717e;
-    --line:#242a34; --line-soft:#1d222a;
-    --accent:#c9a961; --accent-bg:#2a2415;
-    --best:#4fa877; --best-bg:#16281f; --warn:#d1795a;
-    --t-precision:#c9a961; --t-domination:#d6615c; --t-sorcery:#7e8ce0;
-    --t-resolve:#5aa972; --t-inspiration:#46a8bb;
-    --phys:#d68a5e; --mag:#7e8ce0; --true:#9aa3b1;
+    color-scheme: dark;
+    --void: #04060c;
+    --panel: #0a0f1d;
+    --panel-2: #0f1628;
+    --panel-3: #141d35;
+    --edge: #1b2644;
+    --edge-hi: #2c3d68;
+    --ink: #eaf0fb;
+    --dim: #93a0bf;
+    --faint: #5a6684;
+    --gold: #f3c14e;
+    --gold-hi: #ffe08a;
+    --gold-deep: #a8761d;
+    --cyan: #2fe3ff;
+    --cyan-deep: #0b86a8;
+    --good: #37e59a;
+    --bad: #ff5a6e;
+    --warn: #ffb547;
+    --physical: #ff7b3f;
+    --magic: #9a86ff;
+    --true: #f4f6fb;
+    --t-precision: #e9c46a;
+    --t-domination: #ff4d61;
+    --t-sorcery: #7f8dff;
+    --t-resolve: #4fd690;
+    --t-inspiration: #45d6e4;
+    --font-ui: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif;
+    --font-num: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+    --cut: 10px;
+    --ease: cubic-bezier(.2, .8, .2, 1);
   }
 
   * { box-sizing: border-box; }
+  html, body { background: var(--void); }
   body {
-    background: var(--ground); color: var(--ink);
-    font-family: var(--font-body); font-size: 13px; line-height: 1.5; margin: 0;
+    margin: 0;
+    padding: 0 20px 90px;
+    min-height: 100vh;
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.45;
+    background:
+      radial-gradient(900px 520px at 12% -8%, rgba(47, 227, 255, .13), transparent 60%),
+      radial-gradient(800px 480px at 92% -4%, rgba(243, 193, 78, .10), transparent 60%),
+      radial-gradient(1200px 700px at 50% 120%, rgba(154, 134, 255, .08), transparent 60%),
+      var(--void);
+    overflow-x: hidden;
   }
-  .wrap { padding-inline: 16px; max-width: 1080px; margin-inline: auto; }
-  .label {
-    font-family: var(--font-label); text-transform: uppercase;
-    letter-spacing: .07em; font-weight: 600; color: var(--muted); font-size: 12px;
+  /* Faint hex lattice over everything. */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    opacity: .5;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='98' viewBox='0 0 56 98'%3E%3Cpath d='M28 1 L55 17 L55 49 L28 65 L1 49 L1 17 Z M28 65 L28 97' fill='none' stroke='%231b2644' stroke-width='1'/%3E%3C/svg%3E");
+    mask-image: linear-gradient(180deg, rgba(0,0,0,.9), rgba(0,0,0,.15) 55%, transparent);
   }
+  main { position: relative; z-index: 1; max-width: 1360px; margin: 0 auto; }
+  button { font-family: inherit; color: inherit; }
+  img { max-width: 100%; }
+  [hidden] { display: none !important; }
+  .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
-  /* ── the question ─────────────────────────────────────── */
-  header { background: var(--surface); border-bottom: 1px solid var(--line); }
-  .masthead { padding-block: 14px 0; }
-  .title-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  h1 {
-    font-family: var(--font-label); font-size: 22px; font-weight: 700;
-    letter-spacing: .02em; text-transform: uppercase; margin: 0;
-  }
-  .chip {
-    font-family: var(--font-num); font-size: 11px; color: var(--accent);
-    background: var(--accent-bg); border-radius: var(--r); padding: 2px 7px;
-  }
-  .ask {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-    font-size: 15px; padding-block: 14px 6px;
-  }
-  .ask select { font-size: 15px; }
-  .ask .word { color: var(--muted); }
-  .context {
-    display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center;
-    padding-block: 8px 12px; border-top: 1px solid var(--line-soft);
-    font-size: 12px; color: var(--muted);
-  }
-  .context input { width: 58px; }
-  .field { display: flex; align-items: center; gap: 5px; }
+  /* Cut-corner shapes. */
+  .cut { clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
 
-  input, select, button {
-    font-family: var(--font-body); font-size: 13px; color: var(--ink);
-    background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--r); padding: 5px 8px;
+  /* ── top bar ─────────────────────────────────────────────── */
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    padding: 12px 0;
+    margin-bottom: 14px;
+    background: linear-gradient(180deg, rgba(4, 6, 12, .96) 70%, rgba(4, 6, 12, 0));
+    backdrop-filter: blur(6px);
   }
-  input[type=number] { font-family: var(--font-num); }
-  input:focus-visible, select:focus-visible, button:focus-visible {
-    outline: 2px solid var(--accent); outline-offset: 1px;
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+  .brand svg { width: 30px; height: 30px; filter: drop-shadow(0 0 8px rgba(47, 227, 255, .55)); }
+  .brand b {
+    font-size: 20px; letter-spacing: .22em; font-weight: 700;
+    background: linear-gradient(90deg, var(--ink) 0%, var(--cyan) 55%, var(--gold) 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
   }
-  button { cursor: pointer; font-weight: 500; background: var(--raised); }
-  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-  button:disabled { opacity: .55; cursor: progress; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  :root[data-theme="dark"] button.primary { color: #14181f; }
+  .brand small { display: block; font-size: 10px; letter-spacing: .32em; color: var(--faint); margin-top: -3px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 12px; font-size: 11px; font-weight: 600; letter-spacing: .16em;
+    color: var(--dim); border: 1px solid var(--edge); background: rgba(15, 22, 40, .7);
+  }
+  .pill b { color: var(--gold); font-family: var(--font-num); letter-spacing: .04em; }
+  .engine { margin-left: auto; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 0 transparent; }
+  .engine.live .dot { background: var(--good); animation: ping 2.4s var(--ease) infinite; }
+  .engine.busy .dot { background: var(--cyan); animation: ping .9s var(--ease) infinite; }
+  .engine.err .dot { background: var(--bad); }
+  .engine.err { color: var(--bad); border-color: rgba(255, 90, 110, .4); }
+  @keyframes ping {
+    0% { box-shadow: 0 0 0 0 rgba(55, 229, 154, .7); }
+    70% { box-shadow: 0 0 0 8px rgba(55, 229, 154, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(55, 229, 154, 0); }
+  }
+  .engine.busy .dot { --c: rgba(47, 227, 255, .8); }
 
-  h2 {
-    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .07em;
-    font-size: 14px; font-weight: 700; margin: 0;
+  /* ── hero ────────────────────────────────────────────────── */
+  .hero {
+    position: relative; overflow: hidden; isolation: isolate;
+    display: grid; grid-template-columns: auto 1fr auto; gap: 22px; align-items: center;
+    padding: 26px 28px;
+    min-height: 190px;
+    background: linear-gradient(100deg, rgba(10, 15, 29, .96) 30%, rgba(10, 15, 29, .55) 70%, rgba(10, 15, 29, .85));
+    border: 1px solid var(--edge);
   }
-  .section-head {
-    display: flex; align-items: baseline; justify-content: space-between;
-    gap: 12px; flex-wrap: wrap; margin: 26px 0 8px;
+  .splash {
+    position: absolute; inset: 0; z-index: -1;
+    background-size: cover; background-position: 70% 22%;
+    opacity: 0; transition: opacity .8s var(--ease);
+    filter: saturate(1.1) contrast(1.05);
   }
-  .hint { color: var(--muted); font-size: 12px; max-width: 72ch; margin: 0 0 10px; }
+  .splash.on { opacity: .55; }
+  .hero::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background:
+      linear-gradient(90deg, rgba(4, 6, 12, .95) 0%, rgba(4, 6, 12, .55) 42%, rgba(4, 6, 12, .2) 75%, rgba(4, 6, 12, .6) 100%),
+      linear-gradient(0deg, rgba(4, 6, 12, .85), transparent 55%);
+  }
+  .hero > .champ-frame, .hero > .who, .hero > .cta { position: relative; z-index: 1; }
+  .corner { position: absolute; width: 18px; height: 18px; border-color: var(--cyan); border-style: solid; opacity: .8; z-index: 2; }
+  .corner.tl { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+  .corner.tr { top: -1px; right: -1px; border-width: 2px 2px 0 0; }
+  .corner.bl { bottom: -1px; left: -1px; border-width: 0 0 2px 2px; }
+  .corner.br { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
 
-  /* ── one card per genuinely different build ───────────── */
-  .card {
-    background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--r); margin-bottom: 10px; overflow: hidden;
+  .champ-frame {
+    position: relative; width: 116px; height: 116px; padding: 0; cursor: pointer;
+    border: 0; background: none;
   }
-  .card.lead { border-color: var(--best); }
-  .row {
-    display: grid; grid-template-columns: 1fr auto; gap: 14px;
-    padding: 12px 14px; align-items: start;
+  .champ-frame .ring {
+    position: absolute; inset: 0;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    background: linear-gradient(160deg, var(--gold-hi), var(--gold-deep) 45%, var(--cyan-deep));
+    filter: drop-shadow(0 0 12px rgba(243, 193, 78, .45));
+    transition: filter .25s var(--ease), transform .25s var(--ease);
   }
-  .who { min-width: 0; }
-  .tags { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 5px; }
+  .champ-frame .pic {
+    position: absolute; inset: 4px;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    background: var(--panel-3) center / cover no-repeat;
+    display: grid; place-items: center; font-size: 30px; font-weight: 700; color: var(--dim);
+  }
+  .champ-frame .swap {
+    position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%);
+    font-size: 10px; letter-spacing: .2em; font-weight: 700; padding: 2px 9px;
+    background: var(--void); color: var(--gold); border: 1px solid var(--gold-deep); white-space: nowrap;
+  }
+  .champ-frame:hover .ring { transform: scale(1.04); filter: drop-shadow(0 0 20px rgba(243, 193, 78, .8)); }
+
+  .who .eyebrow { font-size: 11px; letter-spacing: .34em; color: var(--cyan); font-weight: 600; }
+  .who h1 {
+    margin: 2px 0 0; font-size: clamp(34px, 5vw, 58px); line-height: .95; font-weight: 700;
+    letter-spacing: .04em; text-transform: uppercase;
+    text-shadow: 0 0 28px rgba(47, 227, 255, .25);
+  }
+  .who .title { color: var(--dim); font-size: 15px; letter-spacing: .06em; text-transform: capitalize; margin-top: 4px; }
+  .roles { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
   .tag {
-    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em;
-    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 3px;
-    background: var(--raised); color: var(--muted);
+    font-size: 10px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase;
+    padding: 3px 8px; color: var(--dim); border: 1px solid var(--edge-hi); background: rgba(10, 15, 29, .6);
   }
-  .tag.lead { background: var(--best-bg); color: var(--best); }
-  .items { font-size: 13px; line-height: 1.6; }
-  .items b { font-weight: 500; }
-  .sub { font-family: var(--font-num); font-size: 11px; color: var(--faint); margin-top: 4px; }
 
-  .figs { display: flex; gap: 16px; text-align: right; }
-  .fig .k {
-    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em;
-    font-size: 10px; color: var(--faint); display: block;
+  .cta { display: flex; flex-direction: column; gap: 10px; align-items: stretch; min-width: 240px; }
+  .forge {
+    --cut: 14px;
+    position: relative; overflow: hidden; cursor: pointer; border: 0;
+    padding: 16px 26px 14px; text-align: left;
+    color: #1b1204;
+    background: linear-gradient(135deg, var(--gold-hi), var(--gold) 45%, #d99a2b);
+    box-shadow: 0 0 28px rgba(243, 193, 78, .35);
+    transition: transform .2s var(--ease), box-shadow .2s var(--ease), filter .2s;
   }
-  .fig .v { font-family: var(--font-num); font-size: 17px; font-weight: 600; }
-  .fig.is-lead .v { color: var(--best); }
-  .fig .d { font-family: var(--font-num); font-size: 10px; color: var(--faint); display: block; }
+  .forge:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 0 44px rgba(243, 193, 78, .6); }
+  .forge .big { display: block; font-size: 20px; font-weight: 700; letter-spacing: .18em; }
+  .forge .sub { display: block; font-size: 11px; letter-spacing: .12em; font-weight: 600; opacity: .72; }
+  .forge::after {
+    content: ''; position: absolute; top: 0; bottom: 0; width: 60px; left: -80px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent);
+    transform: skewX(-20deg);
+    animation: sheen 3.6s var(--ease) infinite;
+  }
+  @keyframes sheen { 0%, 70% { left: -80px; } 100% { left: calc(100% + 40px); } }
+  .forge.busy { cursor: progress; filter: saturate(.8); }
+  .forge.busy::before {
+    content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%;
+    background: linear-gradient(90deg, transparent, #1b1204, transparent);
+    animation: sweep 1.2s linear infinite;
+  }
+  @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
-  .bar { height: 4px; background: var(--line-soft); }
-  .bar i { display: block; height: 100%; background: var(--faint); }
-  .card.lead .bar i { background: var(--best); }
+  .btn {
+    --cut: 8px;
+    cursor: pointer; border: 1px solid var(--edge-hi); background: rgba(15, 22, 40, .85);
+    padding: 10px 16px; font-size: 12px; font-weight: 700; letter-spacing: .18em; color: var(--ink);
+    transition: border-color .2s, color .2s, background .2s, box-shadow .2s;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 18px rgba(47, 227, 255, .2); }
+  .btn:disabled { opacity: .5; cursor: progress; }
 
-  details.more { border-top: 1px solid var(--line-soft); }
-  details.more summary {
-    cursor: pointer; list-style: none; padding: 8px 14px;
-    font-size: 12px; color: var(--accent); font-weight: 500;
+  /* ── scenario deck ───────────────────────────────────────── */
+  .deck {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 14px 26px; align-items: end;
+    margin: 16px 0 22px;
+    padding: 16px 20px;
+    background: rgba(10, 15, 29, .82);
+    border: 1px solid var(--edge);
   }
-  details.more summary::-webkit-details-marker { display: none; }
-  details.more summary::before { content: '\25B8\A0'; }
-  details.more[open] summary::before { content: '\25BE\A0'; }
-  .more-body { padding: 0 14px 12px; }
-  table.inner { border-collapse: collapse; width: 100%; font-size: 11.5px; }
-  table.inner td { padding: 2px 8px 2px 0; border-bottom: 1px solid var(--line-soft); }
-  table.inner td.n { text-align: right; font-family: var(--font-num); padding-right: 0; }
-  .note { color: var(--warn); font-size: 11px; margin-top: 8px; line-height: 1.45; }
+  .deck-label { font-size: 11px; letter-spacing: .3em; color: var(--faint); font-weight: 600; margin-bottom: 8px; }
+  .deck-label b { color: var(--gold); font-family: var(--font-num); letter-spacing: 0; font-size: 13px; margin-left: 6px; }
+  .tiles { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tile {
+    --cut: 8px;
+    cursor: pointer; text-align: left;
+    padding: 9px 14px 8px; min-width: 110px;
+    border: 1px solid var(--edge); background: var(--panel-2);
+    transition: border-color .2s, box-shadow .2s, background .2s, transform .15s;
+  }
+  .tile:hover { border-color: var(--edge-hi); transform: translateY(-1px); }
+  .tile .t1 { display: block; font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+  .tile .t2 { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--faint); font-family: var(--font-num); margin-top: 2px; }
+  .tile[aria-pressed="true"] {
+    border-color: var(--cyan); background: linear-gradient(180deg, rgba(47, 227, 255, .14), rgba(47, 227, 255, .03));
+    box-shadow: inset 0 0 18px rgba(47, 227, 255, .12), 0 0 16px rgba(47, 227, 255, .15);
+  }
+  .tile[aria-pressed="true"] .t1 { color: var(--cyan); }
+  .pip { width: 9px; height: 9px; display: inline-block; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--dim); }
+  .pip.carry { background: var(--physical); } .pip.mage { background: var(--magic); }
+  .pip.support { background: var(--t-inspiration); } .pip.bruiser { background: var(--warn); }
+  .pip.tank { background: var(--t-resolve); } .pip.dummy { background: var(--dim); }
 
-  /* ── rune pages ───────────────────────────────────────── */
-  .scroll-x { overflow-x: auto; }
-  table.ks { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 560px; }
-  table.ks th, table.ks td {
-    padding: 6px 10px 6px 0; text-align: left; border-bottom: 1px solid var(--line-soft);
+  .level-wrap { min-width: 220px; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; background: linear-gradient(90deg, var(--cyan) var(--fill, 100%), var(--edge) var(--fill, 100%));
   }
-  table.ks th {
-    font-family: var(--font-label); text-transform: uppercase; letter-spacing: .06em;
-    color: var(--faint); font-weight: 600;
+  input[type=range]::-moz-range-track { height: 4px; background: var(--edge); }
+  input[type=range]::-moz-range-progress { height: 4px; background: var(--cyan); }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px;
+    background: var(--gold); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    box-shadow: 0 0 10px var(--gold);
   }
-  table.ks td.n, table.ks th.n { text-align: right; font-family: var(--font-num); }
-  tr.is-top td { background: var(--best-bg); }
-  .ks-name { display: flex; align-items: center; gap: 7px; white-space: nowrap; font-weight: 500; }
-  .tree-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--tree, var(--faint)); flex: none; }
-  .behind { font-family: var(--font-num); color: var(--muted); }
-  .behind.best { color: var(--best); font-weight: 600; }
+  input[type=range]::-moz-range-thumb {
+    width: 16px; height: 16px; border: 0; border-radius: 0; background: var(--gold);
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  }
 
-  .status {
-    font-family: var(--font-num); font-size: 11px; color: var(--faint);
-    padding-block: 16px 28px;
-  }
-  .err { color: var(--warn); }
-  .empty { color: var(--muted); padding: 22px 0; }
+  /* ── scoreboard ──────────────────────────────────────────── */
+  .board-title { display: flex; align-items: baseline; gap: 14px; margin: 0 0 10px; flex-wrap: wrap; }
+  .board-title h2 { margin: 0; font-size: 13px; letter-spacing: .34em; font-weight: 700; color: var(--dim); }
+  .board-title .meta { color: var(--faint); font-size: 12px; font-family: var(--font-num); }
+  .board-title .share { margin-left: auto; padding: 6px 12px; font-size: 11px; }
 
-  @media (max-width: 620px) {
-    .row { grid-template-columns: 1fr; }
-    .figs { text-align: left; flex-wrap: wrap; }
+  .grid {
+    display: grid;
+    grid-template-columns: 58px minmax(470px, 2.5fr) repeat(7, minmax(86px, 1fr));
+    align-items: stretch;
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  .head {
+    position: sticky; top: 58px; z-index: 5;
+    background: rgba(4, 6, 12, .92); backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--edge);
+  }
+  .head > div { padding: 10px 12px 9px; font-size: 10.5px; font-weight: 700; letter-spacing: .2em; color: var(--faint); }
+  .head button {
+    all: unset; cursor: pointer; display: block; width: 100%; text-align: right;
+    font-size: 10.5px; font-weight: 700; letter-spacing: .2em; color: var(--faint);
+  }
+  .head button small { display: block; font-family: var(--font-num); font-size: 10px; letter-spacing: 0; font-weight: 500; opacity: .75; }
+  .head button:hover, .head button[aria-sort] { color: var(--cyan); }
+  .head .caret { font-size: 9px; margin-left: 4px; }
+
+  .row {
+    position: relative;
+    margin-top: 10px;
+    background: linear-gradient(90deg, rgba(15, 22, 40, .92), rgba(10, 15, 29, .92));
+    border: 1px solid var(--edge);
+    transition: border-color .25s, box-shadow .25s;
+    animation: rise .45s var(--ease) both;
+    animation-delay: calc(var(--i, 0) * 40ms);
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .row:hover { border-color: var(--edge-hi); }
+  .row.lead { border-color: rgba(243, 193, 78, .55); box-shadow: 0 0 26px rgba(243, 193, 78, .12); }
+  .row.lead::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: linear-gradient(180deg, var(--gold-hi), var(--gold-deep));
+    box-shadow: 0 0 14px var(--gold);
+  }
+  .row.base { background: linear-gradient(90deg, rgba(47, 227, 255, .09), rgba(10, 15, 29, .92) 40%); }
+
+  .rank { display: grid; place-items: center; font-size: 22px; font-weight: 700; color: var(--faint); }
+  .rank.r1 { color: var(--gold); text-shadow: 0 0 16px rgba(243, 193, 78, .7); font-size: 28px; }
+  .rank.r2 { color: #cfd8ea; }
+  .rank.r3 { color: #d59a6a; }
+
+  .build { position: relative; padding: 12px 12px 12px 4px; min-width: 0; }
+  .build-top { display: flex; align-items: center; gap: 8px; min-width: 0; padding-right: 128px; }
+  .build-top .made { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .mini { width: 24px; height: 24px; border: 1px solid var(--edge-hi); background: var(--panel-3) center / cover; flex: none; }
+  .build-top strong { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; }
+  .made { font-family: var(--font-num); font-size: 11px; color: var(--dim); }
+  .chip {
+    font-size: 9.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+    padding: 2px 7px; border: 1px solid var(--edge-hi); color: var(--dim);
+  }
+  .chip.best { color: var(--gold); border-color: rgba(243, 193, 78, .5); background: rgba(243, 193, 78, .08); }
+  .chip.base { color: var(--cyan); border-color: rgba(47, 227, 255, .5); background: rgba(47, 227, 255, .08); }
+  .tools { position: absolute; top: 9px; right: 10px; display: flex; gap: 2px; }
+  .tool {
+    all: unset; cursor: pointer; display: inline-grid; place-items: center;
+    width: 28px; height: 26px; color: var(--faint);
+    border: 1px solid transparent; transition: color .15s, border-color .15s, background .15s;
+  }
+  .tool svg { width: 15px; height: 15px; }
+  .tool:hover { color: var(--cyan); border-color: var(--edge-hi); background: rgba(47, 227, 255, .06); }
+  .tool[aria-pressed="true"] { color: var(--cyan); border-color: rgba(47, 227, 255, .45); background: rgba(47, 227, 255, .1); }
+  .tool.danger:hover { color: var(--bad); border-color: rgba(255, 90, 110, .5); background: rgba(255, 90, 110, .08); }
+  .tool:focus-visible { outline: 2px solid var(--cyan); }
+
+  .loadout { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .slot {
+    --cut: 6px;
+    position: relative; width: 46px; height: 46px; padding: 0; cursor: pointer; flex: none;
+    border: 1px solid var(--edge-hi);
+    background: radial-gradient(circle at 50% 35%, #16213d, #0a0f1d);
+    box-shadow: inset 0 0 12px rgba(0, 0, 0, .6);
+    transition: border-color .15s, box-shadow .2s, transform .15s;
+    overflow: hidden;
+  }
+  .slot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .slot .fallback { position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: var(--dim); padding: 3px; text-align: center; line-height: 1.05; }
+  .slot.empty { border-style: dashed; border-color: var(--edge-hi); }
+  .slot.empty::after { content: '+'; position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: 20px; font-weight: 400; }
+  .slot:hover { border-color: var(--cyan); box-shadow: 0 0 14px rgba(47, 227, 255, .35), inset 0 0 12px rgba(0, 0, 0, .5); transform: translateY(-1px); }
+  .slot.flag::before {
+    content: ''; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; z-index: 1;
+    background: var(--warn); clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  .loadout .sep { width: 1px; height: 32px; background: var(--edge-hi); margin: 0 4px; }
+  .slot.ks { border-radius: 50%; clip-path: none; border-width: 2px; border-color: var(--tree, var(--edge-hi)); box-shadow: 0 0 14px color-mix(in srgb, var(--tree, transparent) 45%, transparent); }
+  .slot.ks.empty::after { content: '✦'; font-size: 16px; }
+  .runeline { display: grid; grid-template-columns: repeat(3, 21px); gap: 3px; margin-left: 4px; }
+  .runeline img, .runeline span { width: 21px; height: 21px; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--edge); }
+
+  .dmg { display: flex; height: 3px; margin-top: 11px; width: min(100%, 360px); background: var(--edge); overflow: hidden; }
+  .dmg i { display: block; height: 100%; transition: width .6s var(--ease); }
+  .dmg .physical { background: var(--physical); box-shadow: 0 0 8px var(--physical); }
+  .dmg .magic { background: var(--magic); box-shadow: 0 0 8px var(--magic); }
+  .dmg .true { background: var(--true); }
+  .dmg-key { display: flex; gap: 12px; margin-top: 5px; font-size: 10.5px; font-family: var(--font-num); color: var(--faint); }
+  .dmg-key .k::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; background: var(--c); }
+
+  .metric { padding: 12px 12px 10px; text-align: right; border-left: 1px solid rgba(27, 38, 68, .6); display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+  .metric .v { font-family: var(--font-num); font-size: 19px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; white-space: nowrap; }
+  .metric .v small { font-size: 11px; font-weight: 500; color: var(--faint); margin-left: 2px; }
+  .metric .sub { font-family: var(--font-num); font-size: 10.5px; color: var(--faint); margin-top: 1px; white-space: nowrap; }
+  .metric .bar { height: 3px; background: rgba(27, 38, 68, .8); margin-top: 7px; }
+  .metric .bar i { display: block; height: 100%; margin-left: auto; background: linear-gradient(90deg, var(--cyan-deep), var(--cyan)); transition: width .6s var(--ease); }
+  .metric.top .v { color: var(--gold); text-shadow: 0 0 16px rgba(243, 193, 78, .55); }
+  .metric.top .bar i { background: linear-gradient(90deg, var(--gold-deep), var(--gold-hi)); box-shadow: 0 0 10px rgba(243, 193, 78, .7); }
+  .delta { font-family: var(--font-num); font-size: 11px; font-weight: 700; margin-top: 4px; color: var(--faint); white-space: nowrap; }
+  .delta.up { color: var(--good); }
+  .delta.down { color: var(--bad); }
+  .metric.pending .v { color: var(--faint); animation: flicker 1s linear infinite; }
+  @keyframes flicker { 50% { opacity: .45; } }
+
+  /* ── drawer ─────────────────────────────────────────────── */
+  .drawer {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--edge);
+    background: linear-gradient(180deg, rgba(4, 6, 12, .55), rgba(4, 6, 12, .25));
+    padding: 4px 18px 18px 58px;
+    animation: open .3s var(--ease);
+  }
+  @keyframes open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--edge); margin-bottom: 14px; flex-wrap: wrap; }
+  .tabs button {
+    all: unset; cursor: pointer; padding: 11px 0 9px; font-size: 11px; font-weight: 700; letter-spacing: .24em; color: var(--faint);
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button[aria-selected="true"] { color: var(--cyan); border-bottom-color: var(--cyan); }
+  .tabs button:focus-visible { outline: 2px solid var(--cyan); }
+
+  .bars { display: grid; grid-template-columns: minmax(150px, 240px) 1fr auto auto; gap: 6px 14px; align-items: center; max-width: 920px; }
+  .bars .src { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bars .src i { font-style: normal; font-family: var(--font-num); font-size: 10px; letter-spacing: .08em; margin-left: 6px; color: var(--c); text-transform: uppercase; }
+  .bars .track { height: 10px; background: rgba(27, 38, 68, .55); position: relative; overflow: hidden; }
+  .bars .track b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c); box-shadow: 0 0 12px var(--c); width: 0; transition: width .7s var(--ease); }
+  .bars .track s { position: absolute; left: 0; top: 0; bottom: 0; text-decoration: none; background: rgba(255, 255, 255, .28); width: 0; transition: width .7s var(--ease); }
+  .bars .n { font-family: var(--font-num); font-size: 12px; text-align: right; white-space: nowrap; }
+  .bars .n.carry { color: var(--faint); }
+  .legend-note { color: var(--faint); font-size: 12px; margin-top: 12px; }
+  .legend-note .sw { display: inline-block; width: 18px; height: 8px; vertical-align: middle; margin: 0 4px 0 10px; }
+  .notes { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+  .note { font-size: 12.5px; color: var(--warn); padding-left: 12px; border-left: 2px solid var(--warn); }
+
+  .statgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; max-width: 920px; }
+  .stat { padding: 10px 12px; background: rgba(15, 22, 40, .8); border: 1px solid var(--edge); }
+  .stat .k { font-size: 10px; letter-spacing: .22em; color: var(--faint); font-weight: 700; }
+  .stat .val { font-family: var(--font-num); font-size: 18px; font-weight: 700; margin-top: 2px; }
+
+  .list { display: flex; flex-direction: column; gap: 6px; max-width: 920px; }
+  .li {
+    display: grid; grid-template-columns: 34px minmax(160px, 1fr) auto auto; gap: 12px; align-items: center;
+    padding: 8px 10px; background: rgba(15, 22, 40, .7); border: 1px solid var(--edge);
+  }
+  .li .ico { width: 30px; height: 30px; border-radius: 50%; background: var(--panel-3) center / cover; border: 1px solid var(--tree, var(--edge-hi)); }
+  .li .ico.sq { border-radius: 0; }
+  .li .name { font-weight: 600; letter-spacing: .03em; }
+  .li .name small { display: block; color: var(--faint); font-size: 11.5px; font-weight: 400; letter-spacing: 0; }
+  .li .score { font-family: var(--font-num); font-size: 13px; font-weight: 700; }
+  .li .score.best { color: var(--gold); }
+  .li .score.core { color: var(--bad); }
+  .li.leader { border-color: rgba(243, 193, 78, .5); }
+  .muted { color: var(--faint); font-size: 12.5px; }
+  .actionrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+
+  /* ── empty ──────────────────────────────────────────────── */
+  .bench-empty {
+    margin-top: 12px; padding: 54px 24px; text-align: center;
+    border: 1px dashed var(--edge-hi); background: rgba(10, 15, 29, .6);
+  }
+  .bench-empty h3 { margin: 12px 0 6px; font-size: 22px; letter-spacing: .24em; font-weight: 700; }
+  .bench-empty p { margin: 0 auto 20px; color: var(--dim); max-width: 520px; }
+  .bench-empty svg { width: 64px; height: 64px; opacity: .8; filter: drop-shadow(0 0 16px rgba(47, 227, 255, .5)); }
+  .bench-empty .go { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .bench-empty .forge { min-width: 240px; }
+
+  .ghost-row {
+    margin-top: 10px; height: 96px; border: 1px solid var(--edge);
+    background: linear-gradient(90deg, rgba(15, 22, 40, .6) 0%, rgba(47, 227, 255, .08) 50%, rgba(15, 22, 40, .6) 100%);
+    background-size: 200% 100%; animation: shimmer 1.4s linear infinite;
+    display: grid; place-items: center; font-size: 12px; letter-spacing: .3em; color: var(--dim); font-weight: 700;
+  }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+  /* ── picker ─────────────────────────────────────────────── */
+  .scrim {
+    position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px;
+    background: rgba(2, 3, 8, .72); backdrop-filter: blur(5px);
+    animation: fade .2s var(--ease);
+  }
+  @keyframes fade { from { opacity: 0; } }
+  .picker {
+    --cut: 16px;
+    width: min(880px, 100%); max-height: min(760px, 88vh); display: flex; flex-direction: column;
+    background: linear-gradient(180deg, #0e1528, #080c18);
+    border: 1px solid var(--edge-hi);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .6), 0 0 40px rgba(47, 227, 255, .08);
+    animation: pop .25s var(--ease);
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+  .picker-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px 10px; }
+  .picker-head h3 { margin: 0; font-size: 14px; letter-spacing: .3em; font-weight: 700; color: var(--cyan); }
+  .picker-head .x { margin-left: auto; }
+  .picker-search {
+    margin: 0 18px; padding: 12px 14px; font-size: 16px; font-family: var(--font-ui);
+    color: var(--ink); background: #060a14; border: 1px solid var(--edge-hi); outline: none;
+  }
+  .picker-search:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(47, 227, 255, .12); }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; padding: 12px 18px 4px; }
+  .filters button {
+    cursor: pointer; padding: 5px 10px; font-size: 10.5px; font-weight: 700; letter-spacing: .16em;
+    background: transparent; color: var(--dim); border: 1px solid var(--edge);
+  }
+  .filters button[aria-pressed="true"] { color: var(--void); background: var(--cyan); border-color: var(--cyan); }
+  .pgrid { overflow-y: auto; padding: 12px 18px 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; }
+  .pgrid.wide { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .ptile {
+    cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px 7px;
+    background: rgba(15, 22, 40, .7); border: 1px solid var(--edge); color: var(--ink); text-align: center;
+    transition: border-color .15s, background .15s, transform .15s;
+  }
+  .ptile:hover, .ptile.kbd { border-color: var(--cyan); background: rgba(47, 227, 255, .08); transform: translateY(-1px); }
+  .ptile .pic { width: 48px; height: 48px; background: var(--panel-3) center / cover; border: 1px solid var(--edge-hi); display: grid; place-items: center; font-weight: 700; color: var(--dim); font-size: 13px; }
+  .ptile.round .pic { border-radius: 50%; border-color: var(--tree, var(--edge-hi)); }
+  .ptile .nm { font-size: 11.5px; line-height: 1.15; letter-spacing: .02em; }
+  .ptile .gp { font-family: var(--font-num); font-size: 10.5px; color: var(--gold); }
+  .ptile.owned { opacity: .35; }
+  .ptile.cur { border-color: var(--gold); }
+  .pgroup { grid-column: 1 / -1; font-size: 11px; letter-spacing: .3em; font-weight: 700; padding-top: 6px; color: var(--tree, var(--dim)); }
+  .picker-foot { padding: 10px 18px 16px; display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--edge); }
+  .picker-foot .muted { margin-left: auto; }
+
+  /* ── tooltip & toast ────────────────────────────────────── */
+  .tip {
+    position: fixed; z-index: 60; pointer-events: none; width: 300px;
+    padding: 12px 14px; background: rgba(6, 10, 20, .97); border: 1px solid var(--gold-deep);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .6);
+    font-size: 12.5px;
+  }
+  .tip h4 { margin: 0; font-size: 14px; color: var(--gold); letter-spacing: .04em; }
+  .tip .g { font-family: var(--font-num); color: var(--gold); font-size: 11.5px; }
+  .tip ul { list-style: none; margin: 8px 0 0; padding: 0; color: var(--cyan); font-family: var(--font-num); font-size: 11.5px; }
+  .tip p { margin: 8px 0 0; color: var(--dim); }
+  .tip p b { color: var(--ink); font-weight: 600; }
+  .tip .warn { color: var(--warn); margin-top: 8px; font-size: 11.5px; }
+
+  .toast {
+    position: fixed; right: 20px; bottom: 18px; z-index: 40; max-width: min(560px, calc(100vw - 40px));
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 16px; font-size: 12.5px; font-family: var(--font-num); color: var(--dim);
+    background: rgba(8, 12, 24, .95); border: 1px solid var(--edge-hi);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+    transition: opacity .3s, transform .3s var(--ease);
+  }
+  .toast.hide { opacity: 0; transform: translateY(8px); pointer-events: none; }
+  .toast.err { color: var(--bad); border-color: rgba(255, 90, 110, .5); }
+  .toast .dot { background: var(--cyan); }
+  .toast.err .dot { background: var(--bad); }
+
+  /* ── narrow screens ─────────────────────────────────────── */
+  @media (max-width: 1100px) {
+    .grid { grid-template-columns: repeat(3, 1fr); }
+    .head { display: none; }
+    .rank { grid-column: 1 / -1; justify-items: start; padding: 10px 14px 0; font-size: 18px; }
+    .rank.r1 { font-size: 20px; }
+    .build { grid-column: 1 / -1; padding: 6px 14px 12px; }
+    .build-top { padding-right: 0; }
+    .tools { top: -30px; right: 12px; }
+    .loadout { flex-wrap: wrap; }
+    .metric { border-left: 0; border-top: 1px solid rgba(27, 38, 68, .6); text-align: left; }
+    .metric::before { content: attr(data-label); font-size: 9.5px; letter-spacing: .2em; color: var(--faint); font-weight: 700; margin-bottom: 3px; }
+    .metric .bar i { margin-left: 0; }
+    .drawer { padding: 4px 14px 16px; }
+    .bars { grid-template-columns: minmax(110px, 160px) 1fr auto; }
+    .bars .n.carry { display: none; }
+  }
+  @media (max-width: 760px) {
+    body { padding: 0 16px 90px; }
+    .hero { grid-template-columns: auto 1fr; padding: 20px; }
+    .cta { grid-column: 1 / -1; min-width: 0; }
+    .champ-frame { width: 86px; height: 86px; }
+    .deck { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: repeat(2, 1fr); }
+    .engine { margin-left: 0; }
+    .li { grid-template-columns: 30px 1fr auto; }
+    .li .go { grid-column: 2 / -1; justify-self: start; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
+</head>
+<body>
+<main>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Rift Bench">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2fe3ff"/><stop offset="1" stop-color="#f3c14e"/></linearGradient></defs>
+        <path d="M16 1.5 29 9v14l-13 7.5L3 23V9z" fill="none" stroke="url(#bg)" stroke-width="2"/>
+        <path d="M16 7 23.5 11.3v9.4L16 25l-7.5-4.3v-9.4z" fill="url(#bg)" opacity=".25"/>
+        <path d="M12 21.5 16 9l4 12.5M13.3 17.5h5.4" fill="none" stroke="#eaf0fb" stroke-width="1.8" stroke-linejoin="round"/>
+      </svg>
+      <span><b>RIFT BENCH</b><small>DAMAGE LAB</small></span>
+    </a>
+    <span class="pill cut">PATCH <b id="patch">—</b></span>
+    <span class="pill cut engine" id="engine"><i class="dot"></i><span id="engineText">BOOTING ENGINE</span></span>
+  </header>
 
-<header>
-  <div class="wrap masthead">
-    <div class="title-row">
-      <h1>Rift Bench</h1>
-      <span class="chip" id="patch">loading...</span>
+  <section class="hero cut" id="hero">
+    <div class="splash" id="splash"></div>
+    <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+    <button class="champ-frame" id="champBtn" aria-label="choose champion" title="Choose champion">
+      <span class="ring"></span><span class="pic" id="champPic"></span><span class="swap">SWAP</span>
+    </button>
+    <div class="who">
+      <div class="eyebrow">CHAMPION</div>
+      <h1 id="champName">—</h1>
+      <div class="title" id="champTitle"></div>
+      <div class="roles" id="champRoles"></div>
     </div>
-
-    <div class="ask">
-      <span class="word">Build</span>
-      <select id="champion" aria-label="champion"></select>
-      <span class="word">for</span>
-      <select id="objective" aria-label="objective">
-        <option value="damage">damage</option>
-        <option value="burst">burst</option>
-        <option value="dps">sustained DPS</option>
-        <option value="survivability">survivability</option>
-      </select>
-      <button id="go" class="primary">Find builds</button>
+    <div class="cta">
+      <button class="forge cut" id="search" title="Search every item pool and rune page, then bench what it finds">
+        <span class="big" id="forgeBig">FORGE BUILDS</span>
+        <span class="sub" id="forgeSub">OPTIMIZER · ABOUT 90 SECONDS</span>
+      </button>
+      <button class="btn cut" id="add">+ BLANK BUILD</button>
     </div>
+  </section>
 
-    <div class="context">
-      <div class="field">
-        <span class="label">vs</span>
-        <input type="number" id="hp" value="2400" style="width:68px" aria-label="target health"> HP
+  <section class="deck cut" aria-label="scenario">
+    <div>
+      <div class="deck-label">FIGHT</div>
+      <div class="tiles" id="lengths" role="group" aria-label="fight length"></div>
+    </div>
+    <div>
+      <div class="deck-label">ENEMY TEAM</div>
+      <div class="tiles" id="comps" role="group" aria-label="enemy team"></div>
+    </div>
+    <div class="level-wrap">
+      <div class="deck-label">LEVEL <b id="levelOut">18</b></div>
+      <input type="range" id="level" min="1" max="18" value="18" aria-label="champion level">
+    </div>
+  </section>
+
+  <section aria-label="builds">
+    <div class="board-title">
+      <h2>THE BENCH</h2><span class="meta" id="boardMeta"></span>
+      <button class="btn cut share" id="share" hidden title="Copy a link that reopens this bench">SHARE</button>
+    </div>
+    <div class="grid head" id="head"></div>
+    <div id="rows"></div>
+    <div id="ghost"></div>
+    <div class="bench-empty" id="empty" hidden>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1.5 29 9v14l-13 7.5L3 23V9z" fill="none" stroke="#2fe3ff" stroke-width="1.4"/><path d="M11 16h10M16 11v10" stroke="#f3c14e" stroke-width="1.6"/></svg>
+      <h3>BENCH IS EMPTY</h3>
+      <p>Forge a set of builds with the optimizer, or start a blank loadout and slot items yourself. Every number comes from the simulator.</p>
+      <div class="go">
+        <button class="forge cut" id="emptyForge"><span class="big">FORGE BUILDS</span><span class="sub">OPTIMIZER · ABOUT 90 SECONDS</span></button>
+        <button class="btn cut" id="emptyAdd">+ BLANK BUILD</button>
       </div>
-      <div class="field"><input type="number" id="armor" value="180" aria-label="target armour"> armour</div>
-      <div class="field"><input type="number" id="mr" value="110" aria-label="target magic resist"> MR</div>
-      <div class="field"><span class="label">level</span>
-        <input type="number" id="level" min="1" max="18" value="18" style="width:48px" aria-label="level"></div>
-      <div class="field"><span class="label">over</span>
-        <input type="number" id="duration" min="1" max="60" value="10" style="width:48px" aria-label="seconds"> s</div>
     </div>
-  </div>
-</header>
-
-<main class="wrap">
-  <div class="section-head"><h2>Builds</h2><span class="hint" style="margin:0" id="ranked-by"></span></div>
-  <p class="hint">
-    Every item style is searched and identical results are collapsed, so this is
-    the number of genuinely different answers &mdash; often two, not five.
-  </p>
-  <div id="builds"><p class="empty">Pick a champion and press <b>Find builds</b>.</p></div>
-
-  <div class="section-head">
-    <h2>Rune pages</h2>
-    <div class="field">
-      <select id="rune-build" aria-label="which build"></select>
-      <button id="rune-go">Rank pages</button>
-    </div>
-  </div>
-  <p class="hint">
-    Every keystone gets a whole page built around it, ranked against the best. A
-    page three percent behind is a real choice; one twenty percent behind is not.
-  </p>
-  <div id="runes" class="scroll-x"><p class="empty">Find builds first.</p></div>
-
-  <div class="status" id="status">Starting the simulator...</div>
+  </section>
 </main>
 
+<div class="scrim" id="scrim" hidden>
+  <div class="picker cut" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+    <div class="picker-head">
+      <h3 id="pickerTitle">PICK</h3>
+      <button class="tool x" id="pickerClose" aria-label="close">✕</button>
+    </div>
+    <input class="picker-search" id="pickerSearch" placeholder="Search…" autocomplete="off" spellcheck="false">
+    <div class="filters" id="pickerFilters"></div>
+    <div class="pgrid" id="pickerGrid"></div>
+    <div class="picker-foot" id="pickerFoot"></div>
+  </div>
+</div>
+
+<div class="tip" id="tip" hidden></div>
+<div class="toast cut" id="toast" role="status"><i class="dot"></i><span id="toastText">starting the simulator</span></div>
+
 <script type="module">
-const $ = (s, r = document) => r.querySelector(s);
-const fmt = (n, d = 0) => Number(n).toLocaleString(undefined, {
-  minimumFractionDigits: d, maximumFractionDigits: d,
-});
-const el = (tag, cls, html) => {
+/* ── helpers ──────────────────────────────────────────────── */
+const $ = (q) => document.querySelector(q);
+const el = (tag, cls, text) => {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
-  if (html != null) n.innerHTML = html;
+  if (text != null) n.textContent = text;
   return n;
 };
+const svg = (paths) => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('fill', 'none');
+  s.setAttribute('stroke', 'currentColor');
+  s.setAttribute('stroke-width', '2');
+  s.setAttribute('stroke-linecap', 'round');
+  s.setAttribute('stroke-linejoin', 'round');
+  s.innerHTML = paths;
+  return s;
+};
+const ICONS = {
+  pin: '<path d="M12 17v5M5 17h14l-2-5V4H7v8z"/>',
+  bars: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  copy: '<rect x="8" y="8" width="13" height="13"/><path d="M16 8V3H3v13h5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+};
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fmt = (n) => (n == null || !Number.isFinite(n) ? '—' : Math.round(n).toLocaleString());
+const pct = (x, d = 0) => `${(x * 100).toFixed(d)}%`;
 const TREE_VAR = {
   Precision: '--t-precision', Domination: '--t-domination', Sorcery: '--t-sorcery',
   Resolve: '--t-resolve', Inspiration: '--t-inspiration',
 };
 
+/* ── art (Riot's CDNs; everything degrades to text if offline) ─ */
+let PATCH = '';
+const CD = 'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default';
+const art = {
+  item: (id) => `https://ddragon.leagueoflegends.com/cdn/${PATCH}/img/item/${id}.png`,
+  champ: (key) => `${CD}/v1/champion-icons/${key}.png`,
+  splash: (alias) => `${CD}/assets/characters/${alias}/skins/base/images/${alias}_splash_centered_0.jpg`,
+};
+const perkIcon = new Map();
+async function loadPerkIcons() {
+  try {
+    const perks = await (await fetch(`${CD}/v1/perks.json`)).json();
+    for (const p of perks) {
+      if (!p.iconPath) continue;
+      perkIcon.set(p.id, CD + p.iconPath.replace('/lol-game-data/assets', '').toLowerCase());
+    }
+    render();
+  } catch { /* text fallbacks stay */ }
+}
+function img(src, alt, fallbackText) {
+  const i = new Image();
+  i.alt = alt ?? '';
+  i.loading = 'lazy';
+  i.decoding = 'async';
+  i.src = src;
+  i.onerror = () => {
+    const f = el('span', 'fallback', fallbackText ?? '');
+    i.replaceWith(f);
+  };
+  return i;
+}
+const initials = (name) => String(name ?? '').split(/[\s'-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
 /* ── worker ───────────────────────────────────────────────── */
 const worker = new Worker('./worker.js', { type: 'module' });
-let seq = 0;
 const pending = new Map();
-worker.onmessage = (e) => {
-  const { id, ok, result, error } = e.data;
-  const p = pending.get(id);
+let seq = 0;
+worker.onmessage = ({ data }) => {
+  const p = pending.get(data.id);
   if (!p) return;
-  pending.delete(id);
-  ok ? p.resolve(result) : p.reject(new Error(error));
+  pending.delete(data.id);
+  data.ok ? p.resolve(data.result) : p.reject(new Error(data.error));
 };
-worker.onerror = (e) => setStatus(`simulator failed to start: ${e.message}`, true);
+worker.onerror = (e) => status(`simulator failed to start: ${e.message}`, 'err');
+let inflight = 0;
 const call = (cmd, payload) => new Promise((resolve, reject) => {
   const id = ++seq;
-  pending.set(id, { resolve, reject });
+  inflight += 1;
+  engineState();
+  pending.set(id, {
+    resolve: (v) => { inflight -= 1; engineState(); resolve(v); },
+    reject: (e) => { inflight -= 1; engineState(); reject(e); },
+  });
   worker.postMessage({ id, cmd, payload });
 });
-function setStatus(text, isError = false) {
-  const s = $('#status');
-  s.textContent = text;
-  s.classList.toggle('err', isError);
+let engineError = false;
+function engineState() {
+  const box = $('#engine');
+  box.classList.toggle('busy', inflight > 0);
+  box.classList.toggle('live', inflight === 0 && !!META && !engineError);
+  box.classList.toggle('err', engineError);
+  $('#engineText').textContent = engineError ? 'ENGINE ERROR' : inflight > 0 ? 'SIMULATING' : META ? 'ENGINE LIVE' : 'BOOTING ENGINE';
+}
+let toastTimer = null;
+function status(text, kind = '') {
+  const t = $('#toast');
+  $('#toastText').textContent = text;
+  t.classList.toggle('err', kind === 'err');
+  t.classList.remove('hide');
+  clearTimeout(toastTimer);
+  if (kind !== 'err' && kind !== 'stay') toastTimer = setTimeout(() => t.classList.add('hide'), 4200);
 }
 
+/* ── state ────────────────────────────────────────────────── */
 let META = null;
-let found = null;
+const champByAlias = new Map();
+const itemById = new Map();
+const keystoneTree = new Map();
+const state = {
+  champion: 'yunara', fight: 'teamfight', composition: 'standard', level: 18,
+  rows: [], baselineId: null, sortKey: null, sortDir: -1, nextId: 1,
+};
 
-const ctx = () => ({
-  level: +$('#level').value || 18,
-  duration: +$('#duration').value || 10,
-  target: {
-    health: +$('#hp').value || 2400,
-    armor: +$('#armor').value || 180,
-    magicResist: +$('#mr').value || 110,
+const COLUMNS = [
+  { key: 'team', label: 'TEAM', perSecond: true, help: 'Damage per second across the whole enemy team' },
+  { key: 'carry', label: 'ON CARRY', perSecond: true, help: 'Damage per second on the enemy you are trying to kill' },
+  { key: 'burst', label: 'BURST', window: '3S', help: 'Single-target damage in a three-second window' },
+  {
+    key: 'ttk', label: 'KILL TIME', window: 'CARRY', lowerBetter: true, seconds: true,
+    help: "Seconds to take the carry from full health to zero, everything connecting, at this champion’s attack rate",
   },
-});
-
-const MEASURES = [
-  ['potential', 'potential', '/s'],
-  ['realised', 'realised', '/s'],
-  ['burst', 'burst', ''],
-  ['ehp', 'survives', ''],
+  { key: 'simulated', label: 'SIMULATED', perSecond: true, help: 'The simulated rotation on the carry: cooldowns, mana and attack uptime included' },
+  { key: 'ehp', label: 'SURVIVES', window: 'EHP', help: 'Damage this build absorbs before it dies' },
+  { key: 'gold', label: 'GOLD', window: 'COST', lowerBetter: true, help: 'What the build costs' },
 ];
-const RANK_LABEL = {
-  potential: 'ranked by potential damage',
-  realised: 'ranked by realised DPS',
-  burst: 'ranked by burst',
-  ehp: 'ranked by survivability',
-};
-const styleName = (s) => (s === 'auto' ? 'any items' : s);
+const fight = () => META.lengths.find((l) => l.key === state.fight) ?? META.lengths[0];
+const ctx = () => ({ level: state.level, duration: fight().seconds, composition: state.composition });
+const objective = () => (state.fight === 'burst' ? 'burst' : 'damage');
+const headline = () => (state.fight === 'burst' ? 'burst' : 'team');
+const rowPayload = (r) => ({ id: r.id, champion: r.champion, items: r.items, runes: r.runes });
+const champ = (alias) => champByAlias.get(alias);
 
-/* ── results ──────────────────────────────────────────────── */
-function renderBuilds(res) {
-  const host = $('#builds');
-  host.textContent = '';
-  $('#ranked-by').textContent = RANK_LABEL[res.rankedBy] ?? '';
+/* ── persistence ──────────────────────────────────────────── */
+const STORE = 'rift-bench:v2';
+function save() {
+  try {
+    const rows = state.rows.map((r) => ({
+      id: r.id, champion: r.champion, items: r.items, runes: r.runes, runeNames: r.runeNames,
+    }));
+    localStorage.setItem(STORE, JSON.stringify({ ...state, rows }));
+  } catch { /* storage unavailable */ }
+}
+function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null');
+    if (!saved) return;
+    if (champByAlias.has(saved.champion)) state.champion = saved.champion;
+    if (META.lengths.some((l) => l.key === saved.fight)) state.fight = saved.fight;
+    if (META.compositions.some((c) => c.key === saved.composition)) state.composition = saved.composition;
+    if (saved.level >= 1 && saved.level <= 18) state.level = saved.level;
+    state.rows = (saved.rows ?? [])
+      .filter((r) => champByAlias.has(r.champion))
+      .map((r) => newRow(r.champion, {
+        items: (r.items ?? []).map((id) => (itemById.has(id) ? id : null)).concat([null, null, null, null, null, null]).slice(0, 6),
+        runes: r.runes ?? [], runeNames: r.runeNames ?? [],
+      }));
+    state.baselineId = state.rows.find((r, i) => saved.rows[i]?.id === saved.baselineId)?.id ?? state.rows[0]?.id ?? null;
+    state.sortKey = saved.sortKey ?? null;
+    state.sortDir = saved.sortDir ?? -1;
+  } catch { /* a bad save is ignored */ }
+}
 
-  if (!res.builds.length) {
-    host.appendChild(el('p', 'empty', 'no build found'));
-    return;
+/* ── share links: the whole bench in the URL hash ─────────── */
+function encodeBench() {
+  const p = new URLSearchParams();
+  p.set('ch', state.champion);
+  p.set('f', state.fight);
+  p.set('c', state.composition);
+  p.set('l', String(state.level));
+  p.set('b', state.rows.map((r) => `${r.champion}:${r.items.map((i) => i ?? '').join(',')}:${r.runes.join(',')}`).join(';'));
+  return p.toString();
+}
+function importFromHash() {
+  const hash = location.hash.slice(1);
+  if (!hash) return false;
+  const p = new URLSearchParams(hash);
+  if (!p.has('b') && !p.has('ch')) return false;
+  if (champByAlias.has(p.get('ch'))) state.champion = p.get('ch');
+  if (META.lengths.some((l) => l.key === p.get('f'))) state.fight = p.get('f');
+  if (META.compositions.some((c) => c.key === p.get('c'))) state.composition = p.get('c');
+  const lvl = Number(p.get('l'));
+  if (lvl >= 1 && lvl <= 18) state.level = lvl;
+  const rows = (p.get('b') ?? '').split(';').filter(Boolean).map((chunk) => {
+    const [alias, items = '', runes = ''] = chunk.split(':');
+    if (!champByAlias.has(alias)) return null;
+    const ids = items.split(',').map((x) => Number(x)).map((id) => (itemById.has(id) ? id : null));
+    const rids = runes.split(',').map(Number).filter((id) => META.runeNames[id]);
+    return newRow(alias, {
+      items: [...ids, null, null, null, null, null, null].slice(0, 6),
+      runes: rids, runeNames: rids.map((id) => META.runeNames[id]),
+    });
+  }).filter(Boolean);
+  if (rows.length) {
+    state.rows = rows;
+    state.baselineId = rows[0].id;
+    state.sortKey = null;
   }
-
-  const lead = res.builds[0].metrics[res.rankedBy];
-  const maxima = {};
-  for (const [k] of MEASURES) maxima[k] = Math.max(...res.builds.map((b) => b.metrics[k] ?? 0));
-
-  res.builds.forEach((b, i) => {
-    const m = b.metrics;
-    const card = el('div', i === 0 ? 'card lead' : 'card');
-
-    const row = el('div', 'row');
-    const who = el('div', 'who');
-
-    const tags = el('div', 'tags');
-    for (const st of b.styles) tags.appendChild(el('span', i === 0 ? 'tag lead' : 'tag', styleName(st)));
-    who.appendChild(tags);
-    who.appendChild(el('div', 'items', b.itemNames.map((n) => `<b>${n}</b>`).join(' &middot; ')));
-
-    const p = m.profile;
-    const r = m.resists;
-    const bits = [`${fmt(m.gold)}g`,
-      `${Math.round(p.physical * 100)}% physical / ${Math.round(p.magic * 100)}% magic`];
-    if (r) bits.push(`leaves ${fmt(Math.max(0, r.armor))} armour, ${fmt(Math.max(0, r.magicResist))} MR`);
-    who.appendChild(el('div', 'sub', bits.join(' &nbsp;&middot;&nbsp; ')));
-    row.appendChild(who);
-
-    const figs = el('div', 'figs');
-    for (const [k, label, unit] of MEASURES) {
-      const v = m[k] ?? 0;
-      const f = el('div', v > 0 && v === maxima[k] ? 'fig is-lead' : 'fig');
-      const gap = k === res.rankedBy && i > 0 && lead > 0
-        ? `<span class="d">${((v / lead - 1) * 100).toFixed(1)}%</span>` : '';
-      f.innerHTML = `<span class="k">${label}</span>`
-        + `<span class="v">${fmt(v)}</span><span class="k">${unit}</span>${gap}`;
-      figs.appendChild(f);
-    }
-    row.appendChild(figs);
-    card.appendChild(row);
-
-    const bar = el('div', 'bar');
-    bar.innerHTML = `<i style="width:${lead > 0 ? (m[res.rankedBy] / lead) * 100 : 0}%"></i>`;
-    card.appendChild(bar);
-
-    const more = el('details', 'more');
-    more.appendChild(el('summary', null, 'where the damage comes from'));
-    const body = el('div', 'more-body');
-    const t = el('table', 'inner');
-    for (const src of m.breakdown ?? []) {
-      const colour = src.type === 'magic' ? 'mag' : src.type === 'true' ? 'true' : 'phys';
-      t.appendChild(el('tr', null,
-        `<td>${src.source}</td>`
-        + `<td class="n" style="color:var(--${colour})">${src.type}</td>`
-        + `<td class="n">${fmt(src.total)}</td>`));
-    }
-    body.appendChild(t);
-
-    /*
-     * Two ways a slot gets decided by nothing, both of which made a pick look
-     * arbitrary until it was said plainly: a resistance already stripped to
-     * zero, and attack speed already sitting on its cap.
-     */
-    const dead = [];
-    if (r && r.magicResist <= 0.01 && p.magic > 0.02) dead.push('magic resistance is already at zero, so magic penetration adds nothing');
-    if (r && r.armor <= 0.01 && p.physical > 0.02) dead.push('armour is already at zero, so armour penetration adds nothing');
-    if (m.stats && m.stats.attackSpeed >= 2.499) dead.push('attack speed is at its 2.5 cap, so more of it adds nothing');
-    if (dead.length) body.appendChild(el('div', 'note', `${dead.join('. ')}.`));
-
-    more.appendChild(body);
-    card.appendChild(more);
-    host.appendChild(card);
-  });
-
-  const sel = $('#rune-build');
-  sel.textContent = '';
-  res.builds.forEach((b, i) => {
-    const o = el('option');
-    o.value = String(i);
-    o.textContent = b.styles.map(styleName).join(' / ');
-    sel.appendChild(o);
-  });
+  history.replaceState(null, '', location.pathname);
+  return true;
 }
-
-function renderRunes(pages, label) {
-  const host = $('#runes');
-  host.textContent = '';
-  if (!pages.length) { host.appendChild(el('p', 'empty', 'no legal page found')); return; }
-
-  const t = el('table', 'ks');
-  t.innerHTML = '<thead><tr><th>Keystone</th><th>Trees</th><th>Rest of the page</th>'
-    + '<th class="n">Behind best</th></tr></thead>';
-  const tb = el('tbody');
-  pages.forEach((p, i) => {
-    const tr = el('tr', i === 0 ? 'is-top' : null);
-    const behind = p.behind * 100;
-    tr.innerHTML = `
-      <td><span class="ks-name"><i class="tree-dot" style="--tree:var(${TREE_VAR[p.primaryTree] ?? '--faint'})"></i>${p.keystone}</span></td>
-      <td style="color:var(${TREE_VAR[p.primaryTree] ?? '--muted'})">${p.primaryTree} / ${p.secondaryTree}</td>
-      <td style="color:var(--muted)">${p.names.slice(1).join(' &middot; ')}</td>
-      <td class="n"><span class="behind ${behind >= -0.05 ? 'best' : ''}">${behind >= -0.05 ? 'best' : `${behind.toFixed(1)}%`}</span></td>`;
-    tb.appendChild(tr);
-  });
-  t.appendChild(tb);
-  host.appendChild(t);
-  host.appendChild(el('p', 'hint',
-    `${label} &middot; each page is built around its keystone, not swapped into someone else's`));
+async function share() {
+  const url = `${location.origin}${location.pathname}#${encodeBench()}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    status('bench link copied to the clipboard');
+  } catch {
+    history.replaceState(null, '', url);
+    status('bench link is in the address bar');
+  }
 }
-
-/* ── actions ──────────────────────────────────────────────── */
-$('#go').onclick = async () => {
-  const btn = $('#go');
-  btn.disabled = true;
-  const was = btn.textContent;
-  btn.textContent = 'searching...';
-  const champion = $('#champion').value;
-  const objective = $('#objective').value;
-  const host = $('#builds');
-  host.textContent = '';
-  host.appendChild(el('p', 'empty', 'searching every item style, about half a minute...'));
-  setStatus(`searching ${champion} for ${objective}`);
-  try {
-    found = await call('styles', {
-      scenario: { champion, items: [], runes: [] }, ctx: ctx(), objective,
-    });
-    renderBuilds(found);
-    $('#runes').textContent = '';
-    $('#runes').appendChild(el('p', 'empty', 'press Rank pages'));
-    const n = found.builds.length;
-    setStatus(`${n} genuinely different build${n === 1 ? '' : 's'} out of five item styles`);
-  } catch (e) {
-    host.textContent = '';
-    setStatus(e.message, true);
-  } finally { btn.disabled = false; btn.textContent = was; }
-};
-
-$('#rune-go').onclick = async () => {
-  if (!found) return;
-  const b = found.builds[+$('#rune-build').value] ?? found.builds[0];
-  const btn = $('#rune-go');
-  btn.disabled = true;
-  btn.textContent = 'ranking...';
-  setStatus('building a page around every keystone');
-  try {
-    const { pages } = await call('runePages', {
-      scenario: { champion: $('#champion').value, items: b.items, runes: [] },
-      ctx: ctx(), objective: $('#objective').value, top: 8,
-    });
-    renderRunes(pages, b.styles.map(styleName).join(' / '));
-    setStatus(`${pages.length} keystones ranked`);
-  } catch (e) { setStatus(e.message, true); }
-  finally { btn.disabled = false; btn.textContent = 'Rank pages'; }
-};
 
 /* ── boot ─────────────────────────────────────────────────── */
-async function start() {
+async function boot() {
   META = await call('meta');
-  $('#patch').textContent = `patch ${META.patch}`;
-  const sel = $('#champion');
-  for (const c of META.champions) {
-    const o = el('option');
-    o.value = c.alias;
-    o.textContent = c.name;
-    if (c.alias === 'yunara') o.selected = true;
-    sel.appendChild(o);
-  }
-  setStatus(`patch ${META.patch} · ${META.champions.length} champions · every figure computed by the simulator`);
+  PATCH = META.patch;
+  $('#patch').textContent = META.patch.split('.').slice(0, 2).join('.');
+  for (const c of META.champions) champByAlias.set(c.alias, c);
+  for (const i of META.items) itemById.set(i.id, i);
+  for (const t of META.trees) for (const k of t.keystones) keystoneTree.set(k.id, t.name);
+  if (!champByAlias.has(state.champion)) state.champion = META.champions[0].alias;
+  restore();
+  if (importFromHash()) save();
+  $('#share').onclick = share;
+
+  $('#champBtn').onclick = () => openChampionPicker();
+  $('#add').onclick = addEmpty;
+  $('#emptyAdd').onclick = addEmpty;
+  $('#search').onclick = forge;
+  $('#emptyForge').onclick = forge;
+  const lvl = $('#level');
+  lvl.value = state.level;
+  lvl.oninput = () => { $('#levelOut').textContent = lvl.value; paintRange(); };
+  lvl.onchange = () => { state.level = Number(lvl.value); save(); rescore(); };
+
+  renderHero();
+  renderDeck();
+  render();
+  engineState();
+  loadPerkIcons();
+  if (state.rows.length) rescore();
+  else status(`patch ${META.patch} · ${META.champions.length} champions loaded`);
 }
 
-start().catch((e) => setStatus(`could not start: ${e.message}`, true));
+/* ── hero & scenario ──────────────────────────────────────── */
+function renderHero() {
+  const c = champ(state.champion);
+  $('#champName').textContent = c?.name ?? state.champion;
+  $('#champTitle').textContent = c?.title ?? '';
+  const roles = $('#champRoles');
+  roles.textContent = '';
+  for (const r of c?.roles ?? []) roles.appendChild(el('span', 'tag cut', r));
+  const pic = $('#champPic');
+  pic.textContent = '';
+  pic.style.backgroundImage = '';
+  if (c) {
+    const probe = new Image();
+    probe.onload = () => { pic.style.backgroundImage = `url("${probe.src}")`; };
+    probe.onerror = () => { pic.textContent = initials(c.name); };
+    probe.src = art.champ(c.key);
+    const splash = $('#splash');
+    splash.classList.remove('on');
+    const s = new Image();
+    s.onload = () => { splash.style.backgroundImage = `url("${s.src}")`; splash.classList.add('on'); };
+    s.src = art.splash(c.alias);
+  }
+}
+
+function renderDeck() {
+  const seg = $('#lengths');
+  seg.textContent = '';
+  for (const l of META.lengths) {
+    const b = el('button', 'tile cut');
+    b.setAttribute('aria-pressed', String(l.key === state.fight));
+    b.appendChild(el('span', 't1', l.label));
+    b.appendChild(el('span', 't2', `${l.seconds}s window`));
+    b.onclick = () => {
+      state.fight = l.key;
+      renderDeck();
+      save();
+      rescore();
+    };
+    seg.appendChild(b);
+  }
+  const comps = $('#comps');
+  comps.textContent = '';
+  for (const c of META.compositions) {
+    const b = el('button', 'tile cut');
+    b.setAttribute('aria-pressed', String(c.key === state.composition));
+    b.title = c.enemies.join(', ');
+    b.appendChild(el('span', 't1', c.label.replace(/^five enemies, /, '5 · ').replace(/^a skirmish, three enemies$/, 'skirmish · 3').replace(/^one dummy$/, 'dummy')));
+    const pips = el('span', 't2');
+    for (const e of c.enemies) pips.appendChild(el('i', `pip ${e.toLowerCase()}`)).title = e;
+    b.appendChild(pips);
+    b.onclick = () => {
+      state.composition = c.key;
+      renderDeck();
+      save();
+      rescore();
+    };
+    comps.appendChild(b);
+  }
+  $('#level').value = state.level;
+  $('#levelOut').textContent = state.level;
+  paintRange();
+}
+function paintRange() {
+  const r = $('#level');
+  r.style.setProperty('--fill', `${((r.value - r.min) / (r.max - r.min)) * 100}%`);
+}
+
+/* ── rows ─────────────────────────────────────────────────── */
+function newRow(champion, extra = {}) {
+  return {
+    id: state.nextId++, champion,
+    items: [null, null, null, null, null, null],
+    runes: [], runeNames: [],
+    metrics: null, open: null, stale: true,
+    ...extra,
+  };
+}
+function addRow(row, after = null) {
+  const at = after ? state.rows.indexOf(after) + 1 : state.rows.length;
+  state.rows.splice(at, 0, row);
+  if (state.baselineId == null) state.baselineId = row.id;
+}
+function addEmpty() {
+  const row = newRow(state.champion);
+  addRow(row);
+  save();
+  render();
+  rescore();
+  openItemPicker(row, 0);
+}
+
+let forging = false;
+async function forge() {
+  if (forging) return;
+  const champion = state.champion;
+  const name = champ(champion)?.name ?? champion;
+  forging = true;
+  const btns = [$('#search'), $('#emptyForge')];
+  const started = performance.now();
+  for (const b of btns) { b.classList.add('busy'); b.disabled = true; }
+  $('#forgeBig').textContent = 'FORGING…';
+  const tick = setInterval(() => {
+    $('#forgeSub').textContent = `${name.toUpperCase()} · ${Math.round((performance.now() - started) / 1000)}S`;
+  }, 250);
+  const ghost = el('div', 'ghost-row cut', `SEARCHING EVERY ITEM POOL FOR ${name.toUpperCase()}`);
+  $('#ghost').appendChild(ghost);
+  $('#empty').hidden = true;
+  status(`forging builds for ${name}; the bench stays usable`, 'stay');
+  try {
+    const { versions } = await call('versions', { champion, ctx: ctx(), objective: objective() });
+    if (!versions.length) { status(`no build found for ${name}`, 'err'); return; }
+    const hadRows = state.rows.length;
+    let first = null;
+    for (const v of versions) {
+      const row = newRow(champion, {
+        items: [...v.items, null, null, null, null, null, null].slice(0, 6),
+        runes: v.runes, runeNames: v.runeNames,
+      });
+      first ??= row;
+      addRow(row);
+    }
+    if (!hadRows) state.baselineId = first.id;
+    status(`${versions.length} builds forged for ${name}`);
+    save();
+    render();
+    await rescore();
+  } catch (e) {
+    status(e.message, 'err');
+  } finally {
+    clearInterval(tick);
+    forging = false;
+    ghost.remove();
+    for (const b of btns) { b.classList.remove('busy'); b.disabled = false; }
+    $('#forgeBig').textContent = 'FORGE BUILDS';
+    $('#forgeSub').textContent = 'OPTIMIZER · ABOUT 90 SECONDS';
+    render();
+  }
+}
+
+function duplicate(row) {
+  const copy = newRow(row.champion, {
+    items: [...row.items], runes: [...row.runes], runeNames: [...row.runeNames],
+    metrics: row.metrics, stale: false,
+  });
+  addRow(copy, row);
+  save();
+  render();
+  status('copied — swap one item and read the delta');
+}
+function remove(row) {
+  state.rows = state.rows.filter((r) => r !== row);
+  if (state.baselineId === row.id) state.baselineId = state.rows[0]?.id ?? null;
+  save();
+  render();
+}
+function setItem(row, i, id) {
+  row.items[i] = id;
+  row.stale = true;
+  save();
+  render();
+  rescore();
+}
+
+/* ── scoring ──────────────────────────────────────────────── */
+let scoring = 0;
+async function rescore() {
+  if (!state.rows.length) { render(); return; }
+  const mine = ++scoring;
+  for (const r of state.rows) r.stale = true;
+  render();
+  const c = ctx();
+  try {
+    const res = await call('bench', { rows: state.rows.map(rowPayload), ctx: c });
+    if (mine !== scoring) return;
+    let failed = null;
+    for (const out of res.rows) {
+      const row = state.rows.find((r) => r.id === out.id);
+      if (!row) continue;
+      row.metrics = out.ok ? out.metrics : null;
+      row.stale = false;
+      if (!out.ok) failed = out.error;
+    }
+    render();
+    if (failed) status(failed, 'err');
+    else {
+      const comp = META.compositions.find((x) => x.key === c.composition);
+      status(`${state.rows.length} build${state.rows.length > 1 ? 's' : ''} scored · ${c.duration}s vs ${comp?.label ?? 'target'} · level ${c.level}`);
+    }
+  } catch (e) {
+    engineError = true;
+    engineState();
+    status(e.message, 'err');
+  }
+}
+
+/* ── rendering ────────────────────────────────────────────── */
+const baseline = () => state.rows.find((r) => r.id === state.baselineId) ?? state.rows[0] ?? null;
+const shown = new Map();
+
+/** Count a number up from where it last stood. */
+function countUp(node, key, to, format) {
+  const from = shown.has(key) ? shown.get(key) : 0;
+  shown.set(key, to);
+  if (reduceMotion || !Number.isFinite(from) || !Number.isFinite(to) || Math.abs(from - to) < 1e-9) {
+    node.textContent = format(to);
+    return;
+  }
+  const t0 = performance.now();
+  const dur = 620;
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / dur);
+    const e = 1 - (1 - k) ** 3;
+    node.textContent = format(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function tops() {
+  const best = {};
+  const max = {};
+  const min = {};
+  for (const c of COLUMNS) {
+    let b = null;
+    let m = 0;
+    let lo = Infinity;
+    for (const r of state.rows) {
+      const v = r.metrics?.[c.key];
+      if (!Number.isFinite(v)) continue;
+      m = Math.max(m, v);
+      lo = Math.min(lo, v);
+      if (!b || (c.lowerBetter ? v < b.v : v > b.v)) b = { id: r.id, v };
+    }
+    best[c.key] = state.rows.length > 1 ? b?.id : null;
+    max[c.key] = m;
+    min[c.key] = lo;
+  }
+  return { best, max, min };
+}
+
+function renderHead() {
+  const head = $('#head');
+  head.textContent = '';
+  head.appendChild(el('div', null, 'RANK'));
+  head.appendChild(el('div', null, 'LOADOUT'));
+  const secs = fight().seconds;
+  const key = state.sortKey ?? headline();
+  for (const c of COLUMNS) {
+    const cell = el('div');
+    const b = el('button', null, c.label);
+    b.title = c.help;
+    if (key === c.key) {
+      const dir = (state.sortKey ? state.sortDir : -1) < 0 ? 'descending' : 'ascending';
+      b.setAttribute('aria-sort', dir);
+      b.appendChild(el('span', 'caret', dir === 'descending' ? '▼' : '▲'));
+    }
+    b.appendChild(el('small', null, c.perSecond ? `PER SEC · ${secs}S` : c.window));
+    b.onclick = () => {
+      if (state.sortKey === c.key) state.sortDir = -state.sortDir;
+      else { state.sortKey = c.key; state.sortDir = c.lowerBetter ? 1 : -1; }
+      save();
+      render();
+    };
+    cell.appendChild(b);
+    head.appendChild(cell);
+  }
+}
+
+function sortedRows() {
+  const key = state.sortKey ?? headline();
+  const dir = state.sortKey ? state.sortDir : -1;
+  const col = COLUMNS.find((c) => c.key === key);
+  const val = (r) => {
+    const v = r.metrics?.[key];
+    if (Number.isFinite(v)) return v;
+    return col?.lowerBetter ? Infinity : -Infinity;
+  };
+  return [...state.rows].sort((a, b) => {
+    const x = val(a);
+    const y = val(b);
+    if (x === y) return 0;
+    if (!Number.isFinite(x)) return 1;
+    if (!Number.isFinite(y)) return -1;
+    return (x - y) * dir;
+  });
+}
+
+function render() {
+  if (!META) return;
+  renderHead();
+  const host = $('#rows');
+  host.textContent = '';
+  const empty = !state.rows.length && !forging;
+  $('#empty').hidden = !empty;
+  $('#head').hidden = !state.rows.length;
+  $('#share').hidden = !state.rows.length;
+  $('#boardMeta').textContent = state.rows.length
+    ? `${state.rows.length} build${state.rows.length > 1 ? 's' : ''} · ranked by ${(COLUMNS.find((c) => c.key === (state.sortKey ?? headline()))?.label ?? '').toLowerCase()}`
+    : '';
+
+  const view = sortedRows();
+  const { best, max, min } = tops();
+  view.forEach((row, i) => host.appendChild(renderRow(row, i, best, max, min)));
+}
+
+function renderRow(row, i, best, max, min) {
+  const m = row.metrics;
+  const isBase = row.id === state.baselineId;
+  const lead = i === 0 && state.rows.length > 1 && m;
+  const wrap = el('div', `row grid cut${lead ? ' lead' : ''}${isBase && state.rows.length > 1 ? ' base' : ''}`);
+  wrap.style.setProperty('--i', i);
+
+  wrap.appendChild(el('div', `rank${i < 3 && state.rows.length > 1 ? ` r${i + 1}` : ''}`, `#${i + 1}`));
+
+  /* loadout */
+  const build = el('div', 'build');
+  const top = el('div', 'build-top');
+  const c = champ(row.champion);
+  const mini = el('span', 'mini');
+  if (c) mini.style.backgroundImage = `url("${art.champ(c.key)}")`;
+  top.appendChild(mini);
+  top.appendChild(el('strong', null, c?.name ?? row.champion));
+  if (m?.madeOf) top.appendChild(el('span', 'made', m.madeOf));
+  if (isBase && state.rows.length > 1) top.appendChild(el('span', 'chip base', 'BASELINE'));
+  const tools = el('div', 'tools');
+  const tool = (icon, label, fn, pressed = null, cls = '') => {
+    const b = el('button', `tool ${cls}`);
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    if (pressed != null) b.setAttribute('aria-pressed', String(pressed));
+    b.appendChild(svg(ICONS[icon]));
+    b.onclick = fn;
+    tools.appendChild(b);
+  };
+  tool('pin', isBase ? 'this is the baseline' : 'measure the others against this build', () => { state.baselineId = row.id; save(); render(); }, isBase);
+  tool('bars', 'breakdown, runes, core items and stats', () => toggle(row), !!row.open);
+  tool('copy', 'duplicate', () => duplicate(row));
+  tool('x', 'remove', () => remove(row), null, 'danger');
+  top.appendChild(tools);
+  build.appendChild(top);
+
+  const loadout = el('div', 'loadout');
+  row.items.forEach((id, slot) => loadout.appendChild(itemSlot(row, slot, id)));
+  loadout.appendChild(el('span', 'sep'));
+  loadout.appendChild(keystoneSlot(row));
+  const secondary = el('span', 'runeline');
+  for (const rid of row.runes.slice(1, 6)) {
+    const src = perkIcon.get(rid);
+    const name = row.runeNames[row.runes.indexOf(rid)] ?? '';
+    if (src) { const im = img(src, name, ''); im.title = name; secondary.appendChild(im); }
+  }
+  if (secondary.childElementCount) loadout.appendChild(secondary);
+  build.appendChild(loadout);
+
+  if (m?.profile) {
+    const bar = el('div', 'dmg');
+    const key = el('div', 'dmg-key');
+    for (const t of ['physical', 'magic', 'true']) {
+      const share = m.profile[t] ?? 0;
+      const seg = el('i', t);
+      seg.style.width = `${share * 100}%`;
+      bar.appendChild(seg);
+      if (share >= 0.005) {
+        const k = el('span', 'k', `${pct(share)} ${t}`);
+        k.style.setProperty('--c', `var(--${t})`);
+        key.appendChild(k);
+      }
+    }
+    build.appendChild(bar);
+    build.appendChild(key);
+  }
+  wrap.appendChild(build);
+
+  /* metrics */
+  const base = baseline();
+  for (const col of COLUMNS) {
+    const cell = el('div', `metric${best[col.key] === row.id ? ' top' : ''}${row.stale ? ' pending' : ''}`);
+    cell.dataset.label = col.label;
+    const raw = m?.[col.key];
+    const dur = m?.duration ?? fight().seconds;
+    const v = el('div', 'v');
+    const num = el('span', null, '—');
+    v.appendChild(num);
+    if (col.perSecond) v.appendChild(el('small', null, '/s'));
+    if (col.seconds) v.appendChild(el('small', null, 's'));
+    cell.appendChild(v);
+    if (col.seconds && m && !Number.isFinite(raw) && !row.stale) {
+      num.textContent = '—';
+      cell.appendChild(el('div', 'sub', `no kill in ${dur}s`));
+    }
+    if (Number.isFinite(raw)) {
+      const shownValue = col.perSecond ? raw / dur : raw;
+      countUp(num, `${row.id}:${col.key}`, shownValue, col.seconds ? (x) => x.toFixed(2) : fmt);
+      if (col.perSecond) cell.appendChild(el('div', 'sub', `${fmt(raw)} total`));
+      const bar = el('div', 'bar');
+      const fill = el('i');
+      // Faster is fuller for a time; bigger is fuller for everything else.
+      const share = col.seconds
+        ? (raw > 0 ? min[col.key] / raw : 0)
+        : (max[col.key] > 0 ? raw / max[col.key] : 0);
+      fill.style.width = `${Math.max(2, share * 100)}%`;
+      bar.appendChild(fill);
+      cell.appendChild(bar);
+      const bv = base?.metrics?.[col.key];
+      if (base && base.id !== row.id && Number.isFinite(bv) && Math.abs(bv) > 0) {
+        const d = ((raw / bv) - 1) * 100;
+        const good = col.lowerBetter ? d < 0 : d > 0;
+        const txt = Math.abs(d) < 0.05 ? '= same' : `${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)}%`;
+        cell.appendChild(el('div', `delta ${Math.abs(d) < 0.05 ? '' : good ? 'up' : 'down'}`, txt));
+      }
+    }
+    wrap.appendChild(cell);
+  }
+
+  if (row.open) wrap.appendChild(drawer(row));
+  return wrap;
+}
+
+/** Open the details drawer on the tab last used for this row, or close it. */
+function toggle(row) {
+  if (row.open) { row.lastTab = row.open; row.open = null; } else row.open = row.lastTab ?? 'why';
+  render();
+}
+
+function itemSlot(row, slot, id) {
+  const item = id ? itemById.get(id) : null;
+  const b = el('button', `slot cut${item ? '' : ' empty'}${item && item.passive.length && !item.modelled ? ' flag' : ''}`);
+  b.setAttribute('aria-label', item ? `${item.name}, slot ${slot + 1}; change` : `empty slot ${slot + 1}; add an item`);
+  if (item) {
+    b.appendChild(img(art.item(item.id), item.name, initials(item.name)));
+    bindTip(b, () => itemTip(item));
+  }
+  b.onclick = () => openItemPicker(row, slot);
+  b.oncontextmenu = (e) => { if (item) { e.preventDefault(); hideTip(); setItem(row, slot, null); } };
+  return b;
+}
+
+function keystoneSlot(row) {
+  const ks = row.runes[0];
+  const tree = ks ? keystoneTree.get(ks) : null;
+  const b = el('button', `slot ks${ks ? '' : ' empty'}`);
+  if (tree) b.style.setProperty('--tree', `var(${TREE_VAR[tree] ?? '--edge-hi'})`);
+  const name = ks ? (row.runeNames[0] ?? '') : '';
+  b.setAttribute('aria-label', ks ? `keystone ${name}; change` : 'choose a keystone');
+  b.title = ks ? `${name} · ${row.runeNames.slice(1).join(' · ')}` : 'choose a keystone';
+  if (ks) {
+    const src = perkIcon.get(ks);
+    if (src) b.appendChild(img(src, name, initials(name)));
+    else b.appendChild(el('span', 'fallback', initials(name)));
+  }
+  b.onclick = () => openKeystonePicker(row);
+  return b;
+}
+
+/* ── drawer ───────────────────────────────────────────────── */
+function drawer(row) {
+  const d = el('div', 'drawer');
+  const tabs = el('div', 'tabs');
+  tabs.setAttribute('role', 'tablist');
+  for (const [key, label] of [['why', 'DAMAGE BREAKDOWN'], ['runes', 'RUNE PAGES'], ['flex', 'CORE ITEMS'], ['stats', 'STAT LINE']]) {
+    const t = el('button', null, label);
+    t.setAttribute('role', 'tab');
+    t.setAttribute('aria-selected', String(row.open === key));
+    t.onclick = () => { row.open = key; render(); };
+    tabs.appendChild(t);
+  }
+  d.appendChild(tabs);
+  d.appendChild({ why: whyPanel, runes: runePanel, flex: flexPanel, stats: statPanel }[row.open](row));
+  return d;
+}
+
+function whyPanel(row) {
+  const box = el('div');
+  const parts = row.metrics?.contribution ?? [];
+  if (!parts.length) { box.appendChild(el('div', 'muted', row.stale ? 'scoring…' : 'nothing scored yet')); return box; }
+  const top = Math.max(...parts.map((r) => r.team));
+  const grid = el('div', 'bars');
+  const fills = [];
+  for (const r of parts) {
+    const color = `var(--${r.type})`;
+    const src = el('div', 'src', r.source);
+    src.style.setProperty('--c', color);
+    src.appendChild(el('i', null, r.type));
+    src.title = r.source;
+    grid.appendChild(src);
+    const track = el('div', 'track');
+    track.style.setProperty('--c', color);
+    const all = el('b');
+    const carry = el('s');
+    track.appendChild(all);
+    track.appendChild(carry);
+    fills.push([all, (r.team / top) * 100], [carry, (r.priority / top) * 100]);
+    grid.appendChild(track);
+    grid.appendChild(el('div', 'n', fmt(r.team)));
+    grid.appendChild(el('div', 'n carry', fmt(r.priority)));
+  }
+  box.appendChild(grid);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const [node, w] of fills) node.style.width = `${Math.max(0, w)}%`;
+  }));
+  const note = el('div', 'legend-note');
+  note.append(`Across ${row.metrics.enemies.join(', ')} over ${row.metrics.duration}s.`);
+  const sw1 = el('span', 'sw'); sw1.style.background = 'var(--cyan)';
+  const sw2 = el('span', 'sw'); sw2.style.background = 'rgba(255,255,255,.35)';
+  note.append(sw1, 'whole team', sw2, 'on the carry');
+  box.appendChild(note);
+  if (row.metrics.notes?.length) {
+    const notes = el('div', 'notes');
+    for (const n of row.metrics.notes) notes.appendChild(el('div', 'note', n));
+    box.appendChild(notes);
+  }
+  return box;
+}
+
+function statPanel(row) {
+  const s = row.metrics?.statLine;
+  const box = el('div');
+  if (!s) { box.appendChild(el('div', 'muted', 'scoring…')); return box; }
+  const g = el('div', 'statgrid');
+  const add = (k, v) => {
+    const c = el('div', 'stat cut');
+    c.appendChild(el('div', 'k', k));
+    c.appendChild(el('div', 'val', v));
+    g.appendChild(c);
+  };
+  add('ATTACK DMG', fmt(s.ad));
+  add('ABILITY PWR', fmt(s.ap));
+  add('ATTACK SPD', s.as.toFixed(2));
+  add('CRIT', pct(s.crit));
+  add('HEALTH', fmt(s.hp));
+  add('ARMOR', fmt(s.armor));
+  add('MAGIC RES', fmt(s.mr));
+  add('HASTE', fmt(s.haste));
+  add('ATTACK UPTIME', pct(row.metrics.uptime ?? 0));
+  box.appendChild(g);
+  box.appendChild(el('div', 'legend-note', 'Attack uptime is the share of the fight this kit spends attacking; it shapes the simulated figure, not the ceiling.'));
+  return box;
+}
+
+function runePanel(row) {
+  const box = el('div');
+  const head = el('div', 'actionrow');
+  head.appendChild(el('div', 'muted', row.runeNames.length ? row.runeNames.join(' · ') : 'No rune page on this build.'));
+  const rank = el('button', 'btn cut', 'RANK EVERY KEYSTONE');
+  head.appendChild(rank);
+  box.appendChild(head);
+  const host = el('div', 'list');
+  box.appendChild(host);
+  rank.onclick = async () => {
+    rank.disabled = true;
+    rank.textContent = 'BUILDING PAGES…';
+    status('building the best page around every keystone', 'stay');
+    try {
+      const { pages } = await call('runePages', { row: rowPayload(row), ctx: ctx(), objective: objective(), top: 10 });
+      host.textContent = '';
+      pages.forEach((p, i) => {
+        const li = el('div', `li cut${i === 0 ? ' leader' : ''}`);
+        const ico = el('span', 'ico');
+        ico.style.setProperty('--tree', `var(${TREE_VAR[p.primaryTree] ?? '--edge-hi'})`);
+        const src = perkIcon.get(p.runes[0]);
+        if (src) ico.style.backgroundImage = `url("${src}")`;
+        li.appendChild(ico);
+        const nm = el('div', 'name', p.keystone);
+        nm.appendChild(el('small', null, `${p.primaryTree} / ${p.secondaryTree} · ${p.names.slice(1, 6).join(' · ')}`));
+        li.appendChild(nm);
+        li.appendChild(el('div', `score${p.behind >= -0.0005 ? ' best' : ''}`, p.behind >= -0.0005 ? 'BEST' : `${(p.behind * 100).toFixed(1)}%`));
+        const use = el('button', 'btn cut go', 'USE');
+        use.onclick = () => {
+          row.runes = [...p.runes];
+          row.runeNames = [...p.names];
+          save();
+          rescore();
+        };
+        li.appendChild(use);
+        host.appendChild(li);
+      });
+      status(`${pages.length} keystones ranked`);
+    } catch (e) { status(e.message, 'err'); }
+    finally { rank.disabled = false; rank.textContent = 'RANK EVERY KEYSTONE'; }
+  };
+  return box;
+}
+
+function flexPanel(row) {
+  const box = el('div');
+  const head = el('div', 'actionrow');
+  head.appendChild(el('div', 'muted', 'Drop each item in turn and let the optimizer refill the slot. A big loss means the item is core.'));
+  const run = el('button', 'btn cut', 'TEST EVERY ITEM');
+  head.appendChild(run);
+  box.appendChild(head);
+  const host = el('div', 'list');
+  box.appendChild(host);
+  run.onclick = async () => {
+    run.disabled = true;
+    run.textContent = 'SEARCHING…';
+    status('dropping each item in turn and searching again', 'stay');
+    try {
+      const { rows: flex } = await call('flexibility', { row: rowPayload(row), ctx: ctx(), objective: objective() });
+      host.textContent = '';
+      for (const r of flex) {
+        const p = r.cost * 100;
+        const li = el('div', 'li cut');
+        const ico = el('span', 'ico sq');
+        ico.style.backgroundImage = `url("${art.item(r.id)}")`;
+        li.appendChild(ico);
+        const nm = el('div', 'name', r.name);
+        nm.appendChild(el('small', null, r.replacedBy.length ? `→ replaced by ${r.replacedBy.join(', ')}` : 'nothing better takes its place'));
+        li.appendChild(nm);
+        li.appendChild(el('div', `score${p <= -4 ? ' core' : ''}`, `${p > 0 ? '+' : ''}${p.toFixed(1)}%`));
+        const alt = el('button', 'btn cut go', 'BENCH IT');
+        alt.title = `the best build that does without ${r.name}`;
+        alt.onclick = () => {
+          const copy = newRow(row.champion, {
+            items: [...r.items, null, null, null, null, null, null].slice(0, 6),
+            runes: [...row.runes], runeNames: [...row.runeNames],
+          });
+          addRow(copy, row);
+          save();
+          render();
+          rescore();
+        };
+        li.appendChild(alt);
+        host.appendChild(li);
+      }
+      status('every item tested');
+    } catch (e) { status(e.message, 'err'); }
+    finally { run.disabled = false; run.textContent = 'TEST EVERY ITEM'; }
+  };
+  return box;
+}
+
+/* ── tooltips ─────────────────────────────────────────────── */
+const STAT_LABEL = {
+  attackDamage: ['Attack Damage'], abilityPower: ['Ability Power'], attackSpeedPct: ['Attack Speed', true],
+  critChance: ['Crit Chance', true], critDamage: ['Crit Damage', true], health: ['Health'], armor: ['Armor'],
+  magicResist: ['Magic Resist'], abilityHaste: ['Ability Haste'], lethality: ['Lethality'],
+  percentArmorPen: ['Armor Pen', true], flatMagicPen: ['Magic Pen'], percentMagicPen: ['Magic Pen', true],
+  lifeSteal: ['Life Steal', true], omnivamp: ['Omnivamp', true], mana: ['Mana'], moveSpeedFlat: ['Move Speed'],
+  moveSpeedPct: ['Move Speed', true], tenacity: ['Tenacity', true], healShieldPower: ['Heal & Shield Power', true],
+  hpRegenPct: ['Base Health Regen', true], mpRegenPct: ['Base Mana Regen', true],
+};
+function itemTip(item) {
+  const box = el('div');
+  box.appendChild(el('h4', null, item.name));
+  box.appendChild(el('div', 'g', `${fmt(item.gold)} gold`));
+  const ul = el('ul');
+  for (const [k, v] of Object.entries(item.stats)) {
+    const lab = STAT_LABEL[k];
+    if (!lab || !v) continue;
+    ul.appendChild(el('li', null, `+${lab[1] ? `${Math.round(v * 100)}%` : Math.round(v * 10) / 10} ${lab[0]}`));
+  }
+  if (ul.childElementCount) box.appendChild(ul);
+  const lines = item.passive;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const isName = line.length < 34 && !/[.!]$/.test(line) && i + 1 < lines.length;
+    const p = el('p');
+    if (isName) { p.appendChild(el('b', null, line)); p.append(' '); p.append(lines[i + 1] ?? ''); i++; } else p.textContent = line;
+    box.appendChild(p);
+  }
+  if (lines.length && !item.modelled) box.appendChild(el('div', 'warn', '▲ passive not simulated — scored on stats alone'));
+  return box;
+}
+let tipAnchor = null;
+function bindTip(node, make) {
+  node.addEventListener('mouseenter', () => showTip(node, make()));
+  node.addEventListener('mouseleave', hideTip);
+  node.addEventListener('focus', () => showTip(node, make()));
+  node.addEventListener('blur', hideTip);
+}
+function showTip(anchor, content) {
+  const tip = $('#tip');
+  tip.textContent = '';
+  tip.appendChild(content);
+  tip.hidden = false;
+  tipAnchor = anchor;
+  const r = anchor.getBoundingClientRect();
+  const w = tip.offsetWidth;
+  const h = tip.offsetHeight;
+  let x = r.left + r.width / 2 - w / 2;
+  let y = r.top - h - 10;
+  if (y < 8) y = r.bottom + 10;
+  x = Math.max(8, Math.min(window.innerWidth - w - 8, x));
+  tip.style.left = `${x}px`;
+  tip.style.top = `${Math.min(y, window.innerHeight - h - 8)}px`;
+}
+function hideTip() { $('#tip').hidden = true; tipAnchor = null; }
+window.addEventListener('scroll', hideTip, { passive: true });
+
+/* ── pickers ──────────────────────────────────────────────── */
+let picker = null;
+function openPicker({ title, filters = [], wide = false, build, foot, placeholder }) {
+  hideTip();
+  picker = { filter: filters[0]?.key ?? null, build, filters, cursor: 0 };
+  $('#pickerTitle').textContent = title;
+  const search = $('#pickerSearch');
+  search.value = '';
+  search.placeholder = placeholder ?? 'Search…';
+  const f = $('#pickerFilters');
+  f.textContent = '';
+  f.hidden = !filters.length;
+  for (const flt of filters) {
+    const b = el('button', null, flt.label);
+    b.setAttribute('aria-pressed', String(flt.key === picker.filter));
+    b.onclick = () => {
+      picker.filter = flt.key;
+      for (const o of f.children) o.setAttribute('aria-pressed', String(o === b));
+      fillPicker();
+    };
+    f.appendChild(b);
+  }
+  $('#pickerGrid').className = `pgrid${wide ? ' wide' : ''}`;
+  const footer = $('#pickerFoot');
+  footer.textContent = '';
+  if (foot) foot(footer);
+  footer.hidden = !footer.childElementCount;
+  $('#scrim').hidden = false;
+  fillPicker();
+  search.focus();
+}
+function fillPicker() {
+  if (!picker) return;
+  const grid = $('#pickerGrid');
+  grid.textContent = '';
+  const q = $('#pickerSearch').value.trim().toLowerCase();
+  picker.tiles = picker.build(grid, q, picker.filter);
+  picker.cursor = 0;
+  markCursor();
+}
+function markCursor() {
+  const tiles = picker?.tiles ?? [];
+  tiles.forEach((t, i) => t.classList.toggle('kbd', i === picker.cursor && $('#pickerSearch').value.trim() !== ''));
+}
+function closePicker() {
+  $('#scrim').hidden = true;
+  hideTip();
+  picker = null;
+}
+$('#pickerSearch').addEventListener('input', fillPicker);
+$('#pickerSearch').addEventListener('keydown', (e) => {
+  if (!picker) return;
+  const tiles = picker.tiles ?? [];
+  if (e.key === 'Enter' && tiles[picker.cursor]) { e.preventDefault(); tiles[picker.cursor].click(); }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); picker.cursor = Math.min(tiles.length - 1, picker.cursor + 1); markCursor(); }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); picker.cursor = Math.max(0, picker.cursor - 1); markCursor(); }
+});
+$('#pickerClose').onclick = closePicker;
+$('#scrim').addEventListener('mousedown', (e) => { if (e.target === $('#scrim')) closePicker(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && picker) closePicker();
+});
+
+const ITEM_FILTERS = [
+  { key: 'all', label: 'ALL', test: () => true },
+  { key: 'ad', label: 'AD', test: (i) => i.tags.includes('ad') },
+  { key: 'ap', label: 'AP', test: (i) => i.tags.includes('ap') },
+  { key: 'crit', label: 'CRIT', test: (i) => i.tags.includes('crit') },
+  { key: 'as', label: 'ATK SPD', test: (i) => i.tags.includes('as') },
+  { key: 'lethality', label: 'LETHALITY', test: (i) => i.tags.includes('lethality') || i.tags.includes('pen') },
+  { key: 'tank', label: 'TANK', test: (i) => i.tags.includes('armor') || i.tags.includes('mr') || (i.tags.includes('hp') && !i.tags.includes('ad') && !i.tags.includes('ap')) },
+  { key: 'boots', label: 'BOOTS', test: (i) => i.boots },
+];
+function openItemPicker(row, slot) {
+  const current = row.items[slot];
+  openPicker({
+    title: `SLOT ${slot + 1} · ${champ(row.champion)?.name.toUpperCase() ?? ''}`,
+    placeholder: 'Search items — Enter picks the highlighted one',
+    filters: ITEM_FILTERS,
+    build(grid, q, filterKey) {
+      const test = ITEM_FILTERS.find((f) => f.key === filterKey)?.test ?? (() => true);
+      const tiles = [];
+      const owned = new Set(row.items.filter((id, i) => id && i !== slot));
+      const ranged = champ(row.champion)?.ranged;
+      // Riot restricts a few items by attack type; Runaan's Hurricane is ranged only.
+      const buyable = (i) => !i.purchaseIdentities?.length
+        || i.purchaseIdentities.some((p) => (p === 'Ranged' ? ranged : p === 'Melee' ? !ranged : true));
+      const list = META.items.filter((i) => buyable(i) && test(i) && (!q || i.name.toLowerCase().includes(q)))
+        .sort((a, b) => (q ? (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1) : 0) || b.gold - a.gold || a.name.localeCompare(b.name));
+      for (const item of list) {
+        const t = el('button', `ptile${owned.has(item.id) ? ' owned' : ''}${item.id === current ? ' cur' : ''}`);
+        const pic = el('span', 'pic');
+        pic.appendChild(img(art.item(item.id), '', initials(item.name)));
+        t.appendChild(pic);
+        t.appendChild(el('span', 'nm', item.name));
+        t.appendChild(el('span', 'gp', fmt(item.gold)));
+        bindTip(t, () => itemTip(item));
+        t.onclick = () => { closePicker(); setItem(row, slot, item.id); };
+        grid.appendChild(t);
+        tiles.push(t);
+      }
+      if (!list.length) grid.appendChild(el('div', 'muted', 'No item matches.'));
+      return tiles;
+    },
+    foot(footer) {
+      if (current) {
+        const clear = el('button', 'btn cut', 'EMPTY THIS SLOT');
+        clear.onclick = () => { closePicker(); setItem(row, slot, null); };
+        footer.appendChild(clear);
+      }
+      footer.appendChild(el('span', 'muted', '▲ marks a passive the simulator does not model · right-click a slot to empty it'));
+    },
+  });
+}
+
+function openChampionPicker() {
+  openPicker({
+    title: 'CHOOSE CHAMPION',
+    placeholder: 'Search champions',
+    build(grid, q) {
+      const tiles = [];
+      const list = META.champions.filter((c) => !q || c.name.toLowerCase().includes(q) || c.alias.includes(q))
+        .sort((a, b) => (q ? (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1) : 0) || a.name.localeCompare(b.name));
+      for (const c of list) {
+        const t = el('button', `ptile${c.alias === state.champion ? ' cur' : ''}`);
+        const pic = el('span', 'pic');
+        pic.appendChild(img(art.champ(c.key), '', initials(c.name)));
+        t.appendChild(pic);
+        t.appendChild(el('span', 'nm', c.name));
+        t.onclick = () => {
+          closePicker();
+          state.champion = c.alias;
+          save();
+          renderHero();
+          status(`${c.name} selected — forge builds or start a blank one`);
+        };
+        grid.appendChild(t);
+        tiles.push(t);
+      }
+      return tiles;
+    },
+  });
+}
+
+function openKeystonePicker(row) {
+  openPicker({
+    title: 'KEYSTONE',
+    placeholder: 'Search keystones — the rest of the page is built around it',
+    wide: true,
+    build(grid, q) {
+      const tiles = [];
+      for (const tree of META.trees) {
+        const ks = tree.keystones.filter((k) => !q || k.name.toLowerCase().includes(q) || tree.name.toLowerCase().includes(q));
+        if (!ks.length) continue;
+        const h = el('div', 'pgroup', tree.name.toUpperCase());
+        h.style.setProperty('--tree', `var(${TREE_VAR[tree.name] ?? '--dim'})`);
+        grid.appendChild(h);
+        for (const k of ks) {
+          const t = el('button', `ptile round${row.runes[0] === k.id ? ' cur' : ''}`);
+          t.style.setProperty('--tree', `var(${TREE_VAR[tree.name] ?? '--edge-hi'})`);
+          const pic = el('span', 'pic');
+          const src = perkIcon.get(k.id);
+          if (src) pic.style.backgroundImage = `url("${src}")`;
+          else pic.textContent = initials(k.name);
+          t.appendChild(pic);
+          t.appendChild(el('span', 'nm', k.name));
+          t.onclick = async () => {
+            closePicker();
+            status(`building a page around ${k.name}`, 'stay');
+            try {
+              const res = await call('runePage', { row: rowPayload(row), ctx: ctx(), keystone: k.id, objective: objective() });
+              row.runes = res.runes;
+              row.runeNames = res.runeNames;
+              save();
+              rescore();
+            } catch (e) { status(e.message, 'err'); }
+          };
+          grid.appendChild(t);
+          tiles.push(t);
+        }
+      }
+      return tiles;
+    },
+    foot(footer) {
+      if (!row.runes.length) return;
+      const clear = el('button', 'btn cut', 'NO RUNES');
+      clear.onclick = () => { closePicker(); row.runes = []; row.runeNames = []; save(); rescore(); };
+      footer.appendChild(clear);
+    },
+  });
+}
+
+boot().catch((e) => {
+  engineError = true;
+  engineState();
+  status(`could not start: ${e.message}`, 'err');
+});
 </script>
+</body>
+</html>

@@ -133,7 +133,7 @@ function buildTargetFromFlags(engine, args, defaults = DUMMY_TARGET) {
       level,
       items: list(args.flags['vs-items'])
         .map((t) => engine.dataset.items[resolveItem(engine.dataset, t.trim())]),
-      immortal: !args.flags.kill,
+      ...targetMode(args),
     });
   }
   if (vs.length > 1) {
@@ -142,7 +142,7 @@ function buildTargetFromFlags(engine, args, defaults = DUMMY_TARGET) {
       .map((t) => resolveItem(engine.dataset, t.trim()));
     const threat = analyseThreat(engine.dataset, engine.registry, aliases,
       { level, items: enemyItems });
-    const target = threatTarget(engine.dataset, threat, { immortal: !args.flags.kill });
+    const target = threatTarget(engine.dataset, threat, targetMode(args));
     target.threat = threat;
     return target;
   }
@@ -156,8 +156,20 @@ function buildTargetFromFlags(engine, args, defaults = DUMMY_TARGET) {
      * zeroes those effects, so it is exposed rather than assumed.
      */
     bonusHealth: num(args.flags['bonus-hp'], 0),
-    immortal: !args.flags.kill,
+    ...targetMode(args),
   });
+}
+
+/**
+ * How the target's health behaves. By default a kill chain: health drains,
+ * each kill is followed by a fresh health bar, and every health-dependent
+ * effect sees the health the target really has. `--kill` stops at the first
+ * kill; `--dummy` is the practice-tool dummy that never loses health.
+ */
+function targetMode(args) {
+  if (args.flags.dummy) return { immortal: true };
+  if (args.flags.kill) return {};
+  return { respawn: true };
 }
 
 async function cmdSim(args) {
@@ -726,10 +738,9 @@ function printRecommendation(engine, res, args) {
    * Attack speed is hard-capped by the game engine, and a build sitting on the
    * cap makes every further point of it worth nothing. That is why a magic
    * penetration boot can beat Gunmetal Greaves on a critical strike build and
-   * look arbitrary: with Lethal Tempo, Yunara reaches 2.467 of a 2.5 cap, so
-   * 45% more attack speed buys 0.3 attacks in ten seconds, and the penetration
-   * is worth a hundred times that. It is the right pick and there was nothing
-   * on screen to say why.
+   * look arbitrary: a build on the ceiling buys no attacks at all with more
+   * attack speed, and the penetration is worth a hundred times that. It is the
+   * right pick and there was nothing on screen to say why.
    */
   const as = b.stats?.attackSpeed ?? 0;
   const cap = ENGINE_ASSUMPTIONS.attackSpeedCap;
@@ -913,7 +924,8 @@ flags
   --vs <champion>      target a real champion instead of a dummy
   --hp/--armor/--mr N  dummy target stats (default 2400/100/50)
   --bonus-hp N         target bonus health (Giant Slayer and similar scale on it)
-  --kill               let the target die (reports time-to-kill)
+  --kill               stop at the first kill instead of a kill chain
+  --dummy              a practice-tool dummy that never loses health
   --attack-uptime N    share of the fight spent auto-attacking, 0-1
                        (default derived from the kit; shown on every result)
   --random             roll crits instead of using expected value

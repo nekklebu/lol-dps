@@ -115,11 +115,13 @@ export function abilityDamageShare(unit, referenceTarget = null) {
      */
     if (spec.everyNthAttack || spec.onHitWhileActive || spec.empowersNextAttack) continue;
     for (const hit of spec.hits) {
-      const v = unit.abilityDamage(slot, hit.calc, {
+      // A hit that only exists inside a state is not part of the kit's baseline.
+      if (hit.onlyInState) continue;
+      const v = unit.abilityDamage(hit.from ?? slot, hit.calc, {
         target: referenceTarget, percentOf: hit.percentOf,
         maxCalc: hit.maxCalc, lerpBy: hit.lerpBy,
       });
-      if (Number.isFinite(v) && v > 0) ability += v * (hit.instances ?? 1);
+      if (Number.isFinite(v) && v > 0) ability += v * unit.hitInstances(slot, hit);
     }
   }
   /*
@@ -144,7 +146,7 @@ export function abilityDamageShare(unit, referenceTarget = null) {
         target: referenceTarget, percentOf: hit.percentOf,
         maxCalc: hit.maxCalc, lerpBy: hit.lerpBy,
       });
-      if (Number.isFinite(v) && v > 0) specOnHit += (v * (hit.instances ?? 1)) / every;
+      if (Number.isFinite(v) && v > 0) specOnHit += (v * unit.hitInstances(slot, hit)) / every;
     }
   }
 

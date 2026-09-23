@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { join, normalize, extname } from 'node:path';
+import { networkInterfaces } from 'node:os';
 import { isMain } from '../src/data/is-main.js';
 
 /**
@@ -46,9 +47,10 @@ async function newestDataset() {
  * Four routes only: the page, its worker, anything under `src/`, and the newest
  * dataset. Every path is normalised and re-checked to sit inside `src/` before
  * it is read, so a request cannot climb out with `..`. The whole of `src/` is
- * reachable rather than just the modules the page imports -- it binds to
- * localhost and serves the project's own source to its own author, so narrowing
- * it further would buy nothing.
+ * reachable rather than just the modules the page imports. By default it listens
+ * on the local network so another machine in the house can use it; everything
+ * it serves is this project's own source and Riot's public data, so nothing
+ * there is private. `--local` binds to localhost only.
  */
 async function resolve(urlPath) {
   const clean = normalize(decodeURIComponent(urlPath.split('?')[0]))
@@ -64,7 +66,7 @@ async function resolve(urlPath) {
   return null;
 }
 
-export function serveUI({ port = 5173 } = {}) {
+export function serveUI({ port = 5173, host = '0.0.0.0' } = {}) {
   const server = createServer(async (req, res) => {
     try {
       const file = await resolve(req.url ?? '/');
@@ -81,18 +83,26 @@ export function serveUI({ port = 5173 } = {}) {
       res.writeHead(404).end('not found');
     }
   });
-  return new Promise((resolve_) => server.listen(port, '127.0.0.1', () => resolve_(server)));
+  return new Promise((resolve_) => server.listen(port, host, () => resolve_(server)));
 }
 
 if (isMain(import.meta.url)) {
-  const port = Number(process.argv[2]) || 5173;
+  const args = process.argv.slice(2);
+  const port = Number(args.find((a) => /^d+$/.test(a))) || 5173;
+  const local = args.includes('--local');
   const data = await newestDataset();
   if (!data) {
     console.error('No dataset found. Run "npm run data" first.');
     process.exit(1);
   }
-  await serveUI({ port });
+  await serveUI({ port, host: local ? '127.0.0.1' : '0.0.0.0' });
   console.log(`Rift Bench on http://localhost:${port}`);
+  if (!local) {
+    const lan = Object.values(networkInterfaces()).flat()
+      .filter((a) => a && a.family === 'IPv4' && !a.internal)
+      .map((a) => a.address);
+    for (const ip of lan) console.log(`  on the network: http://${ip}:${port}`);
+  }
   const name = data.split('/').at(-1).split(String.fromCharCode(92)).at(-1);
   console.log(`dataset: ${name}  (rebuild with "npm run data", then reload)`);
 }

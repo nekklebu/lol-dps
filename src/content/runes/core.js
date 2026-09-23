@@ -39,20 +39,76 @@ export function tryParse(rune, re) {
 export const byLevel = (from, to, level) => from + (to - from) * ((level - 1) / 17);
 
 /**
- * Adaptive force -> stats. Riot's own rune text fixes the ratio: Absolute Focus
- * reads "up to 18 Attack Damage or 30 Ability Power", Gathering Storm
- * "48 AP or 29 AD" -- consistently AP = AD * 5/3.
+ * One point of Adaptive Force is one ability power or 0.6 attack damage. Riot's
+ * own rune text fixes the ratio: Absolute Focus reads "up to 18 Attack Damage
+ * or 30 Ability Power", Gathering Storm "48 AP or 29 AD".
+ *
+ * Text that says "Adaptive Force" is written in ability power units, which the
+ * same page shows side by side: Ghost Poro grants "1.2 Attack Damage or 2
+ * Ability Power" per stack and "10 adaptive force" on completion. Reading the
+ * force as attack damage gave the +9 shard 9 AD instead of 5.4, and twelve
+ * stacks of Conqueror 48 AD instead of 28.8 -- two thirds too much on the two
+ * most common adaptive sources in the game.
  */
-export const ADAPTIVE_AP_PER_AD = 5 / 3;
+export const ADAPTIVE_AD_PER_FORCE = 0.6;
+
+const kitTypes = new WeakMap();
 
 /**
- * Adaptive damage resolves to physical when the holder has at least as much
- * bonus AD as ability power, magic otherwise. Ties favour physical.
+ * The damage type a champion's own abilities mostly deal, counted over the
+ * calculations Riot types in their tooltips. This is what adaptive stats fall
+ * back to when bonus AD and ability power are level.
+ */
+function kitDamageType(champion) {
+  if (kitTypes.has(champion)) return kitTypes.get(champion);
+  let physical = 0;
+  let magic = 0;
+  for (const spell of champion?.spells ?? []) {
+    for (const calc of spell.damageCalcs ?? []) {
+      if (calc.type === 'physical') physical += 1;
+      else if (calc.type === 'magic') magic += 1;
+    }
+  }
+  const type = magic > physical ? 'magic' : 'physical';
+  kitTypes.set(champion, type);
+  return type;
+}
+
+/**
+ * Adaptive damage resolves to physical when the holder has more bonus AD than
+ * ability power, magic when it has more ability power.
+ *
+ * A tie goes to the champion's own damage type, as the game resolves it. Ties
+ * used to favour physical, and the commonest tie is 0 against 0: a champion
+ * with no items yet, which is exactly the state the build search picks its
+ * first rune page in. Annie's Adaptive Force shards were attack damage.
  */
 export function adaptiveType(unit) {
-  return unit.stats.bonusOf('attackDamage') >= unit.stats.totalOf('abilityPower')
-    ? 'physical' : 'magic';
+  const ad = unit.stats.bonusOf('attackDamage');
+  const ap = unit.stats.totalOf('abilityPower');
+  if (ad > ap) return 'physical';
+  if (ap > ad) return 'magic';
+  return kitDamageType(unit.champion);
 }
+
+/** Grant `force` points of Adaptive Force, resolved against the holder's build. */
+export function addAdaptiveForce(unit, force) {
+  if (!(force > 0)) return;
+  if (adaptiveType(unit) === 'physical') unit.stats.add('attackDamage', force * ADAPTIVE_AD_PER_FORCE);
+  else unit.stats.add('abilityPower', force);
+}
+
+/**
+ * A condition on the target's health. It is read off the target, which the
+ * measurement now drains through a kill chain, so it holds for exactly the
+ * stretch of each kill it should. Config can still pin it either way, for
+ * "assume they are low" questions. It used to be assumed met by default, which
+ * was the only way it could ever fire against a dummy held at full health.
+ */
+export const healthCondition = (ctx, key, met) => {
+  const pinned = ctx?.unit?.config?.[key];
+  return pinned === true || pinned === false ? pinned : met;
+};
 
 /** Shared helper for runes gated behind an internal cooldown. */
 export const offCooldown = (unit, key, time, cd) => {
@@ -76,9 +132,21 @@ add({
     const [ampPct] = parse(rune, /amplifies your damage dealt by (\d+(?:\.\d+)?)%/i, 'amp');
     const hit = byLevel(from, to, unit.level);
     const amp = ampPct / 100;
+    const [cd] = tryParse(rune, /Cooldown:\s*(\d+(?:\.\d+)?)s/i)
+      ?? [ENGINE_ASSUMPTIONS.pressTheAttackCooldown];
     return {
-      onHit: ({ unit: u, attackIndex }) => {
-        if (attackIndex % 3 !== 0) return [];
+      /*
+       * Three consecutive attacks, then a cooldown before the next three can
+       * count. It fired on every third attack with no cooldown at all, which on
+       * a marksman is a proc every second and a half.
+       */
+      onHit: ({ unit: u, time }) => {
+        const last = u.state.counters.get('ptaLast') ?? -Infinity;
+        if (time - last < cd) return [];
+        const stacks = (u.state.counters.get('ptaStacks') ?? 0) + 1;
+        if (stacks < 3) { u.state.counters.set('ptaStacks', stacks); return []; }
+        u.state.counters.set('ptaStacks', 0);
+        u.state.counters.set('ptaLast', time);
         u.state.buffs.set('pta', { amp });
         return [damage({ amount: hit, type: adaptiveType(u), source: 'Press the Attack' })];
       },
@@ -136,7 +204,8 @@ add({
          */
         if ((attackIndex ?? Infinity) < maxStacks) return [];
         const base = byLevel(lo, hi, u.level);
-        const bonusAs = u.stats.bonusOf('attackSpeed') / u.stats.base.attackSpeedRatio;
+        // The bonus percentage; dividing by the ratio was a division by zero for Jhin.
+        const bonusAs = u.stats.bonusOf('attackSpeed');
         return [damage({
           amount: base * (1 + Math.max(0, bonusAs)),
           type: adaptiveType(u),
@@ -155,15 +224,31 @@ add({
     const [lo, hi, adRatio, apRatio] = parse(
       rune, /Damage:\s*(\d+)\s*-\s*(\d+)\s*\(\+([\d.]+) bonus AD,\s*\+([\d.]+) AP\)/i, 'damage');
     const [cd] = parse(rune, /Cooldown:\s*(\d+)s/i, 'cooldown');
+    const [within] = tryParse(rune, /abilities within (\d+(?:\.\d+)?)s/i) ?? [3];
+    /*
+     * Three separate hits -- attacks *or* abilities -- inside the window. It
+     * counted every third attack only, so on the mages who take it, whose hits
+     * are abilities, it almost never fired: a level 18 Annie went ten seconds
+     * without one.
+     */
+    const register = ({ unit: u, time }) => {
+      const hits = (u.state.counters.get('electrocuteHits') ?? [])
+        .filter((t) => time - t < within);
+      hits.push(time);
+      u.state.counters.set('electrocuteHits', hits);
+      if (hits.length < 3) return [];
+      if (!offCooldown(u, 'electrocute', time, cd)) return [];
+      u.state.counters.set('electrocuteHits', []);
+      const amount = byLevel(lo, hi, u.level)
+        + adRatio * u.stats.bonusOf('attackDamage')
+        + apRatio * u.stats.totalOf('abilityPower');
+      return [damage({ amount, type: adaptiveType(u), source: 'Electrocute' })];
+    };
     return {
-      onHit: ({ unit: u, target, time, attackIndex }) => {
-        if (attackIndex % 3 !== 0) return [];
-        if (!offCooldown(u, 'electrocute', time, cd)) return [];
-        const amount = byLevel(lo, hi, u.level)
-          + adRatio * u.stats.bonusOf('attackDamage')
-          + apRatio * u.stats.totalOf('abilityPower');
-        return [damage({ amount, type: adaptiveType(u), source: 'Electrocute' })];
-      },
+      onHit: register,
+      onAbilityHit: register,
+      // The hits were on the enemy that died.
+      onKill: ({ unit: u }) => u.state.counters.delete('electrocuteHits'),
     };
   },
 });
@@ -179,18 +264,30 @@ add({
     const [apRatio] = parse(rune, /\(\+([\d.]+) AP\)/i, 'AP ratio');
     const [threshold] = parse(rune, /below (\d+)% health/i, 'health threshold');
     const [cd] = parse(rune, /Cooldown:\s*(\d+)s/i, 'cooldown');
+    const [resetTo] = tryParse(rune, /resets to ([\d.]+)s on takedown/i) ?? [cd];
     return {
+      /*
+       * Fires on a champion below the threshold. That used to be assumed, so
+       * it fired on the first attack of every fight; the kill chain now takes
+       * each enemy there, and `darkHarvestExecutable` in config still pins it.
+       */
       onHit: (ctx) => {
         const { unit: u, target, time } = ctx;
         const hpPct = target.maxHealth > 0 ? target.currentHealth / target.maxHealth : 1;
-        // Assumed executable: that is what the rune is taken for.
-        if (!runeActive(ctx, 'darkHarvestExecutable') && hpPct >= threshold / 100) return [];
+        if (!healthCondition(ctx, 'darkHarvestExecutable', hpPct < threshold / 100)) return [];
         if (!offCooldown(u, 'darkHarvest', time, cd)) return [];
-        const souls = u.config?.darkHarvestSouls ?? 0;
+        // Souls brought into the fight, plus one per takedown inside it.
+        const souls = (u.config?.darkHarvestSouls ?? 0) + (u.state.counters.get('darkHarvestSouls') ?? 0);
         const amount = base + perSoul * souls
           + adRatio * u.stats.bonusOf('attackDamage')
           + apRatio * u.stats.totalOf('abilityPower');
         return [damage({ amount, type: adaptiveType(u), source: 'Dark Harvest' })];
+      },
+      /** A takedown harvests a soul and brings the cooldown down to `resetTo`. */
+      onKill: ({ unit: u, time }) => {
+        u.state.counters.set('darkHarvestSouls', (u.state.counters.get('darkHarvestSouls') ?? 0) + 1);
+        const last = u.state.counters.get('darkHarvest');
+        if (last !== undefined) u.state.counters.set('darkHarvest', Math.min(last, time - cd + resetTo));
       },
     };
   },
@@ -242,9 +339,7 @@ add({
         const perEvent = isRanged(u) ? 1 : 2;
         const stacks = u.config?.conquerorStacks
           ?? u.averageStacks(maxStacks, perEvent);
-        const force = perStack * stacks;
-        if (adaptiveType(u) === 'physical') u.stats.add('attackDamage', force);
-        else u.stats.add('abilityPower', force * ADAPTIVE_AP_PER_AD);
+        addAdaptiveForce(u, perStack * stacks);
       },
     };
   },
@@ -319,10 +414,9 @@ add({
       'amp and threshold');
     return {
       amps: (ctx) => {
-        if (runeActive(ctx, 'coupDeGraceInRange')) return [pct / 100];
         const hpPct = ctx.target.maxHealth > 0
           ? ctx.target.currentHealth / ctx.target.maxHealth : 1;
-        return hpPct < threshold / 100 ? [pct / 100] : [];
+        return healthCondition(ctx, 'coupDeGraceInRange', hpPct < threshold / 100) ? [pct / 100] : [];
       },
     };
   },
@@ -338,10 +432,9 @@ add({
       'amp and threshold');
     return {
       amps: (ctx) => {
-        if (runeActive(ctx, 'cutDownInRange')) return [pct / 100];
         const hpPct = ctx.target.maxHealth > 0
           ? ctx.target.currentHealth / ctx.target.maxHealth : 1;
-        return hpPct > threshold / 100 ? [pct / 100] : [];
+        return healthCondition(ctx, 'cutDownInRange', hpPct > threshold / 100) ? [pct / 100] : [];
       },
     };
   },
@@ -477,12 +570,7 @@ add({
   assertText: ['Adaptive Force'],
   build(unit, rune) {
     const [force] = parse(rune, /\+(\d+(?:\.\d+)?) Adaptive Force/i, 'adaptive shard');
-    return {
-      onBuild(u) {
-        if (adaptiveType(u) === 'physical') u.stats.add('attackDamage', force);
-        else u.stats.add('abilityPower', force * ADAPTIVE_AP_PER_AD);
-      },
-    };
+    return { onBuild: (u) => addAdaptiveForce(u, force) };
   },
 });
 

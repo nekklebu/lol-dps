@@ -120,10 +120,12 @@ add({
 add({
   id: 3118,
   name: 'Malignance',
-  requires: ['BaseDamage', 'APRatio', 'GroundDuration'],
+  requires: ['BaseDamage', 'APRatio', 'GroundDuration', 'UltimateHaste'],
   assertText: ['magic damage per second'],
   build(unit, dv) {
     return {
+      /** Flat ultimate ability haste, on top of whatever else it does. */
+      onBuild: (u) => u.stats.add('ultimateHaste', dv.UltimateHaste),
       /** Hatefog burns the ground under a target hit by the ultimate. */
       onAbilityHit: ({ unit: u, source, time }) => {
         if (!source || !source.startsWith('R ')) return [];
@@ -241,7 +243,7 @@ add({
   id: 2512,
   name: 'Fiendhunter Bolts',
   requires: ['NumberOfAttacks', 'CritModifier', 'BonusAS', 'BonusTrueDamage',
-    'Duration', 'Cooldown'],
+    'Duration', 'Cooldown', 'UltimateHaste'],
   assertText: ['Critically Strike', 'bonus true damage'],
   build(unit, dv) {
     /** Is the Opening Barrage window live for this attack? */
@@ -255,6 +257,8 @@ add({
     };
 
     return {
+      /** Flat ultimate ability haste, on top of whatever else it does. */
+      onBuild: (u) => u.stats.add('ultimateHaste', dv.UltimateHaste),
       /**
        * Opening Barrage: after an ultimate, the next few attacks are faster and
        * are guaranteed to critically strike at reduced effectiveness -- or, if
@@ -273,7 +277,14 @@ add({
         u.state.buffs.set('fiendhunter', { until: time + dv.Duration, used: 0 });
       },
 
-      attackSpeedBonusPct: (ctx) => (windowOpen(ctx) ? dv.BonusAS : 0),
+      /*
+       * The gap after each of the window's attacks but the last, as the
+       * simulator spends it: the third attack closes the window.
+       */
+      attackSpeedBonusPct: (ctx) => {
+        if (atCeiling(ctx)) return ctx.attackIndex < dv.NumberOfAttacks ? dv.BonusAS : 0;
+        return windowOpen(ctx) ? dv.BonusAS : 0;
+      },
 
       onHit: (ctx) => {
         const { unit: u } = ctx;

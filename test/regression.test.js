@@ -113,6 +113,8 @@ test('amplifiers receive the damage type and source they are scoped by', () => {
 
   const ampFor = (itemId, name, type, source) => {
     const unit = engine.build({ champion: 'kaisa', level: 18, items: [itemId] });
+    // One damaging cast a second earlier, so a stacking amplifier has a stack.
+    unit.state.abilityCastTimes = [4];
     const effect = unit.effects.find((e) => e.name === name);
     const out = effect?.amps?.({ unit, target, time: 5, type, source }) ?? [];
     return out.length ? out[0] : 0;
@@ -182,6 +184,8 @@ test('a ceiling does not bypass mechanical restrictions', () => {
   // Shadowflame amplifies magic and true damage; that is a property of the
   // item, not a situation, so it stays scoped even at the ceiling.
   const target = engine.target({ health: 2400, armor: 0, magicResist: 0, immortal: true });
+  // Below the threshold: the health condition is read, not assumed, at the ceiling too.
+  target.currentHealth = 500;
   const unit = engine.build({ champion: 'annie', level: 18, items: [4645] });
   const effect = unit.effects.find((e) => e.name === 'Shadowflame');
   const at = (type) => effect.amps({
@@ -397,7 +401,8 @@ test("Runaan's carries a kit's on-hit damage but not an attack modifier", () => 
     const m = evaluateBuild(engine.build({ champion, level: 18, items }), target,
       { duration: 10, registry: engine.registry });
     return m.potentialBreakdown
-      .filter((r) => r.source.startsWith('Q '))
+      // Her Q's own spread to nearby enemies is not on-hit and bolts do not carry it.
+      .filter((r) => r.source.startsWith('Q ') && !r.extraTargetsOnly)
       .reduce((n, r) => n + r.total, 0);
   };
 

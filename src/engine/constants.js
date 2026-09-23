@@ -14,8 +14,12 @@ export const ENGINE_ASSUMPTIONS = {
    */
   lethalityToFlatPen: 1,
 
-  /** Attack speed is hard-clamped by the game engine. */
-  attackSpeedCap: 2.5,
+  /**
+   * Attack speed is hard-clamped by the game engine: 3.003 (one attack per
+   * 0.333s) since patch 25.S1.3, 2.5 before that. Kits that raise their own cap
+   * are listed in `content/attack-speed-caps.js`.
+   */
+  attackSpeedCap: 3.003,
   attackSpeedFloor: 0.2,
 
   /** Riot's per-level stat growth curve, identical for every stat and champion. */
@@ -47,6 +51,17 @@ export const ENGINE_ASSUMPTIONS = {
    * repeated across five files. Override with `config.energizedInterval`.
    */
   energizedAttacks: 6,
+
+  /**
+   * Seconds before Press the Attack can be stacked again after it procs.
+   *
+   * The rune's text states the three-attack trigger and the amplification but
+   * no cooldown, and read literally it fired on every third attack forever: at
+   * two attacks a second that is four procs in the time the game allows one.
+   * The six seconds come from the League wiki, not from Riot's data, and are
+   * used only when the description does not carry a cooldown of its own.
+   */
+  pressTheAttackCooldown: 6,
 
   /**
    * Ability ranks available at a given level.

@@ -3,6 +3,7 @@ import { PASSIVE_SPECS } from './passives.js';
 import { MULTICALC_SPECS } from './multicalc.js';
 import { MULTICALC2_SPECS } from './multicalc2.js';
 import { KIT_SPECS } from './kits.js';
+import { DAMAGE_PASSIVE_SPECS } from './passives-damage.js';
 
 /**
  * Ability specs are authored across several files (core kits, passives) and
@@ -21,4 +22,4 @@ function merge(...sources) {
   return [...byChampion.values()];
 }
 
-export const ABILITY_SPECS = merge(CORE, PASSIVE_SPECS, MULTICALC_SPECS, MULTICALC2_SPECS, KIT_SPECS);
+export const ABILITY_SPECS = merge(CORE, PASSIVE_SPECS, MULTICALC_SPECS, MULTICALC2_SPECS, KIT_SPECS, DAMAGE_PASSIVE_SPECS);

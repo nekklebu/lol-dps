@@ -1,4 +1,4 @@
-import { defineItem, damage, isRanged } from '../schema.js';
+import { defineItem, damage, isRanged, spellblade } from '../schema.js';
 import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
@@ -26,6 +26,7 @@ add({
   assertText: ['bonus Health as Attack Damage'],
   build(unit, dv) {
     return {
+      buildOrder: 20,
       onBuild(u) {
         // Tyranny: a share of bonus health becomes attack damage.
         u.stats.add('attackDamage', u.stats.bonusOf('maxHealth') * dv.HPToADPercentage);
@@ -48,6 +49,7 @@ add({
   assertText: ['bonus Attack Damage'],
   build(unit, dv) {
     return {
+      buildOrder: 20,
       onBuild(u) {
         // The Claws that Catch converts a share of bonus AD into more bonus AD.
         u.stats.add('attackDamage', u.stats.bonusOf('attackDamage') * dv.ADtoAD);
@@ -64,6 +66,7 @@ add({
   assertText: ['bonus Armor and Magic Resist'],
   build(unit, dv) {
     return {
+      buildOrder: 10,
       onBuild(u) {
         // Voidborn Resilience amplifies *bonus* resistances after sustained combat.
         u.stats.add('armor', u.stats.bonusOf('armor') * dv.BonusResistPercentage);
@@ -80,6 +83,7 @@ add({
   assertText: ['Health'],
   build(unit, dv) {
     return {
+      buildOrder: 10,
       onBuild(u) {
         // Warmog's Vitality grants bonus health as a share of item health.
         u.stats.add('health', u.stats.bonusOf('maxHealth') * dv.HPAmp);
@@ -94,18 +98,39 @@ add({
 add({
   id: 3161,
   name: 'Spear of Shojin',
-  requires: ['SpellDamageIncrease', 'StackCount', 'RangedMod'],
-  assertText: ['Ability and Passive damage'],
+  requires: ['SpellDamageIncrease', 'StackCount', 'StackDuration', 'RangedMod', 'AHBase'],
+  assertText: ['Ability and Passive damage', 'Basic Ability Haste'],
   build(unit, dv) {
     const perStack = dv.SpellDamageIncrease * (isRanged(unit) ? dv.RangedMod : 1);
     return {
-      /**
-       * Focused Will amplifies ability and passive damage only -- not basic
-       * attacks -- so it is applied by source rather than globally.
+      /*
+       * Dragonforce: basic ability haste, which the item's stat block does not
+       * carry. It was missing entirely -- 25 haste on the item bought for it.
        */
-      amps: ({ source }) => {
-        if (!source || source === 'Auto Attack') return [];
-        return [perStack * dv.StackCount];
+      onBuild: (u) => u.stats.add('basicAbilityHaste', dv.AHBase),
+      /**
+       * Focused Will amplifies the champion's own ability and passive damage --
+       * not attacks, and not item or rune procs, which it previously amplified
+       * along with everything else that was not called "Auto Attack".
+       *
+       * A stack is gained per damaging cast and each refreshes the rest, so the
+       * amplifier is the run of casts standing when the damage lands. It used
+       * to be all four stacks from the opening cast, which is the one cast that
+       * can never have any.
+       */
+      amps: ({ unit: u, source, time }) => {
+        if (!/^[PQWER] /.test(source ?? '')) return [];
+        const casts = u.state.abilityCastTimes ?? [];
+        let stacks = 0;
+        let prev = time;
+        for (let i = casts.length - 1; i >= 0 && stacks < dv.StackCount; i--) {
+          const at = casts[i];
+          if (at >= time - 1e-9) continue;
+          if (prev - at > dv.StackDuration) break;
+          stacks += 1;
+          prev = at;
+        }
+        return stacks > 0 ? [perStack * stacks] : [];
       },
     };
   },
@@ -118,25 +143,13 @@ add({
   name: 'Essence Reaver',
   requires: ['BaseADRatio', 'SpellbladeCooldown'],
   assertText: ['Spellblade'],
-  partial: true,
-  omits: ['CritChanceMultiplier scaling on the Spellblade hit (relationship to ' +
-    'crit chance is not stated in the description)'],
   build(unit, dv) {
-    return {
-      onHit: ({ unit: u, time }) => {
-        const armed = u.state.buffs.get('spellblade');
-        if (!armed || time < armed.readyAt) return [];
-        u.state.buffs.delete('spellblade');
-        return [damage({
-          amount: u.stats.baseOf('attackDamage') * dv.BaseADRatio,
-          type: 'physical',
-          source: 'Spellblade',
-        })];
-      },
-      onAbilityCast({ unit: u, time }) {
-        u.state.buffs.set('spellblade', { readyAt: time });
-      },
-    };
+    // `SpellbladeDamage` carries the critical strike scaling the old figure left out.
+    return spellblade(dv, {
+      type: 'physical',
+      amount: ({ unit: u }) => u.itemDamage(3508, 'SpellbladeDamage')
+        ?? u.stats.baseOf('attackDamage') * dv.BaseADRatio,
+    });
   },
 });
 
@@ -303,21 +316,11 @@ add({
   requires: ['SpellbladeMultiplier', 'SpellbladeCooldown'],
   assertText: ['Spellblade'],
   build(unit, dv) {
-    return {
-      onHit: ({ unit: u, time }) => {
-        const armed = u.state.buffs.get('spellblade');
-        if (!armed || time < armed.readyAt) return [];
-        u.state.buffs.delete('spellblade');
-        return [damage({
-          amount: u.stats.baseOf('attackDamage') * dv.SpellbladeMultiplier,
-          type: 'physical',
-          source: 'Spellblade',
-        })];
-      },
-      onAbilityCast({ unit: u, time }) {
-        u.state.buffs.set('spellblade', { readyAt: time });
-      },
-    };
+    return spellblade(dv, {
+      type: 'physical',
+      amount: ({ unit: u }) => u.itemDamage(6662, 'SpellbladeDamage')
+        ?? u.stats.baseOf('attackDamage') * dv.SpellbladeMultiplier,
+    });
   },
 });
 
@@ -351,6 +354,7 @@ add({
   assertText: ['Ability Power equal to'],
   build(unit, dv) {
     return {
+      buildOrder: 20,
       onBuild(u) {
         // Awe converts a share of bonus mana into ability power.
         u.stats.add('abilityPower', u.stats.bonusOf('mana') * dv.APFromMana);
@@ -379,6 +383,7 @@ add({
         u.state.counters.set('bloodletter', stacks);
         target.mrPercentReduction = dv.ShredPerStack * stacks;
       },
+      onKill: ({ unit: u }) => u.state.counters.delete('bloodletter'),
     };
   },
 });

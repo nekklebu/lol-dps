@@ -1,4 +1,6 @@
-import { defineItem, damage, isRanged, conditionOn, atCeiling, dotWindow } from '../schema.js';
+import {
+  defineItem, damage, isRanged, conditionOn, atCeiling, dotWindow, spellblade,
+} from '../schema.js';
 import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
 /**
@@ -107,18 +109,9 @@ add({
   requires: ['SpellbladeCooldown'],
   assertText: ['Spellblade'],
   build(unit, dv) {
-    return {
-      onHit: ({ unit: u, time }) => {
-        const armed = u.state.buffs.get('spellblade');
-        if (!armed || time < armed.readyAt) return [];
-        u.state.buffs.delete('spellblade');
-        const v = u.itemDamage(3057, 'SpellbladeDamage');
-        return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Spellblade' })] : [];
-      },
-      onAbilityCast({ unit: u, time }) {
-        u.state.buffs.set('spellblade', { readyAt: time });
-      },
-    };
+    return spellblade(dv, {
+      type: 'physical', amount: ({ unit: u }) => u.itemDamage(3057, 'SpellbladeDamage'),
+    });
   },
 });
 
@@ -128,24 +121,11 @@ add({
   requires: ['SpellbladeCooldown'],
   assertText: ['Spellblade', 'On-Hit effects an additional time'],
   build(unit, dv) {
-    return {
-      onHit: ({ unit: u, time }) => {
-        const armed = u.state.buffs.get('duskSpellblade');
-        if (!armed || time < armed.readyAt) return [];
-        const v = u.itemDamage(2510, 'SpellbladeDamage');
-        return v > 0 ? [damage({ amount: v, type: 'magic', source: 'Spellblade' })] : [];
-      },
-      /** Also applies on-hit effects an additional time on that attack. */
-      onHitMultiplier: ({ unit: u, time }) => {
-        const armed = u.state.buffs.get('duskSpellblade');
-        if (!armed || time < armed.readyAt) return 1;
-        u.state.buffs.delete('duskSpellblade');
-        return 2;
-      },
-      onAbilityCast({ unit: u, time }) {
-        u.state.buffs.set('duskSpellblade', { readyAt: time });
-      },
-    };
+    /** Also applies on-hit effects an additional time on that attack. */
+    return spellblade(dv, {
+      key: 'duskSpellblade', type: 'magic', onHitMultiplier: 2,
+      amount: ({ unit: u }) => u.itemDamage(2510, 'SpellbladeDamage'),
+    });
   },
 });
 
@@ -254,6 +234,7 @@ add({
   assertText: ['Attack Damage'],
   build(unit, dv) {
     return {
+      buildOrder: 20,
       onBuild(u) {
         // Awe converts bonus mana into attack damage; the ratio is in the AST.
         const v = u.itemDamage(3004, 'BonusADFromMana');
@@ -403,6 +384,8 @@ add({
   assertText: ['Health'],
   build(unit, dv) {
     return {
+      // Before anything that reads health: Riftmaker converts what this adds.
+      buildOrder: 15,
       /** Awe converts bonus mana into health, exactly as Manamune does into AD. */
       onBuild(u) {
         const v = u.itemDamage(3119, 'BonusHPFromMana');
@@ -467,22 +450,21 @@ add({
   assertText: ['Spellblade'],
   build(unit, dv) {
     const amp = isRanged(unit) ? dv.RangedDamageAmp : dv.MeleeDamageAmp;
+    const blade = spellblade(dv, {
+      key: 'bloodsong', type: 'physical',
+      amount: ({ unit: u }) => u.itemDamage(3877, 'SpellbladeDamage'),
+    });
     return {
       /*
        * Registered as an ally-facing support item, but Spellblade and the
        * damage amplification it applies are both the holder's own damage.
        */
-      onHit: ({ unit: u, time }) => {
-        const armed = u.state.buffs.get('bloodsong');
-        if (!armed || time < armed.readyAt) return [];
-        u.state.buffs.delete('bloodsong');
-        u.state.counters.set('bloodsongMark', time);
-        const v = u.itemDamage(3877, 'SpellbladeDamage');
-        return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Spellblade' })] : [];
+      onHit: (ctx) => {
+        const out = blade.onHit(ctx);
+        if (out.length) ctx.unit.state.counters.set('bloodsongMark', ctx.time);
+        return out;
       },
-      onAbilityCast({ unit: u, time }) {
-        u.state.buffs.set('bloodsong', { readyAt: time });
-      },
+      onAbilityCast: blade.onAbilityCast,
       /*
        * The amplifier applies only to a champion Spellblade has marked, for
        * four seconds. Declared unconditionally it raised every damage instance
@@ -602,6 +584,8 @@ add({
         u.state.counters.set('heartsteel', time);
         return [damage({ amount: v, type: 'physical', source: 'Colossal Consumption' })];
       },
+      // "per target": the enemy stepping in has not been charged yet.
+      onKill: ({ unit: u }) => u.state.counters.delete('heartsteel'),
     };
   },
 });
@@ -619,6 +603,7 @@ add({
        * on dropping low. The conversion was rebuilt by hand from a data value
        * while `BonusAD` holds it, and the shield was a note.
        */
+      buildOrder: 20,
       onBuild(u) {
         const bonus = u.itemDamage(3053, 'BonusAD');
         if (bonus > 0) u.stats.add('attackDamage', bonus);
@@ -670,6 +655,88 @@ add({
         return perSecond > 0
           ? [damage({ amount: perSecond * seconds, type: 'magic', source: 'Baleful Blaze', tags: ['DoT'] })]
           : [];
+      },
+    };
+  },
+});
+
+/* ═══════════════════════════════════════════════ mana into damage, finished */
+
+add({
+  id: 3040,
+  name: "Seraph's Embrace",
+  assertText: ['Ability Power'],
+  build() {
+    return {
+      /*
+       * Awe: ability power from maximum mana, in `BonusAPCalc`. Seraph's had no
+       * spec at all, so the finished item scored below the Archangel's Staff it
+       * upgrades from, which does have one.
+       */
+      buildOrder: 20,
+      onBuild(u) {
+        const v = u.itemDamage(3040, 'BonusAPCalc');
+        if (v > 0) u.stats.add('abilityPower', v);
+      },
+    };
+  },
+});
+
+add({
+  id: 3042,
+  name: 'Muramana',
+  assertText: ['Shock', 'On-Hit'],
+  build() {
+    return {
+      /*
+       * Muramana had no spec either: its attack damage from mana and both
+       * halves of Shock were missing, and the item read as 1,000 mana and 35
+       * attack damage. Every magnitude is one of its own calculations.
+       */
+      buildOrder: 20,
+      onBuild(u) {
+        const v = u.itemDamage(3042, 'BonusADFromMana');
+        if (v > 0) u.stats.add('attackDamage', v);
+      },
+      /** Shock: a share of maximum mana as physical damage on each attack. */
+      onHit: ({ unit: u }) => {
+        const v = u.itemDamage(3042, 'OnHitDamage');
+        return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Shock' })] : [];
+      },
+      /** And on each damaging ability, melee and ranged at different shares. */
+      onAbilityHit: ({ unit: u }) => {
+        const v = u.itemDamage(3042, isRanged(u) ? 'RangedItemCalcValue' : 'MeleeItemCalcValue');
+        return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Shock (ability)' })] : [];
+      },
+    };
+  },
+});
+
+add({
+  id: 2517,
+  name: 'Endless Hunger',
+  assertText: ['Ability Haste based on your Bonus AD'],
+  build() {
+    return {
+      /*
+       * Famine: 5 ability haste plus 13% of bonus attack damage for melee
+       * champions, 10% for ranged. The two calculations ship under hashed
+       * names, so each build takes the larger (melee) or smaller (ranged) of
+       * the pair rather than trusting the hashes. The item was a stub reading
+       * "Famine grants ability haste from bonus AD" that granted none.
+       *
+       * It reads bonus AD, so it runs after the timed AD grants at 25 (Noxian
+       * Might, Blade of the Exile): the game counts them, and at 20 it missed
+       * two thirds of a full-stack Darius's bonus AD.
+       */
+      buildOrder: 26,
+      onBuild(u) {
+        const values = Object.keys(u.dataset.items[2517]?.calcs ?? {})
+          .map((k) => u.itemDamage(2517, k))
+          .filter((v) => Number.isFinite(v));
+        if (!values.length) return;
+        const haste = isRanged(u) ? Math.min(...values) : Math.max(...values);
+        if (haste > 0) u.stats.add('abilityHaste', haste);
       },
     };
   },

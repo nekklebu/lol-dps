@@ -1,13 +1,13 @@
 import { Unit } from '../engine/unit.js';
 import { evaluateBuild, buildGold } from './metrics.js';
 import { championDamageProfile } from './threat.js';
-import { canonicalItems } from '../data/items-view.js';
+import { canonicalItems, isBoots, canPurchase } from '../data/items-view.js';
 import { OBJECTIVES } from './objectives.js';
 import { resolveResist } from '../engine/damage.js';
 import { ENGINE_ASSUMPTIONS } from '../engine/constants.js';
 import { optimizeRunePage, validateRunePage } from './runes.js';
 
-export { OBJECTIVES, validateRunePage };
+export { OBJECTIVES, validateRunePage, isBoots };
 
 /**
  * Build and rune optimisation.
@@ -66,8 +66,11 @@ export function candidateItems(dataset, registry, alias, opts = {}) {
    */
 
 
+  const champion = dataset.champions[alias];
   return canonicalItems(dataset).filter((i) => {
     if (i.requiredChampion) return false;
+    // Ranged-only items are not in a melee champion's shop, and vice versa.
+    if (!canPurchase(i, champion)) return false;
     if (i.gold.total < minGold) return false;
     // Skip components: only items that nothing builds out of, plus boots.
     const isFinished = (i.into ?? []).length === 0;
@@ -118,9 +121,13 @@ export function candidateItems(dataset, registry, alias, opts = {}) {
 export function optimizeBuild(p) {
   const {
     engine, champion, target, objective = 'damage', slots = 6, beam = 4,
-    locked = [], runes = [], level = 18, duration = 10, rotation,
+    locked = [], banned = [], runes = [], level = 18, duration = 10, rotation,
     candidates: providedCandidates, requireBoots = true, style = 'auto',
     maxGold = Infinity,
+    /** Seed the open search from the narrowed pools (see `SEED_STYLES`). */
+    multiStart = true,
+    /** Extra item sets to refine from, for callers that already searched the narrowed pools. */
+    seeds: providedSeeds = [],
     /*
      * Situational context, forwarded to every unit the search builds. The
      * search used to construct them with the window length alone, so a
@@ -147,7 +154,8 @@ export function optimizeBuild(p) {
   const reserveBootsSlot = requireBoots && !lockedBoots && bootsPool.length > 0;
 
   const pool = all
-    .filter((i) => !locked.includes(i.id))
+    // `banned` is how a caller asks what a build loses without one item.
+    .filter((i) => !locked.includes(i.id) && !banned.includes(i.id))
     .filter((i) => !reserveBootsSlot || !isBoots(i));
 
   const make = (items) => new Unit({
@@ -261,6 +269,114 @@ export function optimizeBuild(p) {
     if (bestBoots) { chosenBoots = bestBoots.added; best = bestBoots; }
   }
 
+  /*
+   * Refinement. The beam commits to purchase prefixes, so it misses two kinds of
+   * build: one whose key item is worthless early and strong late (it never
+   * survives the cut at the step it would be bought), and one from a narrow
+   * style whose prefixes are crowded out of a wide pool by another style's.
+   * Widening the beam fixes neither; 4 through 40 return the same build.
+   *
+   * So the finished build is repaired in two steps. Each narrowed pool is
+   * searched on its own and its answer tried as a starting point, which makes
+   * "a bigger pool never scores worse" hold by construction. Then single items
+   * are swapped, steepest ascent, until nothing improves. Each swap round is a
+   * few hundred evaluations against the beam's tens of thousands, and neither
+   * step can move to a lower score.
+   *
+   * `refineFrom` is the beam's own answer, so the reported gain covers both.
+   */
+  const refineFrom = best;
+  let seeded = false;
+  const startingPoints = [...providedSeeds];
+  /** Returned as well as used: they are the champion's other builds, already paid for. */
+  const seedBuilds = [];
+  if (multiStart && style === 'auto' && !providedCandidates) {
+    for (const seedStyle of SEED_STYLES) {
+      try {
+        // A pool too small to fill six slots simply contributes no seed.
+        const seed = optimizeBuild({ ...p, style: seedStyle, multiStart: false });
+        seedBuilds.push({ style: seedStyle, items: seed.items, score: seed.score });
+        startingPoints.push(seed.items);
+      } catch { /* not a viable pool for this champion */ }
+    }
+  }
+  for (const candidate of startingPoints) {
+    const items = (candidate ?? []).filter(Boolean);
+    if (!items.length) continue;
+    // A seed that drops a locked item is not a build this caller asked for.
+    if (!locked.every((id) => items.includes(id))) continue;
+    if (items.some((id) => banned.includes(id))) continue;
+    let metrics;
+    try { metrics = evaluate(items); } catch { continue; }
+    const score = scoreOf(metrics);
+    if (score > best.score) {
+      best = { items, metrics, score };
+      chosenBoots = dataset.items[items.find((id) => isBoots(dataset.items[id]))] ?? chosenBoots;
+      seeded = true;
+    }
+  }
+
+  let swaps = 0;
+  for (let round = 0; round < MAX_REFINE_ROUNDS; round++) {
+    let move = null;
+    for (let i = 0; i < best.items.length; i++) {
+      const current = dataset.items[best.items[i]];
+      if (locked.includes(best.items[i])) continue;
+      /*
+       * A boots slot can only be refilled with boots and a normal slot only
+       * with a normal item, otherwise a swap could leave the build with two
+       * pairs or none -- neither is a build anyone can play.
+       */
+      const swapIn = isBoots(current) ? bootsPool : pool;
+      for (const item of swapIn) {
+        if (best.items.includes(item.id)) continue;
+        if (banned.includes(item.id)) continue;
+        const items = best.items.map((id, j) => (j === i ? item.id : id));
+        if (!isBoots(current) && isBoots(item)
+          && items.some((id, j) => j !== i && isBoots(dataset.items[id]))) continue;
+        if (!groupsAllow(dataset, items.filter((_, j) => j !== i), item)) continue;
+        if (!affordable(items)) continue;
+        let metrics;
+        try { metrics = evaluate(items); } catch { continue; }
+        const score = scoreOf(metrics);
+        if (score > best.score + 1e-9 && (!move || score > move.score)) {
+          move = { items, metrics, score, swappedIn: item, swappedOut: current };
+        }
+      }
+    }
+    if (!move) break;
+    best = { items: move.items, metrics: move.metrics, score: move.score };
+    if (isBoots(move.swappedIn)) chosenBoots = move.swappedIn;
+    swaps++;
+  }
+
+  /*
+   * A seeded or swapped build has no purchase lineage, so rebuild one greedily
+   * (locked items first, then whichever item most improves what is bought) and
+   * hand the path code the node chain it expects.
+   */
+  if (swaps || seeded) {
+    const remaining = best.items.filter((id) => !locked.includes(id));
+    let node = { items: [...locked], metrics: baseline, score: scoreOf(baseline), added: null, parent: null };
+    while (remaining.length) {
+      let pick = null;
+      for (const id of remaining) {
+        const items = [...node.items, id];
+        let metrics;
+        try { metrics = evaluate(items); } catch { continue; }
+        const score = scoreOf(metrics);
+        if (!pick || score > pick.score) pick = { id, items, metrics, score };
+      }
+      if (!pick) break;
+      node = {
+        items: pick.items, metrics: pick.metrics, score: pick.score,
+        added: dataset.items[pick.id], parent: node,
+      };
+      remaining.splice(remaining.indexOf(pick.id), 1);
+    }
+    best = node;
+  }
+
   const baselineScore = scoreOf(baseline);
 
   /*
@@ -328,6 +444,16 @@ export function optimizeBuild(p) {
 
   const unmodelledPicks = path.filter((s) => s.hasPassive && !s.modelled);
   return {
+    /** What each narrowed pool reached on the way. */
+    seedBuilds,
+    /** What refinement recovered after the beam. Non-zero means the beam missed a build. */
+    refinement: {
+      swaps,
+      gain: scoreOf(best.metrics) - refineFrom.score,
+      seeded,
+      percent: refineFrom.score > 0
+        ? (scoreOf(best.metrics) / refineFrom.score) - 1 : 0,
+    },
     objective,
     objectiveLabel: obj.label,
     champion: dataset.champions[champion].name,
@@ -348,11 +474,22 @@ export function optimizeBuild(p) {
      * the reader to infer from a flat column.
      */
     targetAfterPen: resistsAfterPenetration(make(best.items), target),
-    alternatives: frontier.slice(1, beam).map((n) => ({
-      items: n.items.map((id) => dataset.items[id].name),
-      score: n.score,
-      metrics: n.metrics,
-    })),
+    /*
+     * Runners-up, finished the same way as the winner: the frontier holds
+     * pre-boots builds, so each gets the chosen boots and is re-scored before
+     * it is compared against a six-item build.
+     */
+    alternatives: frontier.slice(1, beam).map((n) => {
+      const items = chosenBoots ? [...n.items, chosenBoots.id] : [...n.items];
+      let metrics = n.metrics;
+      try { metrics = evaluate(items); } catch { /* keep the pre-boots figure */ }
+      return {
+        items,
+        itemNames: items.map((id) => dataset.items[id].name),
+        score: scoreOf(metrics),
+        metrics,
+      };
+    }),
     poolSize: pool.length,
     maxGold,
   };
@@ -407,7 +544,7 @@ export function resistsAfterPenetration(unit, target) {
  * their tooltips call Fatality. The search knew nothing about it and was
  * recommending pairs of them, so those builds could not be bought at all.
  */
-function groupsAllow(dataset, items, candidate) {
+export function groupsAllow(dataset, items, candidate) {
   for (const { group, max } of candidate.itemGroups ?? []) {
     let held = 0;
     for (const id of items) {
@@ -418,8 +555,11 @@ function groupsAllow(dataset, items, candidate) {
   return true;
 }
 
-const isBoots = (item) => !!item
-  && ((item.tags ?? []).includes('Boots') || (item.stats?.moveSpeedFlat ?? 0) >= 40);
+/** Safety stop for the swap pass; it converges in two or three rounds. */
+const MAX_REFINE_ROUNDS = 12;
+
+/** Narrowed pools the open search seeds from. Each is a subset of the open pool. */
+const SEED_STYLES = ['ad', 'ap', 'crit'];
 
 /* ────────────────────────────────────────────────────────────────── runes */
 

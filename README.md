@@ -10,15 +10,25 @@ fails loudly when a patch invalidates something.
 
 ```bash
 npm run data                       # build the dataset from the current patch
-npm run ui                         # comparison UI on http://localhost:5173
+npm run ui                         # comparison UI on http://localhost:5173, and on the LAN (--local for localhost only)
 node src/cli/index.js sim caitlyn --items "Infinity Edge,Blade of The Ruined King"
 ```
 
 ## The UI
 
-`npm run ui` serves a comparison board: builds side by side, a scoreboard of
-potential damage, realised DPS, burst and survivability, and the keystone table.
-Change an item, a rune or the fight length and every figure recomputes.
+`npm run ui` serves Rift Bench: pick a champion, a fight length, an enemy team
+and a level, then forge builds with the optimizer or slot items by hand. Builds
+sit side by side on a scoreboard of team DPS, DPS on the carry, burst, simulated
+DPS, survivability and gold, each with its delta against a baseline build. A
+row opens onto its damage breakdown, a ranking of every keystone's best page,
+which items are core, and its stat line. Change an item, a rune or the scenario
+and every figure recomputes.
+
+Items, champions and keystones are chosen from icon pickers; a warning mark on an
+item means its passive is not simulated and it is scored on stats alone. The
+bench is kept in local storage, and SHARE copies a link that reopens it. Art is
+loaded from Data Dragon and CommunityDragon; offline, every image falls back to
+text and the page works the same.
 
 It runs this engine, not a copy of it. The page imports the same modules the CLI
 imports and evaluates them in a worker, so there is no second model to keep in
@@ -155,6 +165,43 @@ a crit calculation. `mStat: 29` is *lethality* — used by Pyke and nobody else,
 and one of his own calculations is named `RLethalityDamage`. Ids that could not
 be identified confidently are deliberately left unmapped so the evaluator raises
 an explicit gap instead of producing a wrong number.
+
+**Level breakpoints grow from `mInitialBonusPerLevel`.** 242 formula nodes scale
+by level with breakpoints; 81 of them carry a per-level increment before the
+first breakpoint, and every one of those names it `mInitialBonusPerLevel`. The
+evaluator read `mBonusPerLevel`, which no node in the game uses, so all of that
+early growth was dropped. Jhin's Whisper read 36% at level 18 where his tooltip
+says 44%; Cassiopeia's E, Sona's, Akali's and Zoe's passives and Rengar's
+empowered abilities were short by the same shape. All now match their stated
+level ranges.
+
+**Bonus attack speed means the percentage.** Formulas that read it -- Akshan's
+E, Bel'Veth's E strikes, Katarina's R, Jhin's Whisper -- are written "per 1%
+bonus attack speed". The stat accessor returned the attack speed *gained*,
+which is the percentage times the champion's ratio: 36% low for Akshan, and zero
+for Jhin, whose ratio is zero.
+
+**Windup is written two ways.** Most records give an offset from a 0.3
+baseline; 67 give a cast time out of a total attack time instead -- Yunara's
+0.25 of 1.538 is 16.3%. Only the first form was read, so Yunara, Gwen, Viego and
+55 others played with a 30% windup. The simulator also never used windup at
+all: a cast could begin in the same instant as an attack and both counted.
+
+**Some cast times live in data values.** Yunara's Arc of Judgment has no
+`spellCastTime`; Riot ships `Cast_Time_Base`, `Cast_Time_Min` and a bonus
+attack speed cap instead (0.45 falling to 0.225). Zeri's W read zero, Xayah's Q
+and Yone's W were empty and Jinx's W read the generic 0.25 against a real 0.6.
+They are in `src/content/cast-times.js`, each checked against the wiki's range.
+Damage channels are there too: Miss Fortune, Jhin, Karthus, Katarina and
+the rest attacked straight through their own ultimates.
+
+**Abilities that apply on-hit do it at a stated strength.** Katarina's daggers
+apply on-hit at 25-35% each, fifteen to a champion; Alpha Strike at 75% and then
+18.75% per further mark; Royal Maelstrom at 12% per strike. None of it was
+counted, and the ceiling counted no ability's on-hit at all -- so Yone's Q,
+which the simulator did credit, realised more than the ceiling bounding it.
+Bel'Veth's Maelstrom was also one strike a cast against Riot's `TotalStrikes`
+of six plus one per 40% bonus attack speed.
 
 ---
 
@@ -337,10 +384,28 @@ node src/cli/index.js compare vayne \
   --hp 3000 --armor 80
 ```
 
-By default the target is a practice dummy that holds at full health, so
-sustained DPS is measured over the whole window. Pass `--kill` for a depleting
-target and time-to-kill. Crit is evaluated as an expectation rather than rolled;
-`--random` samples instead.
+By default the target is a **kill chain**: its health really drains, a killing
+blow is credited only up to the health that was left, and a fresh health bar of
+the same enemy steps in, with none of the last one's shred. Every effect that
+reads the target's health therefore sees the health it would really see:
+Shadowflame and Coup de Grace for the stretch of each kill below their
+thresholds, Kraken Slayer's missing-health ramp, Blade of the Ruined King
+falling with current health, The Collector's execute, Dark Harvest's reset on a
+takedown. A fixed window still measures a whole fight, and the time to the
+first kill is reported beside it.
+
+The ceiling calculation is not time-stepped, so it gets the same trajectory by
+replay: the window is evaluated, its hits are walked in order through the kill
+chain, and the window is evaluated again at the health each hit really lands
+on. That second pass only runs when something in the build reads the target's
+health.
+
+This replaced a practice-tool dummy held at full health. It froze every
+health-dependent effect at 100%: Shadowflame never fired in the simulation and
+fired on everything at the ceiling, Kraken never ramped, and Blade of the
+Ruined King always hit for its maximum. `--dummy` still gives that dummy;
+`--kill` stops at the first kill. Crit is evaluated as an expectation rather
+than rolled; `--random` samples instead.
 
 ---
 
@@ -389,6 +454,12 @@ target and time-to-kill. Crit is evaluated as an expectation rather than rolled;
   type it was supplied from game knowledge. `lol-dps audit` prints all 17.
 - **Energized charge rates are not published**, so energized items use a
   configurable attack interval that defaults to 6.
+- **Press the Attack's cooldown is not published.** The rune's text gives the
+  three-attack trigger and no cooldown, so the six seconds come from the League
+  wiki and sit in `ENGINE_ASSUMPTIONS`. Without it the rune fired on every third
+  attack for the whole fight.
+- **Mana regeneration comes from Data Dragon.** The game record keeps it under
+  hashed field names, so it is the one base stat read from ddragon by design.
 - **Lethality converts to flat armour penetration 1:1** — an engine-side
   assumption, since no conversion constant ships in the map, item or champion
   data. It is declared in `ENGINE_ASSUMPTIONS` rather than buried.
@@ -409,17 +480,29 @@ target and time-to-kill. Crit is evaluated as an expectation rather than rolled;
   amplifiers, area target counts, attack uptime and every stacking effect are
   still verified only against themselves, and a model can agree with itself and
   be uniformly wrong.
-- **Conditions are met by default; mechanics are not.** `potential damage` is
-  the ceiling, so a situational condition — a health threshold, a takedown, a
-  target worth buying Giant Slayer against — is assumed satisfied. A runic
-  condition is assumed satisfied everywhere, not only at the ceiling, because
-  taking Dark Harvest is a plan to execute. What never bends is mechanical:
+- **Conditions are met by default; mechanics and health are not.** `potential
+  damage` is the ceiling, so a situational condition — a takedown, a target
+  worth buying Giant Slayer against — is assumed satisfied. A runic condition
+  is assumed satisfied everywhere, not only at the ceiling. The target's health
+  is not a condition: thresholds (Shadowflame, Coup de Grace, Cut Down, Dark
+  Harvest) are read off the kill chain, and config can still pin one either
+  way. What never bends is mechanical:
   cooldowns, charges, mana, stack accrual and per-attack indexes all still gate,
   so nothing fires more often than the game allows. Stacking passives reach only
   the count the fight length permits, and a burn refreshes rather than stacking.
 - **Positional conditions stay off.** Standing in the river is a location rather
   than a plan, so Waterwalking is not assumed; `runeEnvironment` marks that
   distinction and config can turn it on.
+- **Stats are fixed while a window runs.** A buff that grants a stat for part
+  of a fight -- Noxian Might, Blade of the Exile's attack damage, Gwen's Skip 'n
+  Slash attack speed, Hallowed Mist's resistances -- is applied at the share of
+  the window it covers rather than switched on and off. Windowed attack speed
+  (Hail of Blades, Flurry, Yunara's Q, Opening Barrage) and timed on-hit buffs
+  are exact; they are walked attack by attack.
+- **Passives that are summons or resource systems are not modelled:** Zyra's
+  plants, Yorick's Mist Walkers, Rumble's heat, Kayn's Shadow Assassin opener,
+  Janna's move speed conversion and the stacking scalers (Aurelion Sol, Smolder).
+  `lol-dps coverage --list` names what else no spec reads.
 
 ---
 
@@ -435,7 +518,7 @@ src/content/   hand-written behaviour specs
                abilities/  core, passives, multicalc
 src/cli/       command line interface
 tools/         calibration probes and the verification harness
-test/          47 tests covering the pipeline, data and analysis invariants
+test/          tests covering the pipeline, data, analysis invariants and accuracy regressions
 ```
 
 The calibration tools in `tools/` are kept deliberately: they are the evidence
@@ -443,6 +526,6 @@ for how the stat enum, rank indexing and node types were determined, and they
 can be re-run when a patch changes something.
 
 ```bash
-npm test        # 47 tests
+npm test        # the full suite, about seven minutes
 npm run verify  # full dataset + spec validation
 ```

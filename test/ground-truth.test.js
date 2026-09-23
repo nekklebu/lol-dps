@@ -194,7 +194,12 @@ test('measured: Yunara on-hit and the empowered W match the game', () => {
     dealt(on, on.abilityDamage('q', 'Calc_Passive_Damage', { target }), 'magic', target)
     + dealt(on, on.abilityDamage('q', 'Calc_Damage', { target }), 'magic', target) - 10) <= 1);
   assert.ok(Math.abs(off.stats.totalAttackSpeed() - 0.650) <= 0.005);
-  assert.ok(Math.abs(on.stats.totalAttackSpeed() - 0.780) <= 0.005);
+  /*
+   * The active's attack speed belongs to its window, not the stat block, so it
+   * is read the way the simulator reads it: with the active up.
+   */
+  on.state.counters.set('yunaraQ', { stacks: 0, until: 5 });
+  assert.ok(Math.abs(on.attackSpeedAt({ time: 1, attackIndex: 2 }) - 0.780) <= 0.005);
 
   const ult = yunara(6, { q: 3, w: 1, e: 1, r: 1 });
   const empowered = dealt(

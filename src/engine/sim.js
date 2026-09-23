@@ -1,13 +1,18 @@
 import { computeDamage, expectedDamage } from './damage.js';
 import { attackUptimeFor } from './uptime.js';
-import { ENGINE_ASSUMPTIONS } from './constants.js';
+import { stateActive } from '../content/schema.js';
+import { tableCastTime } from './cast-time.js';
+
+/** Riot's baseline windup, for the few records that state none. */
+const DEFAULT_WINDUP = 0.3;
 
 /**
  * Combat simulator.
  *
- * Event-driven over continuous time rather than fixed ticks, so attack speed
- * breakpoints, windup and cooldowns land on their true timestamps instead of
- * being rounded into a step.
+ * A fixed 1/60s step, with attacks scheduled from the time they were due
+ * rather than the step that reached them, so the step never accumulates into
+ * lost attacks. Cooldowns and casts land on the step, which moves a cast by at
+ * most a sixtieth of a second.
  *
  * Crit is evaluated as an expectation by default. For comparing builds that is
  * both what you want and strictly more informative than a sampled roll; pass
@@ -38,6 +43,9 @@ export class Simulation {
     target.reset();
     unit.state.buffs.clear();
     unit.state.counters.clear();
+    unit.state.abilityCastTimes = [];
+    /** Timed states an ability puts the champion in, as windows by name. */
+    unit.state.stateWindows = {};
 
     /*
      * Auto-attack uptime spaces attacks out: a champion who spends most of a
@@ -64,12 +72,22 @@ export class Simulation {
     const usesMana = (unit.champion.resource ?? '').toLowerCase() === 'mana';
     let mana = usesMana ? unit.stats.totalOf('mana') : Infinity;
     const manaRegen = usesMana ? unit.stats.totalOf('manaRegen') : 0;
-    const costOf = (slot) => {
-      if (!usesMana) return 0;
-      const sp = unit.spell(slot);
-      if (!sp?.cost?.length) return 0;
-      return sp.cost[Math.min(sp.cost.length - 1, unit.ranks?.[slot] ?? 1)] ?? 0;
-    };
+    /*
+     * Read at the slot's rank the same way every other per-rank array is. Cost
+     * arrays are the six-entry shape, and indexing them by rank charged every
+     * cast the next rank's mana -- the bug `Unit.atRank` records fixing in the
+     * cast budget, still live here.
+     */
+    const costOf = (slot) => (usesMana ? unit.atRank(unit.spell(slot)?.cost, slot) : 0);
+    /*
+     * Damage that lands after the cast: per-second ticks. The simulator dealt
+     * one tick per cast while the ceiling counted every second of the burn, so
+     * Cassiopeia's Miasma or Karthus's Defile realised a fifth of their own
+     * ceiling and the gap read as missed skill shots.
+     */
+    const pendingTicks = [];
+    /** The attack count when each slot was last cast, for attack-stacked abilities. */
+    const castAtAttack = new Map();
     let time = 0;
     let nextAttack = 0;
     /*
@@ -96,15 +114,32 @@ export class Simulation {
      */
     let busyUntil = 0;
 
+    /*
+     * Damage counts as the health it removes. Against a target that really
+     * drains, a killing blow is credited up to the health that was left and
+     * the rest is overkill; a kill then tells every effect, so per-target
+     * state (a shred's stacks, a rune's cooldown reset) starts over on the
+     * enemy that steps in.
+     */
     const record = (source, amount, type) => {
-      if (!(amount > 0)) return;
-      const cur = breakdown.get(source) ?? { source, damage: 0, hits: 0, type };
-      cur.damage += amount;
-      cur.hits += 1;
-      breakdown.set(source, cur);
-      total += amount;
-      target.takeDamage(amount);
+      if (!(amount > 0)) return 0;
+      const killsBefore = target.kills;
+      const credited = target.takeDamage(amount, time);
+      if (credited > 0) {
+        const cur = breakdown.get(source) ?? { source, damage: 0, hits: 0, type };
+        cur.damage += credited;
+        cur.hits += 1;
+        breakdown.set(source, cur);
+        total += credited;
+      }
+      if (target.kills > killsBefore) {
+        for (const e of unit.effects) e.onKill?.({ unit, target, time });
+      }
+      return credited;
     };
+    /** The highest execute threshold in the build, and whose it is. */
+    const executor = unit.effects.reduce(
+      (best, e) => ((e.executeBelow ?? 0) > (best?.executeBelow ?? 0) ? e : best), null);
 
     /**
      * Pre-mitigation amplifiers contributed by every active effect.
@@ -141,6 +176,11 @@ export class Simulation {
       }
       record(source, result.final, type);
       for (const e of unit.effects) e.onDamage?.({ unit, target, result, time, source });
+      // Below the threshold, whatever health is left goes at once.
+      if (executor && !target.immortal && target.hp > 0
+        && target.hp < target.maxHealth * executor.executeBelow) {
+        record(`${executor.name} (execute)`, target.hp, 'true');
+      }
       return result.final;
     };
 
@@ -154,7 +194,7 @@ export class Simulation {
     /** Attack-triggered ability procs (Vayne W, Jax R, Yi passive, Headshot). */
     const attackTriggers = [];
     for (const [slot, spec] of Object.entries(abilitySpecs)) {
-      if (!spec) continue;
+      if (!spec || !unit.isLearned(slot)) continue;
       if (spec.everyNthAttack || spec.onHitWhileActive) {
         for (const hit of spec.hits ?? []) {
           /*
@@ -165,23 +205,73 @@ export class Simulation {
            * the simulation has no notion of being transformed.
            */
           if (hit.onAttack === false || hit.onlyInForm) continue;
-          attackTriggers.push({ slot, hit, every: spec.everyNthAttack ?? 1 });
+          const every = spec.everyNthAttack ?? 1;
+          /*
+           * A true on-hit effect -- one Runaan's bolts carry -- is also one
+           * Guinsoo's Phantom Hit applies again. Kog'Maw's, Varus' and Yunara's
+           * on-hit damage were landing once while Nashor's beside them landed
+           * twice.
+           */
+          const onHit = every === 1 && !!spec.propagatesOnHit;
+          attackTriggers.push({ slot, hit, every, onHit });
         }
       }
     }
 
+    /**
+     * A hit's value, whether Riot ships it as a calculation or a data value,
+     * read from the spell it names with `from` when that is another slot's.
+     */
+    const hitValue = (slot, hit) => (hit.dataValue
+      ? unit.abilityDataValueDamage(hit.from ?? slot, hit.dataValue, { target })
+      : unit.abilityDamage(hit.from ?? slot, hit.calc, {
+        target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy,
+        alternatives: hit.alternatives,
+      }));
+    /** Whether a hit exists in the state the champion is in right now. */
+    const hitLive = (hit, attack = false) => (!hit.onlyInState || stateActive(unit, hit.onlyInState, time, { attack }))
+      && (!hit.notInState || !stateActive(unit, hit.notInState, time, { attack }));
+    /** Cooldown cuts due when a state ends. */
+    const stateExits = [];
+    const cutCooldowns = (cuts, from, at) => {
+      for (const [target, key] of Object.entries(cuts ?? {})) {
+        const fraction = unit.atRank(unit.spell(from)?.dataValues?.[key], from);
+        const ready = cooldowns.get(target);
+        if (!(fraction > 0) || ready === undefined || !(ready > at)) continue;
+        cooldowns.set(target, at + (ready - at) * (1 - fraction));
+      }
+    };
+
+    /*
+     * Cast times Riot ships as data values rather than `spellCastTime`, most
+     * of them shrinking with bonus attack speed -- see `content/cast-times.js`.
+     */
+    const castTimeOf = (slot, spell) => tableCastTime(unit, slot, (name) => stateActive(unit, name, time))
+      ?? spell?.castTime ?? 0;
+
     const castAbility = (slot) => {
       const spec = abilitySpecs[slot];
-      if (!spec || !(spec.hits ?? []).length) return false;
+      // A slot that deals nothing itself is still cast when it changes state.
+      if (!spec || (!(spec.hits ?? []).length && !spec.entersState)) return false;
+      // No point in the ability yet, so it cannot be cast at all.
+      if (!unit.isLearned(slot)) return false;
       /*
        * Attack-driven, unless the slot also carries cast-driven hits -- then it
        * is cast for those alone, and the attack-driven half rides attacks as
        * usual.
        */
       const castHits = (spec.hits ?? []).filter((h) => h.onAttack === false && !h.onlyInForm);
-      if ((spec.everyNthAttack || spec.onHitWhileActive) && !castHits.length) return false;
+      // An attack-driven slot is cast for its cast hits, or to enter its buff.
+      if ((spec.everyNthAttack || spec.onHitWhileActive) && !castHits.length && !spec.entersState) return false;
       // Still mid-cast: this is what makes rotation priority mean anything.
       if (time < busyUntil) return false;
+      /*
+       * An ability whose power is stacked by attacks is cast once they are
+       * there: Gwen's Snip Snip! at four stacks, which the ceiling assumes.
+       * Firing it before the first attack gave her a four-stack Q at t=0.
+       */
+      if (spec.stackedByAttacks > 0
+        && attackIndex - (castAtAttack.get(slot) ?? 0) < spec.stackedByAttacks) return false;
       const ready = cooldowns.get(slot) ?? 0;
       if (time < ready) return false;
 
@@ -200,43 +290,89 @@ export class Simulation {
        * let them cast on every step.
        */
       const ammo = unit.ammoOf(slot);
+      if (ammo && (charges.get(slot) ?? ammo.max) < 1) return false;
+      if (unit.isResourceGated(slot) && castsMade.get(slot)) return false;
+      const cost = costOf(slot);
+      // Every check before anything is spent: a cast refused for mana used to cost a charge.
+      if (cost > 0 && mana < cost) return false;
       if (ammo) {
-        const have = charges.get(slot) ?? ammo.max;
-        if (have < 1) return false;
-        charges.set(slot, have - 1);
+        charges.set(slot, (charges.get(slot) ?? ammo.max) - 1);
         // Start the recharge clock at the moment the charge is spent.
         if (ammo.recharge > 0 && !nextRecharge.has(slot)) {
           nextRecharge.set(slot, time + ammo.recharge);
         }
       }
-
       if (unit.isResourceGated(slot)) {
-        if (castsMade.get(slot)) return false;
         gaps.push(`${slot.toUpperCase()} is gated by a resource this model does not `
           + `track (published cooldown ${unit.cooldownOf(slot).toFixed(2)}s); cast once`);
       }
-      const cost = costOf(slot);
-      if (cost > 0) {
-        if (mana < cost) return false;
-        mana -= cost;
-      }
+      if (cost > 0) mana -= cost;
       castsMade.set(slot, (castsMade.get(slot) ?? 0) + 1);
+      castAtAttack.set(slot, attackIndex);
 
       const label = `${slot.toUpperCase()} ${spell?.name ?? ''}`.trim();
       let dealtThisCast = false;
-      const firing = (spec.everyNthAttack || spec.onHitWhileActive) ? castHits : spec.hits;
+      const firing = ((spec.everyNthAttack || spec.onHitWhileActive) ? castHits : spec.hits)
+        .filter(hitLive);
+      const sustained = firing.some((h) => h.perSecondFor === Infinity);
       for (const hit of firing) {
         if (hit.onlyInForm) continue;
-        const value = unit.abilityDamage(slot, hit.calc, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives });
-        if (value === null) continue;
-        const instances = hit.instances ?? 1;
-        for (let i = 0; i < instances; i++) {
-          if (deal({ amount: value, type: hit.type, source: label, canCrit: hit.canCrit }) > 0) {
+        const value = hitValue(slot, hit);
+        if (value === null || !(value > 0)) continue;
+        const source = hit.label ?? label;
+        const parts = unit.hitParts(hit.from ?? slot, hit);
+        if (hit.perSecondFor) {
+          /*
+           * Once a second for its duration, clamped to the window; the last
+           * tick is partial when the duration is. A toggle runs to the end.
+           */
+          const span = Math.max(0, Math.min(hit.perSecondFor, this.duration - time));
+          for (let k = 1; k - 1 < span - 1e-9; k++) {
+            for (const part of parts) {
+              pendingTicks.push({
+                at: time + Math.min(k, span),
+                amount: value * part.share * Math.min(1, span - (k - 1)),
+                type: part.type, source, canCrit: hit.canCrit,
+              });
+            }
+          }
+          dealtThisCast = true;
+          continue;
+        }
+        const instances = unit.hitInstances(slot, hit);
+        const delay = unit.hitDelay(hit.from ?? slot, hit);
+        if (delay > 0) {
+          // A recast: it lands later, if the window still holds it.
+          if (time + delay <= this.duration + 1e-9) {
+            for (let i = 0; i < instances; i++) {
+              for (const part of parts) {
+                pendingTicks.push({
+                  at: time + delay, amount: value * part.share, type: part.type, source, canCrit: hit.canCrit,
+                });
+              }
+            }
             dealtThisCast = true;
           }
+          continue;
         }
-        if (hit.appliesOnHit) applyOnHit();
+        for (let i = 0; i < instances; i++) {
+          for (const part of parts) {
+            if (deal({ amount: value * part.share, type: part.type, source, canCrit: hit.canCrit }) > 0) {
+              dealtThisCast = true;
+            }
+          }
+        }
+        /*
+         * On-hit at a declared strength for the cast as a whole, applied once
+         * and scaled so a per-attack counter (Kraken's third hit) is not
+         * advanced by every dagger. Otherwise once, in full.
+         */
+        const applications = unit.onHitApplications(slot, hit);
+        if (applications > 0) applyOnHit(1, applications);
+        else if (hit.appliesOnHit) applyOnHit(onHitMultiplier());
       }
+      // Stacking effects that count damaging casts (Spear of Shojin) read this.
+      if (dealtThisCast) unit.state.abilityCastTimes.push(time);
 
       /*
        * Effects that trigger on an ability damaging a champion -- Luden's Echo,
@@ -260,7 +396,7 @@ export class Simulation {
        * of 692 abilities, so this is derived rather than assumed. Without it a
        * champion cast and attacked in the same instant, for free.
        */
-      const castTime = spell?.castTime ?? 0;
+      const castTime = castTimeOf(slot, spell);
       if (castTime > 0) {
         busyUntil = time + castTime;
         nextAttack = Math.max(nextAttack, busyUntil);
@@ -278,11 +414,32 @@ export class Simulation {
        * and record the gap.
        */
       const cd = unit.cooldownOf(slot);
-      if (cd > 0) {
+      if (sustained) {
+        // A toggle is switched on once and then runs; its cooldown is a lockout.
+        cooldowns.set(slot, Infinity);
+      } else if (cd > 0) {
         cooldowns.set(slot, time + cd);
       } else {
         cooldowns.set(slot, Infinity);
         gaps.push(`${slot.toUpperCase()} has no cooldown in Riot data; cast once`);
+      }
+      /*
+       * After the cooldown is set, so a state can cut its own slot's cooldown
+       * too: Gwen's Skip 'n Slash refunds most of itself on its first hit.
+       */
+      /*
+       * A state the cast puts the champion in -- Yunara's Transcendent State --
+       * for a duration Riot publishes, cutting other abilities' cooldowns as it
+       * starts and again as it ends.
+       */
+      if (spec.entersState) {
+        const st = spec.entersState;
+        const length = unit.atRank(spell?.dataValues?.[st.durationFrom], slot);
+        if (length > 0) {
+          (unit.state.stateWindows[st.name] ??= []).push([time, time + length]);
+          cutCooldowns(st.cutCooldowns, slot, time);
+          stateExits.push({ at: time + length, cuts: st.cutCooldowns, from: slot });
+        }
       }
       events.push({ time, kind: 'ability', slot, label });
       return true;
@@ -290,27 +447,37 @@ export class Simulation {
 
     /* ------------------------------------------------------------- on-hit */
 
-    const applyOnHit = () => {
-      // Guinsoo's "applies On-Hit effects twice" multiplies genuine item on-hit
-      // effects. Rune procs such as Press the Attack are on-*attack* triggers,
-      // not on-hit effects, so they are deliberately excluded.
+    /*
+     * Guinsoo's "applies On-Hit effects twice", or Dusk and Dawn's extra
+     * application. Asked once per attack: Dusk and Dawn's is spent by asking.
+     */
+    const onHitMultiplier = () => {
       let multiplier = 1;
       for (const e of unit.effects) {
         if (e.onHitMultiplier) {
           multiplier = Math.max(multiplier, e.onHitMultiplier({ unit, target, attackIndex, time }));
         }
       }
+      return multiplier;
+    };
+
+    const applyOnHit = (multiplier, scale = 1) => {
+      // The multiplier covers genuine item on-hit effects. Rune procs such as
+      // Press the Attack are on-*attack* triggers, not on-hit effects, so they
+      // are deliberately excluded.
       for (const e of unit.effects) {
         if (!e.onHit) continue;
-        const repeats = e.source?.startsWith('item:') ? multiplier : 1;
+        // Item on-hit effects, and kit effects that declare themselves on-hit.
+        const repeats = e.source?.startsWith('item:') || e.isOnHit ? multiplier : 1;
         const instances = e.onHit({ unit, target, time, attackIndex }) ?? [];
         for (const d of instances) {
           // Damage that lands on other enemies only. This simulation has one
           // target, so a bolt fired at an additional enemy reaches nobody.
           if (d.extraTargetsOnly) continue;
-          for (let i = 0; i < repeats; i++) {
+          const reps = d.repeatsOnHit === false ? 1 : repeats;
+          for (let i = 0; i < reps; i++) {
             if (!procIsReady(d, e.name, time)) break;
-            deal({ ...d, source: d.source ?? e.name });
+            deal({ ...d, amount: d.amount * scale, source: d.source ?? e.name });
           }
         }
       }
@@ -330,20 +497,28 @@ export class Simulation {
           canCrit: true,
         });
       }
-      applyOnHit();
+      const multiplier = onHitMultiplier();
+      applyOnHit(multiplier);
 
       // Attack-triggered ability procs.
       for (const t of attackTriggers) {
         if (attackIndex % t.every !== 0) continue;
-        const value = unit.abilityDamage(t.slot, t.hit.calc, { target, percentOf: t.hit.percentOf, maxCalc: t.hit.maxCalc, lerpBy: t.hit.lerpBy, alternatives: t.hit.alternatives });
+        // A timed buff's on-hit lands only while the buff is up.
+        if (!hitLive(t.hit, true)) continue;
+        const value = hitValue(t.slot, t.hit);
         if (value === null) continue;
         const spell = unit.spell(t.slot);
-        deal({
-          amount: value,
-          type: t.hit.type,
-          source: `${t.slot.toUpperCase()} ${spell?.name ?? ''}`.trim(),
-          canCrit: t.hit.canCrit,
-        });
+        const repeats = t.onHit ? multiplier : 1;
+        for (let i = 0; i < repeats; i++) {
+          for (const part of unit.hitParts(t.slot, t.hit)) {
+            deal({
+              amount: value * part.share,
+              type: part.type,
+              source: t.hit.label ?? `${t.slot.toUpperCase()} ${spell?.name ?? ''}`.trim(),
+              canCrit: t.hit.canCrit,
+            });
+          }
+        }
       }
       /*
        * Attacks that refund ability cooldowns (Navori Flickerblade). Applied
@@ -372,6 +547,13 @@ export class Simulation {
       for (const slot of this.rotation) castAbility(slot);
 
       if (this.useAutoAttacks && time >= nextAttack) {
+        /*
+         * The attack was due at `nextAttack`; the loop reaches it up to one step
+         * late. Scheduling the next one from the step time instead of the due
+         * time lost that sliver on every attack, so a 1.7 attack speed build
+         * landed sixteen attacks in ten seconds instead of seventeen.
+         */
+        const dueAt = nextAttack;
         autoAttack();
         /*
          * Windowed attack-speed buffs -- Fiendhunter's Opening Barrage, Hail of
@@ -380,15 +562,32 @@ export class Simulation {
          * a three-attack window on a forty-five second cooldown overstates them
          * by an order of magnitude.
          */
-        let bonusPct = 0;
-        for (const e of unit.effects) {
-          bonusPct += e.attackSpeedBonusPct?.({ unit, target, time, attackIndex }) ?? 0;
-        }
-        const as = bonusPct > 0
-          ? Math.min(ENGINE_ASSUMPTIONS.attackSpeedCap,
-            unit.stats.totalAttackSpeed() + bonusPct * unit.stats.base.attackSpeedRatio)
-          : unit.stats.totalAttackSpeed();
-        nextAttack = time + (as > 0 ? 1 / as : unit.attackInterval()) / Math.max(0.01, uptime);
+        const gap = unit.attackGapAt({ target, time, attackIndex });
+        const interval = Number.isFinite(gap) ? gap : unit.attackInterval();
+        nextAttack = dueAt + interval / Math.max(0.01, uptime);
+        /*
+         * Nothing is cast during the windup: in the game a cast there cancels
+         * the attack. `windupTime` was written and never called, so every cast
+         * could land in the same instant an attack began and both counted.
+         * The windup is the champion's share of this attack's own gap, so a
+         * buffed attack has the shorter one.
+         */
+        busyUntil = Math.max(busyUntil, dueAt + interval * (unit.champion.attackWindup ?? DEFAULT_WINDUP));
+      }
+
+      // States that have ended cut their cooldowns once more.
+      for (let i = stateExits.length - 1; i >= 0; i--) {
+        if (stateExits[i].at > time + 1e-9) continue;
+        const x = stateExits.splice(i, 1)[0];
+        cutCooldowns(x.cuts, x.from, time);
+      }
+
+      // Per-second ticks that have come due.
+      for (let i = pendingTicks.length - 1; i >= 0; i--) {
+        const t = pendingTicks[i];
+        if (t.at > time + 1e-9) continue;
+        pendingTicks.splice(i, 1);
+        deal(t);
       }
 
       /*
@@ -417,6 +616,10 @@ export class Simulation {
       if (manaRegen > 0) mana += manaRegen * step;
       time += step;
     }
+    // A tick due on the window's last instant still belongs to it.
+    if (!target.isDead()) {
+      for (const t of pendingTicks) if (t.at <= this.duration + 1e-9) deal(t);
+    }
 
     const elapsed = Math.min(time, this.duration);
     const rows = [...breakdown.values()].sort((a, b) => b.damage - a.damage);
@@ -428,8 +631,10 @@ export class Simulation {
       totalDamage: total,
       dps: elapsed > 0 ? total / elapsed : 0,
       attacks: attackIndex,
-      killed: target.isDead(),
-      timeToKill: target.isDead() ? elapsed : null,
+      killed: target.kills > 0,
+      kills: target.kills,
+      /** Time to take the first health bar from full to zero. */
+      timeToKill: target.killTimes[0] ?? null,
       breakdown: rows.map((r) => ({
         ...r,
         share: total > 0 ? r.damage / total : 0,

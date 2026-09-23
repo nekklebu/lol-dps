@@ -116,6 +116,12 @@ export async function extractItems(patch) {
       tags: dd.tags ?? [],
       maps: dd.maps ?? {},
       requiredChampion: cd?.requiredChampion || null,
+      /*
+       * Who may buy it: Runaan's Hurricane ships `["Ranged"]`. Not extracted,
+       * the build search offered it to melee champions, and its bolts carrying
+       * every on-hit effect to two more enemies made it the top pick for Gwen.
+       */
+      purchaseIdentities: raw?.mRequiredPurchaseIdentities ?? [],
       description: stripTags(cd?.description ?? dd.description ?? ''),
       // Kept raw so the coverage report can show exactly what a spec must model.
       rawDescription: cd?.description ?? dd.description ?? '',

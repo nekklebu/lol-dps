@@ -9,6 +9,7 @@ const BEHAVIOUR_KEYS = [
   'onHitMultiplier', 'extraTargets', 'attackSpeedBonusPct', 'onHitHealing',
   'incomingAttackReduction', 'incomingCritReduction', 'incomingAttackFlatBlock',
   'enemyAttackSpeedReduction', 'cooldownReductionOnHit', 'sustainAmount',
+  'executeBelow', 'onKill', 'attackGap',
 ];
 
 import { canonicalItems, itemsWithPassive } from '../data/items-view.js';
@@ -127,8 +128,12 @@ export class Registry {
           /* A form's calculation is checked alongside the base one. */
           const names = [hit.calc, ...Object.values(hit.forms ?? {})
             .map((v) => (typeof v === 'string' ? v : v?.calc))].filter(Boolean);
+          // A hit may read its calculation from another slot's spell.
+          const source = hit.from
+            ? (hit.from === 'p' ? champ.passive : champ.spells.find((s) => s.slot === hit.from))
+            : spell;
           for (const name of names) {
-            if (spell.calcs?.[name]) continue;
+            if (source?.calcs?.[name]) continue;
             this.warnings.push({
               kind: 'abilities', id: `${alias}.${slot}`, name: champ.name,
               issue: `calculation "${name}" no longer exists - ability likely reworked`,

@@ -24,6 +24,16 @@ export const OBJECTIVES = {
      */
     score: (m) => m.effectiveDps,
   },
+  carry: {
+    label: 'damage on the priority target at this champion’s attack uptime',
+    /*
+     * The same measure as `damage` on one enemy: no area damage, no cleave
+     * credited to enemies beside the target. `damage` counts a hydra's
+     * cleave on two more enemies on every attack, which is what put Gwen in
+     * hydras when the build that kills the carry fastest is ability power.
+     */
+    score: (m) => m.effectiveSingleTargetDps,
+  },
   ceiling: {
     label: 'pure potential damage, nothing lost',
     score: (m) => m.potentialDps,
