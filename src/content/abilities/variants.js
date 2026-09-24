@@ -188,7 +188,6 @@ export const ABILITY_EXTRA_HITS = {
   viktor: { e: [{ calc: 'AftershockDamage', type: 'magic' }] },
   /* A return trip and two on-cast actives, all landing alongside the first. */
   ekko: { q: [{ calc: 'RecallDamage', type: 'magic' }] },
-  fizz: { w: [{ calc: 'ActiveDamage', type: 'magic' }] },
 
   /*
    * Bonus components that land with the ability rather than replacing part of

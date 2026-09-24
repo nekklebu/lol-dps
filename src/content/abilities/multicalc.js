@@ -584,6 +584,46 @@ add('hwei', {
  * explosion out of a barrage.
  */
 
+add('zed', {
+  r: {
+    /*
+     * Death Mark: after RDeathMarkDuration the mark "triggers, dealing
+     * @RCalculatedDamage@ physical damage and repeating @RDamageAmp*100@% of
+     * all damage dealt to the target by Zed while the mark was active". The
+     * derived path counted the base hit at the cast and none of the repeat,
+     * which is the ultimate's point.
+     *
+     * The base lands when the mark pops. The repeat is carried as an amplifier
+     * on everything he deals the target during the mark: the same total,
+     * except that the game mitigates the repeated damage once more as physical,
+     * which this does not -- it slightly overstates the repeat.
+     */
+    hits: [{
+      calc: 'RCalculatedDamage', type: 'physical', label: 'R Death Mark',
+      delay: { dataValue: 'RDeathMarkDuration' },
+    }],
+    effect(unit) {
+      const amp = unit.specNumber('r', 'RDamageAmp', 0);
+      const lasts = unit.specNumber('r', 'RDeathMarkDuration', 0);
+      if (!(amp > 0) || !(lasts > 0) || !unit.isLearned('r')) return null;
+      const marked = (casts, t) => casts.some((at) => t >= at - 1e-9 && t <= at + lasts + 1e-9);
+      return {
+        onAbilityCast({ unit: u, time, slot, ceiling }) {
+          if (slot !== 'r' || ceiling) return;
+          u.state.counters.set('deathMarks', [...(u.state.counters.get('deathMarks') ?? []), time]);
+        },
+        amps(ctx) {
+          const { unit: u, time = 0, source } = ctx;
+          // The pop itself is not repeated.
+          if (source === 'R Death Mark') return [];
+          const casts = ctx.ceiling ? (u.state.castTimesBySlot?.r ?? []) : (u.state.counters.get('deathMarks') ?? []);
+          return marked(casts, time) ? [amp] : [];
+        },
+      };
+    },
+  },
+});
+
 add('katarina', {
   /*
    * Voracity: picking up a dagger deals the passive's TotalDamage and applies
@@ -1711,15 +1751,46 @@ add('nautilus', {
 add('fizz', {
   w: {
     /*
-     * "Passive: Fizz's Attacks cause his enemies to bleed, dealing @DoTDamage@
-     * magic damage over @BleedDuration@ seconds." The bleed refreshes rather
-     * than stacking, so its published total is counted once per attack.
+     * Active: the next attack deals ActiveDamage, and for OnHitBuffDuration
+     * after it his attacks deal OnHitBuffDamage. ActiveDamage was appended as
+     * an extra hit on a slot that rides every attack, so every attack dealt
+     * it; the empowered window was not modelled at all.
      */
-    hits: [{ calc: 'DoTDamage', type: 'magic' }],
+    hits: [
+      { calc: 'ActiveDamage', type: 'magic', onAttack: false, label: 'W Seastone Trident (active)' },
+      { calc: 'OnHitBuffDamage', type: 'magic', onlyInState: 'fizz.w', label: 'W Seastone Trident' },
+    ],
     onHitWhileActive: true,
+    entersState: { name: 'fizz.w', durationFrom: 'OnHitBuffDuration' },
     /** UNCONFIRMED: a bleed applied by a bolt is unverified. */
     propagatesOnHit: false,
-    notes: 'The active adds ActiveDamage and OnHitBuffDamage, which are not modelled.',
+    /*
+     * Passive: "Fizz's Attacks cause his enemies to bleed, dealing @DoTDamage@
+     * magic damage over @BleedDuration@ seconds." It refreshes rather than
+     * stacking, so attacking keeps one bleed ticking: DoTTicksPerSecond ticks
+     * a second, each a share of DoTDamage, while an attack is within
+     * BleedDuration. It was the full DoTDamage on every attack.
+     */
+    effect(unit) {
+      if (!unit.isLearned('w')) return null;
+      const lasts = unit.specNumber('w', 'BleedDuration', 3);
+      const perSecond = unit.specNumber('w', 'DoTTicksPerSecond', 2);
+      const every = 1 / perSecond;
+      return {
+        onHit({ unit: u, time, ceiling }) {
+          if (!ceiling) u.state.counters.set('fizzBleedUntil', time + lasts);
+        },
+        tick({ unit: u, target, time, ceiling }) {
+          // The ceiling walks ticks apart from attacks, so it keeps the bleed up throughout.
+          if (!ceiling && time > (u.state.counters.get('fizzBleedUntil') ?? -Infinity)) return [];
+          const next = u.state.counters.get('fizzBleedTick') ?? every;
+          if (time + 1e-9 < next) return [];
+          u.state.counters.set('fizzBleedTick', next + every);
+          const total = u.abilityDamage('w', 'DoTDamage', { target });
+          return total > 0 ? [damage({ amount: total / (lasts * perSecond), type: 'magic', source: 'W Seastone Trident (bleed)' })] : [];
+        },
+      };
+    },
   },
 });
 

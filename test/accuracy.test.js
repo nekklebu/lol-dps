@@ -1049,3 +1049,55 @@ test("Katarina's daggers deal Voracity where they are picked up, after they land
   const noDaggers = engine.simulate({ unit: engine.build({ champion: 'katarina', level: 18 }), target: dummy(), duration: 10, rotation: ['e', 'r'] });
   assert.deepEqual(rows(noDaggers, /Voracity/), []);
 });
+
+test('Death Mark repeats a share of what Zed deals while it is on, and pops when it ends', () => {
+  const unit = engine.build({ champion: 'zed', level: 18 });
+  const amp = unit.effects.find((x) => x.source === 'champion:zed.r');
+  const share = unit.atRank(unit.spell('r').dataValues.RDamageAmp, 'r');
+  unit.state.counters.set('deathMarks', [2]);
+  assert.deepEqual(amp.amps({ unit, time: 1, source: 'Q Razor Shuriken' }), []);
+  assert.deepEqual(amp.amps({ unit, time: 3, source: 'Q Razor Shuriken' }), [share]);
+  assert.deepEqual(amp.amps({ unit, time: 3, source: 'R Death Mark' }), [], 'the pop is not repeated');
+  assert.deepEqual(amp.amps({ unit, time: 6, source: 'Auto Attack' }), []);
+
+  const sim = engine.simulate({ unit: engine.build({ champion: 'zed', level: 18 }), target: dummy(), duration: 10, rotation: ['r'] });
+  const cast = sim.events.find((e) => e.kind === 'ability' && e.slot === 'r');
+  assert.ok(cast && rows(sim, /^R Death Mark$/)[0]?.hits === 1, 'the mark pops once');
+});
+
+test("Seastone Trident's active lands once a cast, its buff only in its window, its bleed at its rate", () => {
+  const unit = engine.build({ champion: 'fizz', level: 18 });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  const casts = sim.events.filter((e) => e.kind === 'ability' && e.slot === 'w').length;
+  const active = rows(sim, /^W Seastone Trident \(active\)$/)[0]?.hits ?? 0;
+  assert.equal(active, casts, `${active} actives from ${casts} casts`);
+  // Attacks with no W cast get the bleed, but no active and no empowered damage.
+  const plain = engine.simulate({ unit: engine.build({ champion: 'fizz', level: 18 }), target: dummy(), duration: 10, rotation: [] });
+  assert.deepEqual(rows(plain, /^W Seastone Trident( \(active\))?$/), []);
+  const bleed = rows(plain, /bleed/)[0];
+  const perTick = unit.abilityDamage('w', 'DoTDamage', { target: dummy() })
+    / (unit.specNumber('w', 'BleedDuration', 3) * unit.specNumber('w', 'DoTTicksPerSecond', 2));
+  assert.ok(bleed.hits <= 10 * unit.specNumber('w', 'DoTTicksPerSecond', 2) + 1, 'a refreshing bleed, not one per attack');
+  assert.ok(bleed.damage <= bleed.hits * perTick + 1e-6);
+});
+
+test("Blade of the Exile's attack damage is a share of Riven's finished attack damage", () => {
+  const unit = engine.build({ champion: 'riven', level: 18, items: [itemId('Black Cleaver')] });
+  const spec = engine.registry.abilitySpec('riven', 'r');
+  unit.state.stateWindows = { [spec.steroid.state]: [[0, 15]] };
+  const share = unit.atRank(unit.spell('r').dataValues.PercentBonusAD, 'r');
+  assert.ok(Math.abs(unit.attackDamageBonusAt({ time: 1 }) - share * unit.stats.totalOf('attackDamage')) < 1e-6);
+});
+
+test('Varus attacks into full Blight before detonating it', () => {
+  const unit = engine.build({ champion: 'varus', level: 18 });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  const first = sim.events.find((e) => e.kind === 'ability');
+  const before = sim.events.filter((e) => e.kind === 'attack' && e.time < first.time).length;
+  assert.ok(before >= 3, `first detonation after ${before} attacks`);
+  assert.ok((rows(sim, /Blight \(detonation\)/)[0]?.hits ?? 0) >= 1);
+  // Without attacks nothing builds, so nothing is held.
+  const casts = engine.simulate({ unit: engine.build({ champion: 'varus', level: 18 }), target: dummy(), duration: 10, useAutoAttacks: false })
+    .events.filter((e) => e.kind === 'ability').length;
+  assert.ok(casts >= 3);
+});

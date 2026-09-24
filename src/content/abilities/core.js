@@ -350,9 +350,17 @@ add({
             u.state.counters.set('blight', s);
             return [];
           },
-          onAbilityHit: ({ unit: u, target, time, source }) => {
+          /*
+           * He attacks into full stacks before detonating them. Casting Q, E and
+           * R the moment they were ready fired all three before his first attack,
+           * so Blight never detonated in the simulation at all.
+           */
+          holdCast: ({ unit: u, slot, time }) => ['q', 'e', 'r'].includes(slot) && get(u, time).n < max,
+          onAbilityHit: ({ unit: u, target, time, source, ceiling }) => {
             if (!/^[QER] /.test(source ?? '')) return [];
             const s = get(u, time);
+            // The ceiling casts on cooldown from the first instant; it takes every detonation as full.
+            if (ceiling) s.n = max;
             if (!(s.n > 0)) return [];
             const per = u.abilityDamage('w', 'PercentHPPerStack', { target }) ?? 0;
             const amount = per * s.n;

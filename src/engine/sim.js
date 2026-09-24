@@ -337,6 +337,12 @@ export class Simulation {
       if (stackedBy > 0 && attackIndex - (castAtAttack.get(slot) ?? 0) < stackedBy) return false;
       // Nor while its own state still runs: the count restarts when it ends.
       if (stackedBy > 0 && spec.entersState && stateActive(unit, spec.entersState.name, time)) return false;
+      /*
+       * A kit may ask to hold a cast for something its attacks are building:
+       * Varus fires Piercing Arrow into three Blight stacks, not into none.
+       * Only while he is attacking, or nothing would ever build them.
+       */
+      if (this.useAutoAttacks && unit.effects.some((e) => e.holdCast?.({ unit, slot, time }))) return false;
       const ready = cooldowns.get(slot) ?? 0;
       if (time < ready) return false;
 

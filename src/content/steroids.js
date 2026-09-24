@@ -49,6 +49,8 @@ export const STEROIDS = {
   'viego.e': { attackSpeed: 'AttackSpeed', duration: 'MistDuration' },
   'ksante.r': { attackSpeed: 'AttackSpeed', duration: 'AllOutDuration' },
   'nilah.q': { attackSpeed: 'BonusAttackSpeedCalc', duration: 'BuffDuration' },
+  // Blade of the Exile: BonusAD (PercentBonusAD of her AD) for Duration.
+  'riven.r': { attackDamage: 'BonusAD', duration: 'Duration' },
   'kogmaw.q': { attackSpeed: 'AttackSpeed', permanent: true },
   'twistedfate.e': { attackSpeed: 'AttackSpeedBonus', permanent: true },
   'jarvaniv.e': { attackSpeed: 'PermanentAttackSpeed', permanent: true },
@@ -87,20 +89,30 @@ function amountOf(unit, slot, name, { percent }) {
 /** The effect a steroid contributes, or null when the slot has no point in it. */
 export function steroidEffect(unit, slot, cfg, state) {
   if (!unit.isLearned(slot)) return null;
-  const as = amountOf(unit, slot, cfg.attackSpeed, { percent: true });
-  const ad = amountOf(unit, slot, cfg.attackDamage, { percent: false });
-  if (!(as > 0) && !(ad > 0)) return null;
+  if (!cfg.attackSpeed && !cfg.attackDamage) return null;
   if (cfg.permanent) {
     return {
       onBuild(u) {
+        const as = amountOf(u, slot, cfg.attackSpeed, { percent: true });
+        const ad = amountOf(u, slot, cfg.attackDamage, { percent: false });
         if (as > 0) u.stats.add('attackSpeedPct', as);
         if (ad > 0) u.stats.add('attackDamage', ad);
       },
     };
   }
+  /*
+   * Read on first use, once the build is complete: an amount that scales with
+   * the champion's stats (Riven's is a share of her attack damage) read at
+   * construction missed whatever the rest of the build adds afterwards.
+   */
+  let amounts = null;
+  const read = (u) => (amounts ??= {
+    as: amountOf(u, slot, cfg.attackSpeed, { percent: true }),
+    ad: amountOf(u, slot, cfg.attackDamage, { percent: false }),
+  });
   const live = (u, time) => stateActive(u, state, time, { attack: true });
   return {
-    attackSpeedBonusPct: as > 0 ? ({ unit: u, time }) => (live(u, time) ? as : 0) : undefined,
-    attackDamageBonusAt: ad > 0 ? ({ unit: u, time }) => (live(u, time) ? ad : 0) : undefined,
+    attackSpeedBonusPct: cfg.attackSpeed ? ({ unit: u, time }) => (live(u, time) ? read(u).as : 0) : undefined,
+    attackDamageBonusAt: cfg.attackDamage ? ({ unit: u, time }) => (live(u, time) ? read(u).ad : 0) : undefined,
   };
 }
