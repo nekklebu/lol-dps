@@ -1101,3 +1101,24 @@ test('Varus attacks into full Blight before detonating it', () => {
     .events.filter((e) => e.kind === 'ability').length;
   assert.ok(casts >= 3);
 });
+
+test('abilities that consume attack stacks wait for them', () => {
+  for (const [champion, slot, need] of [['twitch', 'e', 6], ['kalista', 'e', 6]]) {
+    const sim = engine.simulate({ unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10 });
+    const cast = sim.events.find((e) => e.kind === 'ability' && e.slot === slot);
+    assert.ok(cast, `${champion} casts ${slot}`);
+    const before = sim.events.filter((e) => e.kind === 'attack' && e.time <= cast.time + 1e-9).length;
+    assert.ok(before >= need, `${champion} ${slot} after ${before} attacks`);
+  }
+});
+
+test('Kindred, Tristana and Samira: once a cast, no kill splash, ten shots once a fight', () => {
+  const kin = engine.simulate({ unit: engine.build({ champion: 'kindred', level: 18 }), target: dummy(), duration: 10 });
+  const es = kin.events.filter((e) => e.kind === 'ability' && e.slot === 'e').length;
+  assert.equal(rows(kin, /Mounting Dread/)[0]?.hits ?? 0, es, 'one bite per Mounting Dread');
+  const trist = engine.registry.abilitySpec('tristana', 'e').hits;
+  assert.ok(!trist.some((h) => h.calc === 'PassiveDamage'), "Explosive Charge's kill splash is not a bomb");
+  const sam = engine.simulate({ unit: engine.build({ champion: 'samira', level: 18 }), target: dummy(), duration: 10 });
+  assert.equal(sam.events.filter((e) => e.kind === 'ability' && e.slot === 'r').length, 1);
+  assert.equal(rows(sam, /Inferno Trigger/)[0]?.hits, 10);
+});

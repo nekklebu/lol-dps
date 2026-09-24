@@ -411,7 +411,8 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
     const sustained = (spec.hits ?? []).some((h) => h.perSecondFor === Infinity);
     // How many casts fit: cooldown, mana and whether the published cooldown is
     // real at all. See `Unit.castsInWindow` for why each limit is there.
-    const n = sustained && !attackDriven ? 1 : unit.castsInWindow(slot, { duration });
+    const n = Math.min(sustained && !attackDriven ? 1 : unit.castsInWindow(slot, { duration }),
+      spec.castLimit > 0 ? spec.castLimit : Infinity);
     const castOnlyTimes = [];
     const stackedBy = unit.specNumber(slot, spec.stackedByAttacks, 0);
     if (stackedBy > 0 && !attackDriven) {
@@ -479,6 +480,7 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
      * the hits it marks as cast-driven, exactly as the simulator treats it.
      */
     const castsHappen = (!attackDriven && !spec.stackedByAbilities) || !!spec.entersState
+      || !!spec.armedByCasts?.fromSlots?.includes(slot)
       || (spec.hits ?? []).some((h) => h.onAttack === false && !h.onlyInForm);
     slots.push({
       slot, spec, spell, attackDriven, every, castOnlyTimes, attackTimes, castsHappen,
@@ -533,7 +535,8 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
       }));
     const perSlot = arm.chargesBySlot ?? {};
     const fixed = slots
-      .filter((x) => x !== armedS && x.castsHappen && !walked.some((w) => w.s === x))
+      .filter((x) => (x !== armedS || arm.fromSlots?.includes(x.slot)) && x.castsHappen
+        && !walked.some((w) => w.s === x) && (!arm.fromSlots || arm.fromSlots.includes(x.slot)))
       .flatMap((x) => x.castOnlyTimes.map((c) => ({ time: c.time, charges: perSlot[x.slot] ?? perArm })))
       .sort((a, b) => a.time - b.time);
     const nextWalk = () => walked

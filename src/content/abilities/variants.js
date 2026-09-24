@@ -202,7 +202,6 @@ export const ABILITY_EXTRA_HITS = {
   },
   taliyah: { e: [{ calc: 'DetonationDamage', type: 'magic' }] },
   lulu: { q: [{ calc: 'BonusMissileDamage', type: 'magic' }] },
-  tristana: { e: [{ calc: 'PassiveDamage', type: 'magic' }] },
 
   /* Later phases, chained targets and lingering damage on one cast. */
   udyr: {

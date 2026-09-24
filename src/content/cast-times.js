@@ -79,6 +79,8 @@ export const CAST_TIMES = {
   pantheon: { e: { base: 'ShieldDuration' } },
   // Elastic Slingshot charges over ChannelTime before the dash.
   zac: { e: { base: 'ChannelTime' } },
+  // Inferno Trigger: "10 times over 2 seconds"; the spell ships no duration of its own.
+  samira: { r: { base: 2 } },
   // Final Chapter: "Yuumi channels for @UltDuration@ seconds".
   yuumi: { r: { base: 'UltDuration' } },
   // 0.375 cast and a 1 second channel.

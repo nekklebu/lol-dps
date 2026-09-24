@@ -324,7 +324,9 @@ export class Simulation {
        */
       const castHits = (spec.hits ?? []).filter((h) => h.onAttack === false && !h.onlyInForm);
       // An attack-driven slot is cast for its cast hits, or to enter its buff.
-      if (attackDriven(spec) && !castHits.length && !spec.entersState) return false;
+      // A proc armed by its own slot's cast (Kindred's Mounting Dread) is cast for that.
+      const armsItself = !!spec.armedByCasts?.fromSlots?.includes(slot);
+      if (attackDriven(spec) && !castHits.length && !spec.entersState && !armsItself) return false;
       // Still mid-cast: this is what makes rotation priority mean anything.
       if (time < busyUntil) return false;
       if (holdForWeave()) return false;
@@ -363,6 +365,8 @@ export class Simulation {
       const ammo = unit.ammoOf(slot);
       if (ammo && (charges.get(slot) ?? ammo.max) < 1) return false;
       if (unit.isResourceGated(slot) && castsMade.get(slot)) return false;
+      // Gated by something the model does not track (Samira's S rating): at most this many a fight.
+      if (spec.castLimit > 0 && (castsMade.get(slot) ?? 0) >= spec.castLimit) return false;
       const cost = costOf(slot);
       // Every check before anything is spent: a cast refused for mana used to cost a charge.
       if (cost > 0 && mana < cost) return false;
@@ -496,7 +500,7 @@ export class Simulation {
       // An attack reset: the next attack may follow the cast straight away.
       if (spec.resetsAttack) nextAttack = Math.max(time, busyUntil);
       // A cast arms the charge (every Nth cast, for some), waiting from the moment it ends.
-      if (arming) {
+      if (arming && (!arming.fromSlots || arming.fromSlots.includes(slot))) {
         if (armedUntil < time) armedCharges = 0;
         armCasts += 1;
         if (armCasts % armEvery === 0) {

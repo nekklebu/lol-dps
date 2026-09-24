@@ -254,6 +254,11 @@ add('kalista', {
       { calc: 'NormalDamage', type: 'physical' },
       { calc: 'AdditionalDamage', type: 'physical', instances: 5 },
     ],
+    /*
+     * Six spears are counted, so Rend waits for six attacks' worth of them. It
+     * was cast half a second in, after one attack, for six spears' damage.
+     */
+    stackedByAttacks: 6,
     notes: 'Rend deals a base plus one increment per spear beyond the first; ' +
            'six spears is a realistic stack for a sustained trade.',
   },
@@ -760,9 +765,18 @@ add('yone', {
 
 add('samira', {
   r: {
-    /** "Each shot can also critically strike." */
-    hits: [{ calc: 'DamageCalc', type: 'physical', canCrit: true }],
-    notes: 'Inferno Trigger fires a barrage; DamageCalc is the per-shot figure.',
+    /*
+     * "shooting all enemies surrounding her 10 times over 2 seconds, each shot
+     * dealing @DamageCalc@" -- ten shots, which were counted as one. "Each shot
+     * can also critically strike." The channel is charged in `cast-times.js`.
+     */
+    hits: [{ calc: 'DamageCalc', type: 'physical', canCrit: true, instances: 10 }],
+    /*
+     * "Samira can only use this Ability if her current Style rating is S", and
+     * using it consumes the rating: its five-second cooldown is not the limit.
+     * Rebuilding S takes a whole combo, so it is cast once a fight.
+     */
+    castLimit: 1,
   },
 });
 
@@ -784,8 +798,8 @@ add('tristana', {
         calc: 'ActiveDamage', type: 'physical', canCrit: true,
         alternatives: ['ActiveMaxDamage'],
       },
-      { calc: 'PassiveDamage', type: 'magic' },
     ],
+    // The passive's PassiveDamage lands only when her attacks kill, around the kill: not on a bomb.
   },
 });
 
@@ -1239,6 +1253,8 @@ add('twitch', {
       { calc: 'MaxPhysicalDamage', type: 'physical' },
       { calc: 'MaxMagicDamage', type: 'magic' },
     ],
+    // Full stacks are counted, so Contaminate waits for MaxStacks attacks; it fired at 0.27s.
+    stackedByAttacks: 'MaxStacks',
   },
 });
 
@@ -1479,8 +1495,13 @@ add('kindred', {
       { calc: 'BaseBiteDamage', type: 'physical' },
       { calc: 'PercentBiteDamage', type: 'physical', percentOf: 'missingHealth' },
     ],
-    everyNthAttack: 3,
-    notes: 'Mounting Dread triggers on the third attack against the marked target.',
+    /*
+     * Mounting Dread: once per cast, on an attack against the marked target.
+     * Declared on every third attack all fight, it landed without the cast.
+     */
+    armedByCasts: { fromSlots: ['e'] },
+    propagatesOnHit: false,
+    notes: 'The bite is on the third attack after the cast; it is taken on the next.',
   },
 });
 
