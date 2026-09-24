@@ -1,5 +1,5 @@
 import { computeDamage, expectedDamage } from '../engine/damage.js';
-import { simulate } from '../engine/sim.js';
+import { simulate, attackDriven as isAttackDriven } from '../engine/sim.js';
 import { Unit } from '../engine/unit.js';
 import { Target } from '../engine/target.js';
 import { COMPOSITIONS } from './composition.js';
@@ -324,11 +324,13 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
    * `row` ties it back to its breakdown row for overkill; `hits` is false for
    * damage that lands only on other enemies.
    */
-  const deal = (amount, type, canCrit, source = null, at = 0, { scale = 1, row = null, hits = true } = {}) => {
+  const deal = (amount, type, canCrit, source = null, at = 0, {
+    scale = 1, row = null, hits = true, critMultiplier,
+  } = {}) => {
     if (!(amount > 0)) return 0;
     if (timeline) applyTimelineAt(target, timeline, at);
     const amps = collectAmps(unit, target, at, type, source, true);
-    const params = { amount, type, attacker: unit.stats, target, amps };
+    const params = { amount, type, attacker: unit.stats, target, amps, critMultiplier };
     const r = canCrit
       ? expectedDamage({ ...params, critChance })
       : computeDamage({ ...params, crit: false });
@@ -389,14 +391,14 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
   const slots = [];
   for (const slot of ['p', 'q', 'w', 'e', 'r']) {
     const spec = registry?.abilitySpec(unit.champion.alias, slot);
-    // A slot with no damage of its own still casts when it enters a state.
-    if (!spec?.hits?.length && !spec?.entersState) continue;
+    // A slot with no damage of its own still casts when it enters a state or resets an attack.
+    if (!spec?.hits?.length && !spec?.entersState && !spec?.resetsAttack) continue;
     const spell = unit.spell(slot);
     // An ability with no point in it is not in the kit yet.
     if (!spell || !unit.isLearned(slot)) continue;
 
     // Attack-driven abilities are counted with the auto-attack chain instead.
-    const attackDriven = !!(spec.everyNthAttack || spec.onHitWhileActive);
+    const attackDriven = isAttackDriven(spec);
     const cd = unit.cooldownOf(slot);
     /*
      * A toggle is entered once and then runs; its published cooldown is the
@@ -480,8 +482,58 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
     return cuts.sort((a, b) => a.time - b.time);
   }
 
+  /*
+   * A proc armed by casts (Lucian's Lightslinger) lands on the first attack
+   * after each cast, and a slot it refunds (Relentless Pursuit) comes back
+   * sooner with every one that lands. Walked together, because each feeds the
+   * other. The ceiling lets every cast arm its own attack, as a player who
+   * weaves an attack between casts does.
+   */
+  const armedS = slots.find((x) => x.spec.armedByCasts && x.attackDriven);
+  if (armedS) {
+    const walked = slots
+      .filter((x) => x.spec.refundedBy?.slot === armedS.slot && x.castsHappen)
+      .map((x) => ({
+        s: x,
+        cd: unit.cooldownOf(x.slot),
+        cut: unit.atRank(x.spell?.dataValues?.[x.spec.refundedBy.dataValue], x.slot) || 0,
+        limit: unit.castsAffordable(x.slot, { duration }),
+        ready: 0,
+        times: [],
+      }));
+    const fixed = slots
+      .filter((x) => x !== armedS && x.castsHappen && !walked.some((w) => w.s === x))
+      .flatMap((x) => x.castOnlyTimes.map((c) => c.time))
+      .sort((a, b) => a - b);
+    const nextWalk = () => walked
+      .filter((w) => w.cd > 0 && w.times.length < w.limit && w.ready <= duration + 1e-9)
+      .reduce((best, w) => (!best || w.ready < best.ready ? w : best), null);
+    let qi = 0;
+    let armed = 0;
+    const procs = [];
+    for (const a of timings) {
+      for (;;) {
+        const w = nextWalk();
+        const tFixed = qi < fixed.length ? fixed[qi] : Infinity;
+        const tWalk = w ? w.ready : Infinity;
+        const t = Math.min(tFixed, tWalk);
+        if (!(t <= a.time + 1e-9)) break;
+        if (tFixed <= tWalk) qi += 1;
+        else { w.times.push(t); w.ready = t + w.cd; }
+        armed += 1;
+      }
+      if (armed < 1) continue;
+      armed -= 1;
+      procs.push(a);
+      for (const w of walked) if (w.ready > a.time) w.ready = Math.max(a.time, w.ready - w.cut);
+    }
+    armedS.attackTimes = procs;
+    for (const w of walked) w.s.castOnlyTimes = w.times.map((time) => ({ time, weight: 1 }));
+  }
+
+  // Casts that damage: an attack reset that deals nothing is not one.
   unit.state.abilityCastTimes = slots
-    .flatMap((s) => (s.castsHappen ? s.castOnlyTimes.map((c) => c.time) : []))
+    .flatMap((s) => (s.castsHappen && s.spec.hits?.length ? s.castOnlyTimes.map((c) => c.time) : []))
     .sort((a, b) => a - b);
 
   /** Continuous on-hit kit damage, which Guinsoo's Phantom Hit applies again. */
@@ -603,9 +655,10 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
         const key = part.share < 1 ? `${rowKey}:${part.type}` : rowKey;
         const partValue = value * part.share;
         let st = 0;
+        const critMultiplier = unit.critMultiplierOf(src, hit) ?? undefined;
         for (const c of castTimes) {
           const scale = ticksFor(c.time) * c.weight;
-          st += deal(partValue, part.type, hit.canCrit, label, c.time, { scale, row: key }) * scale;
+          st += deal(partValue, part.type, hit.canCrit, label, c.time, { scale, row: key, critMultiplier }) * scale;
         }
         const full = st * hitTargets;
         singleTarget += st;
@@ -691,11 +744,23 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
         events.push({ kind: 'abilityHit', time: a.time, weight: a.weight, label: s.slotLabel });
       }
     }
+    // A double shot is an attack of its own to on-hit and to attack counters.
+    if (s.dealt && s.spec.armedByCasts && (s.spec.hits ?? []).some((h) => h.appliesOnHit)) {
+      for (const a of s.attackTimes) events.push({ kind: 'shot', time: a.time, weight: a.weight });
+    }
   }
   for (const a of timings) events.push({ kind: 'attack', time: a.time, weight: a.weight, index: a.index });
   for (const at of timeline?.kills ?? []) events.push({ kind: 'kill', time: at });
-  const ORDER = { cast: 0, abilityHit: 1, attack: 2, kill: 3 };
+  const ORDER = { cast: 0, abilityHit: 1, attack: 2, shot: 3, kill: 4 };
   events.sort((x, y) => (x.time - y.time) || (ORDER[x.kind] - ORDER[y.kind]));
+  /*
+   * With double shots in the chain, attacks are numbered as counters see them:
+   * Kraken Slayer's third hit and Guinsoo's third count the second shot too.
+   */
+  if (events.some((ev) => ev.kind === 'shot')) {
+    let n = 0;
+    for (const ev of events) if (ev.kind === 'attack' || ev.kind === 'shot') ev.index = ++n;
+  }
 
   const procs = new Map();
   const onHitSums = new Map();
@@ -765,7 +830,9 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
       }
       continue;
     }
-    if (ev.kind !== 'attack') continue;
+    if (ev.kind !== 'attack' && ev.kind !== 'shot') continue;
+    // A second shot fires no bolts and spreads nothing; it is on-hit on the target.
+    const shot = ev.kind === 'shot';
 
     /*
      * Guinsoo's "applies On-Hit effects twice" on every third attack. The
@@ -796,6 +863,7 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
       let acc = onHitSums.get(e);
       if (!acc) { acc = { byKey: new Map(), fired: new Map() }; onHitSums.set(e, acc); }
       for (const d of out) {
+        if (shot && d.extraTargetsOnly) continue;
         // Keep each effect's damage under its real type and its own source name.
         const key = `${d.source ?? e.name}|${d.type}|${d.extraTargetsOnly ? 'aoe' : 'st'}`;
         // Phantom Hit doubles on-hit on the attacked enemy only; it fires no extra bolts.
@@ -832,6 +900,7 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
      * on-hit, which is walked with the ability rows, is counted here as well.
      */
     for (const e of unit.effects) {
+      if (shot) break;
       const sp = e.spreadsOnHit?.({ unit, time: ev.time });
       if (!sp) continue;
       const byType = new Map(attackOnHit);

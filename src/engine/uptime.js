@@ -113,7 +113,7 @@ export function abilityDamageShare(unit, referenceTarget = null) {
      * do attack-empowering ones: Nasus's Siphoning Strike *is* an auto-attack,
      * and counting it as ability damage made him read as a caster.
      */
-    if (spec.everyNthAttack || spec.onHitWhileActive || spec.empowersNextAttack) continue;
+    if (spec.everyNthAttack || spec.onHitWhileActive || spec.armedByCasts || spec.empowersNextAttack) continue;
     for (const hit of spec.hits) {
       // A hit that only exists inside a state is not part of the kit's baseline.
       if (hit.onlyInState) continue;
@@ -138,11 +138,12 @@ export function abilityDamageShare(unit, referenceTarget = null) {
   for (const slot of ['p', 'q', 'w', 'e', 'r']) {
     const spec = unit.registry?.abilitySpec(unit.champion.alias, slot);
     if (!spec?.hits?.length) continue;
-    if (!spec.everyNthAttack && !spec.onHitWhileActive) continue;
-    const every = spec.everyNthAttack ?? 1;
+    if (!spec.everyNthAttack && !spec.onHitWhileActive && !spec.armedByCasts) continue;
+    // A shot armed by casts rides about every other attack when casts are woven in.
+    const every = spec.armedByCasts ? 2 : (spec.everyNthAttack ?? 1);
     for (const hit of spec.hits) {
       if (hit.onAttack === false || hit.onlyInForm) continue;
-      const v = unit.abilityDamage(slot, hit.calc, {
+      const v = unit.abilityDamage(hit.from ?? slot, hit.calc, {
         target: referenceTarget, percentOf: hit.percentOf,
         maxCalc: hit.maxCalc, lerpBy: hit.lerpBy,
       });

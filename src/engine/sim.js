@@ -6,6 +6,9 @@ import { tableCastTime } from './cast-time.js';
 /** Riot's baseline windup, for the few records that state none. */
 const DEFAULT_WINDUP = 0.3;
 
+/** Whether a slot's damage rides attacks rather than casts. */
+export const attackDriven = (spec) => !!(spec?.everyNthAttack || spec?.onHitWhileActive || spec?.armedByCasts);
+
 /**
  * Combat simulator.
  *
@@ -60,7 +63,10 @@ export class Simulation {
     const breakdown = new Map();
     const cooldowns = new Map();
     let total = 0;
+    /** Attacks as on-hit counters see them, a double shot included. */
     let attackIndex = 0;
+    /** Basic attacks begun, which is what the result reports. */
+    let basicAttacks = 0;
     const castsMade = new Map();
     /** Current charges per slot, and when each next refills. */
     const charges = new Map();
@@ -159,11 +165,13 @@ export class Simulation {
       return amps;
     };
 
-    const deal = ({ amount, type, source, canCrit = false }) => {
+    const deal = ({
+      amount, type, source, canCrit = false, critMultiplier,
+    }) => {
       if (!(amount > 0)) return 0;
       const amps = collectAmps(type, source);
       const params = {
-        amount, type, attacker: unit.stats, target, amps,
+        amount, type, attacker: unit.stats, target, amps, critMultiplier,
       };
       let result;
       if (canCrit && this.mode === 'expected') {
@@ -191,11 +199,31 @@ export class Simulation {
       abilitySpecs[slot] = this.registry?.abilitySpec(unit.champion.alias, slot) ?? null;
     }
 
-    /** Attack-triggered ability procs (Vayne W, Jax R, Yi passive, Headshot). */
+    /*
+     * A proc armed by casting rather than counted off attacks: Lucian's
+     * Lightslinger turns the first attack after any ability into a double
+     * shot. One charge, not stacking, waiting `expiresFrom` seconds.
+     */
+    const armedSlot = Object.keys(abilitySpecs)
+      .find((slot) => abilitySpecs[slot]?.armedByCasts && unit.isLearned(slot));
+    const arming = armedSlot ? abilitySpecs[armedSlot].armedByCasts : null;
+    const armedFor = arming
+      ? unit.atRank(unit.spell(armedSlot)?.dataValues?.[arming.expiresFrom], armedSlot) || Infinity
+      : 0;
+    /** The armed charge is live until this time. */
+    let armedUntil = -Infinity;
+    /*
+     * Weaving: a player does not cast into a charge they have not spent, since
+     * the second cast would arm nothing. Without attacks there is nothing to
+     * spend it on, so nothing is held.
+     */
+    const holdForWeave = () => !!arming?.weave && this.useAutoAttacks && armedUntil >= time;
+
+    /** Attack-triggered ability procs (Vayne W, Jax R, Yi passive, Headshot, Lightslinger). */
     const attackTriggers = [];
     for (const [slot, spec] of Object.entries(abilitySpecs)) {
       if (!spec || !unit.isLearned(slot)) continue;
-      if (spec.everyNthAttack || spec.onHitWhileActive) {
+      if (attackDriven(spec)) {
         for (const hit of spec.hits ?? []) {
           /*
            * One slot can hold both kinds. Shyvana's Q is a passive that rides
@@ -213,7 +241,7 @@ export class Simulation {
            * twice.
            */
           const onHit = every === 1 && !!spec.propagatesOnHit;
-          attackTriggers.push({ slot, hit, every, onHit });
+          attackTriggers.push({ slot, hit, every, onHit, armed: !!spec.armedByCasts });
         }
       }
     }
@@ -251,8 +279,12 @@ export class Simulation {
 
     const castAbility = (slot) => {
       const spec = abilitySpecs[slot];
-      // A slot that deals nothing itself is still cast when it changes state.
-      if (!spec || (!(spec.hits ?? []).length && !spec.entersState)) return false;
+      /*
+       * A slot that deals nothing itself is still cast when it changes state,
+       * or for what the cast does: Lucian's dash resets his attack and arms a
+       * double shot.
+       */
+      if (!spec || (!(spec.hits ?? []).length && !spec.entersState && !spec.resetsAttack)) return false;
       // No point in the ability yet, so it cannot be cast at all.
       if (!unit.isLearned(slot)) return false;
       /*
@@ -262,9 +294,10 @@ export class Simulation {
        */
       const castHits = (spec.hits ?? []).filter((h) => h.onAttack === false && !h.onlyInForm);
       // An attack-driven slot is cast for its cast hits, or to enter its buff.
-      if ((spec.everyNthAttack || spec.onHitWhileActive) && !castHits.length && !spec.entersState) return false;
+      if (attackDriven(spec) && !castHits.length && !spec.entersState) return false;
       // Still mid-cast: this is what makes rotation priority mean anything.
       if (time < busyUntil) return false;
+      if (holdForWeave()) return false;
       /*
        * An ability whose power is stacked by attacks is cast once they are
        * there: Gwen's Snip Snip! at four stacks, which the ceiling assumes.
@@ -312,7 +345,7 @@ export class Simulation {
 
       const label = `${slot.toUpperCase()} ${spell?.name ?? ''}`.trim();
       let dealtThisCast = false;
-      const firing = ((spec.everyNthAttack || spec.onHitWhileActive) ? castHits : spec.hits)
+      const firing = (attackDriven(spec) ? castHits : spec.hits)
         .filter(hitLive);
       const sustained = firing.some((h) => h.perSecondFor === Infinity);
       for (const hit of firing) {
@@ -401,6 +434,10 @@ export class Simulation {
         busyUntil = time + castTime;
         nextAttack = Math.max(nextAttack, busyUntil);
       }
+      // An attack reset: the next attack may follow the cast straight away.
+      if (spec.resetsAttack) nextAttack = Math.max(time, busyUntil);
+      // Any cast arms the charge, which waits from the moment the cast ends.
+      if (arming) armedUntil = Math.max(time, busyUntil) + armedFor;
 
       // `slot` matters: Sheen arms on any cast, but Fiendhunter's Opening
       // Barrage arms only on the ultimate.
@@ -445,6 +482,20 @@ export class Simulation {
       return true;
     };
 
+    /*
+     * Cooldowns an attack-driven proc refunds as it lands: each Lightslinger
+     * shot on a champion takes two seconds off Relentless Pursuit.
+     */
+    const refundFrom = (fromSlot) => {
+      for (const [slot, spec] of Object.entries(abilitySpecs)) {
+        if (spec?.refundedBy?.slot !== fromSlot) continue;
+        const cut = unit.atRank(unit.spell(slot)?.dataValues?.[spec.refundedBy.dataValue], slot);
+        const ready = cooldowns.get(slot);
+        if (!(cut > 0) || ready === undefined || !(ready > time)) continue;
+        cooldowns.set(slot, Math.max(time, ready - cut));
+      }
+    };
+
     /* ------------------------------------------------------------- on-hit */
 
     /*
@@ -485,6 +536,7 @@ export class Simulation {
 
     const autoAttack = () => {
       attackIndex += 1;
+      basicAttacks += 1;
       const label = 'Auto Attack';
       // Most attacks are wholly physical; a few champions convert part of every
       // attack to another type (Yone's MagicDamageSplit), which changes which
@@ -501,14 +553,18 @@ export class Simulation {
       applyOnHit(multiplier);
 
       // Attack-triggered ability procs.
+      const armedNow = armedUntil >= time;
+      let armedFired = false;
+      let armedOnHit = false;
       for (const t of attackTriggers) {
-        if (attackIndex % t.every !== 0) continue;
+        if (t.armed ? !armedNow : attackIndex % t.every !== 0) continue;
         // A timed buff's on-hit lands only while the buff is up.
         if (!hitLive(t.hit, true)) continue;
         const value = hitValue(t.slot, t.hit);
         if (value === null) continue;
         const spell = unit.spell(t.slot);
         const repeats = t.onHit ? multiplier : 1;
+        const critMultiplier = unit.critMultiplierOf(t.slot, t.hit) ?? undefined;
         for (let i = 0; i < repeats; i++) {
           for (const part of unit.hitParts(t.slot, t.hit)) {
             deal({
@@ -516,8 +572,27 @@ export class Simulation {
               type: part.type,
               source: t.hit.label ?? `${t.slot.toUpperCase()} ${spell?.name ?? ''}`.trim(),
               canCrit: t.hit.canCrit,
+              critMultiplier,
             });
           }
+        }
+        if (t.armed) {
+          armedFired = true;
+          armedOnHit ||= !!t.hit.appliesOnHit;
+        }
+      }
+      if (armedFired) {
+        armedUntil = -Infinity;
+        refundFrom(armedSlot);
+        /*
+         * The second shot is an attack of its own to anything that counts
+         * attacks -- Kraken Slayer's third hit, Guinsoo's third -- and carries
+         * its own on-hit. It declared `appliesOnHit` and never applied it,
+         * because attack triggers had no call to make.
+         */
+        if (armedOnHit) {
+          attackIndex += 1;
+          applyOnHit(onHitMultiplier());
         }
       }
       /*
@@ -536,7 +611,7 @@ export class Simulation {
         }
       }
 
-      events.push({ time, kind: 'attack', index: attackIndex });
+      events.push({ time, kind: 'attack', index: basicAttacks });
     };
 
     /* --------------------------------------------------------------- loop */
@@ -630,7 +705,7 @@ export class Simulation {
       duration: elapsed,
       totalDamage: total,
       dps: elapsed > 0 ? total / elapsed : 0,
-      attacks: attackIndex,
+      attacks: basicAttacks,
       killed: target.kills > 0,
       kills: target.kills,
       /** Time to take the first health bar from full to zero. */

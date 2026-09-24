@@ -79,11 +79,17 @@ export const ENGINE_ASSUMPTIONS = {
    * A basic ability cannot pass rank ceil(level / 2) -- rank 5 needs level 9 --
    * which is why a Q max still puts levels 8 and 10 into the second ability.
    *
+   * Elise, Karma and Nidalee have a four-rank ultimate that they start the
+   * game with: rank 1 at level 1, on top of the level's point, then 6, 11 and
+   * 16 as usual. Pass `ultimateAtOne` for them. Without it Elise could not
+   * take Spider Form before six, and every spider figure read one rank low.
+   *
    * Before this, every champion had rank 5 abilities at level 1.
    */
-  ranksAtLevel: (level, maxOrder = null) => {
+  ranksAtLevel: (level, maxOrder = null, { ultimateAtOne = false } = {}) => {
     const lvl = Math.max(1, Math.min(18, level));
-    const r = [16, 11, 6].filter((n) => lvl >= n).length;
+    const spent = [16, 11, 6].filter((n) => lvl >= n).length;
+    const r = spent + (ultimateAtOne ? 1 : 0);
     const order = normalizeMaxOrder(maxOrder);
     const basics = { q: 0, w: 0, e: 0, r };
     if (order) {
@@ -96,7 +102,7 @@ export const ENGINE_ASSUMPTIONS = {
       }
       return basics;
     }
-    let points = lvl - r;
+    let points = lvl - spent;
     const even = ['q', 'w', 'e'];
     let i = 0;
     while (points > 0 && basics.q + basics.w + basics.e < 15) {

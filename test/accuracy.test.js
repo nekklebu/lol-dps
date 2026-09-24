@@ -538,3 +538,149 @@ test('a kit hit riding every attack lands as often as the attacks do', () => {
   const passive = pot.breakdown.find((r) => r.source === 'Q passive (on-hit)');
   assert.ok(Math.abs(auto.instances - passive.instances) < 1e-9, `${passive.instances} Q passives beside ${auto.instances} attacks`);
 });
+
+/* ───────────────────────────────────────────────────────────────── Lucian */
+
+const lucian = (names = []) => engine.build({
+  champion: 'lucian', level: 18, items: names.map(itemId), config: { duration: 10 },
+});
+
+test('Lucian does not attack while The Culling is firing', () => {
+  const sim = engine.simulate({ unit: lucian(['Infinity Edge']), target: dummy(), duration: 10 });
+  const r = sim.events.find((e) => e.kind === 'ability' && e.slot === 'r');
+  assert.ok(r, 'the ultimate is cast');
+  const during = sim.events.filter((e) => e.kind === 'attack' && e.time >= r.time && e.time < r.time + 3 - 1e-9);
+  assert.deepEqual(during, [], `attacks inside the 3s channel at ${during.map((e) => e.time.toFixed(2))}`);
+});
+
+test("Lightslinger's double shot follows casts, not every other attack", () => {
+  // No abilities, no double shots: it used to land on every second attack regardless.
+  const bare = engine.simulate({ unit: lucian(['Infinity Edge']), target: dummy(), duration: 10, rotation: [] });
+  assert.deepEqual(rows(bare, /Lightslinger/), [], 'a double shot with nothing cast');
+
+  const sim = engine.simulate({ unit: lucian(['Infinity Edge']), target: dummy(), duration: 10 });
+  const casts = sim.events.filter((e) => e.kind === 'ability').length;
+  const shots = rows(sim, /Lightslinger/)[0]?.hits ?? 0;
+  assert.ok(shots > 0 && shots <= casts, `${shots} double shots from ${casts} casts`);
+  // Woven: every cast is spent on an attack before the next one goes out.
+  let armed = false;
+  for (const e of sim.events) {
+    if (e.kind === 'ability') { assert.ok(!armed, `a cast at ${e.time.toFixed(2)} wasted an armed shot`); armed = true; }
+    if (e.kind === 'attack') armed = false;
+  }
+});
+
+test('Relentless Pursuit is cast, resets the attack and comes back on Lightslinger hits', () => {
+  const unit = lucian(['Infinity Edge']);
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  const es = sim.events.filter((e) => e.kind === 'ability' && e.slot === 'e');
+  // 13.5s at rank five; more than one in ten seconds is the refund at work.
+  assert.ok(unit.cooldownOf('e') > 10, 'the unrefunded cooldown outlasts the window');
+  assert.ok(es.length >= 2, `${es.length} dashes in ten seconds`);
+  for (const e of es) {
+    const next = sim.events.find((x) => x.kind === 'attack' && x.time >= e.time);
+    if (next) assert.ok(next.time - e.time < 0.35, `the attack after the dash at ${e.time.toFixed(2)} waited ${(next.time - e.time).toFixed(2)}s`);
+  }
+});
+
+test("Lightslinger crits for Riot's 175% plus bonus critical damage", () => {
+  const hit = engine.registry.abilitySpec('lucian', 'p').hits[0];
+  assert.equal(lucian().critMultiplierOf('p', hit), 1.75);
+  const ie = lucian(['Infinity Edge']);
+  assert.ok(Math.abs(ie.critMultiplierOf('p', hit) - (1.75 + ie.stats.bonus.critDamage)) < 1e-9);
+  assert.ok(ie.critMultiplierOf('p', hit) < ie.stats.critMultiplier(), 'below the attack multiplier');
+});
+
+test('a double shot is an attack to Kraken Slayer, in the simulation and the ceiling', () => {
+  const unit = lucian(['Kraken Slayer']);
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  const shots = rows(sim, /Lightslinger/)[0]?.hits ?? 0;
+  const kraken = rows(sim, /Bring It Down/)[0]?.hits ?? 0;
+  assert.ok(shots > 0);
+  assert.equal(kraken, Math.floor((sim.attacks + shots) / 3), `${kraken} procs from ${sim.attacks} attacks and ${shots} shots`);
+
+  const pot = potentialDamage(lucian(['Kraken Slayer']), dummy(), { duration: 10, registry: engine.registry });
+  const cShots = rows(pot, /Lightslinger/)[0].instances;
+  const cAttacks = rows(pot, /^Auto Attack$/)[0].instances;
+  const cKraken = rows(pot, /Bring It Down/)[0].instances;
+  assert.ok(Math.abs(cKraken - Math.floor((cAttacks + cShots) / 3)) <= 1, `ceiling: ${cKraken} procs from ${cAttacks} attacks and ${cShots} shots`);
+});
+
+test("Lucian's simulated damage stays under his ceiling", () => {
+  for (const build of [['Infinity Edge', 'Navori Flickerblade'], ["Guinsoo's Rageblade", 'Kraken Slayer', 'Blade of The Ruined King']]) {
+    const sim = engine.simulate({ unit: lucian(build), target: dummy(), duration: 10 });
+    const pot = potentialDamage(lucian(build), dummy(), { duration: 10, registry: engine.registry });
+    assert.ok(sim.totalDamage <= pot.singleTarget + 1e-6, `${build}: ${sim.totalDamage} over ${pot.singleTarget}`);
+  }
+});
+
+/* ────────────────────────────────────────────────────────────────── Elise */
+
+const elise = (level = 11, names = []) => engine.build({
+  champion: 'elise', level, items: names.map(itemId), config: { duration: 10 },
+});
+
+test('a four-rank ultimate is learned at level one', () => {
+  for (const champion of ['elise', 'karma', 'nidalee']) {
+    const at = (level) => engine.build({ champion, level }).ranks;
+    assert.equal(at(1).r, 1, `${champion} starts with the ultimate`);
+    assert.equal(at(6).r, 2);
+    assert.equal(at(18).r, 4);
+    // The ultimate at one is free: the level's point still goes to a basic.
+    assert.equal(at(1).q + at(1).w + at(1).e, 1);
+    assert.deepEqual(at(18), { q: 5, w: 5, e: 5, r: 4 });
+  }
+  assert.equal(engine.build({ champion: 'annie', level: 1 }).ranks.r, 0, 'a three-rank ultimate still waits for six');
+});
+
+test('Elise casts both forms: each Q lands Neurotoxin and Venomous Bite, and W lands', () => {
+  const sim = engine.simulate({ unit: elise(11, ['Morellonomicon']), target: dummy(), duration: 10 });
+  const qs = sim.events.filter((e) => e.kind === 'ability' && e.slot === 'q').length;
+  assert.ok(qs >= 1);
+  for (const re of [/^Q Neurotoxin$/, /^Q Venomous Bite$/, /^W Volatile Spiderling$/]) {
+    assert.ok((rows(sim, re)[0]?.damage ?? 0) > 0, `${re} dealt nothing in the simulation`);
+  }
+  const pot = potentialDamage(elise(11, ['Morellonomicon']), dummy(), { duration: 10, registry: engine.registry });
+  for (const re of [/^Q Neurotoxin$/, /^Q Venomous Bite$/, /^W Volatile Spiderling$/]) {
+    assert.ok((rows(pot, re).reduce((n, r) => n + r.singleTarget, 0)) > 0, `${re} missing from the ceiling`);
+  }
+});
+
+test("Neurotoxin carries its flat damage, not only the percentage", () => {
+  const unit = elise(11);
+  const target = engine.target({ health: 2000, armor: 0, magicResist: 0 });
+  const flat = unit.abilityDataValueDamage('q', 'BaseDamage', { target });
+  assert.equal(flat, unit.atRank(unit.spell('q').dataValues.BaseDamage, 'q'));
+  const sim = engine.simulate({ unit: elise(11), target: engine.target({ health: 2000, armor: 0, magicResist: 0, immortal: true }), duration: 1, rotation: ['q'], useAutoAttacks: false });
+  const neuro = rows(sim, /^Q Neurotoxin$/)[0].damage;
+  assert.ok(Math.abs(neuro - (flat + unit.abilityDamage('q', 'HumanPercentHealth', { target }))) < 1, `${neuro}`);
+});
+
+test('Venomous Bite grows with missing health, from a hand-entered percentage verify reports', () => {
+  assert.ok(engine.registry.dataGaps.some((g) => g.champion === 'elise' && g.key === 'TargetMissingHPDamage'));
+  const unit = elise(11);
+  const full = engine.target({ health: 2000, armor: 0, magicResist: 0 });
+  const hurt = engine.target({ health: 2000, armor: 0, magicResist: 0 });
+  hurt.takeDamage(1000, 0);
+  const at = (t) => unit.abilityDamage('q', 'MissingHPDamage', { target: t, percentOf: 'missingHealth' });
+  assert.equal(at(full), 0);
+  // 8% of the missing 1,000, plus 3% per 100 ability power.
+  const ap = unit.stats.totalOf('abilityPower');
+  assert.ok(Math.abs(at(hurt) - 1000 * (0.08 + 0.03 * ap / 100)) < 0.5, `${at(hurt)}`);
+});
+
+test("Spider Queen's bonus damage lands on every attack, at the ultimate's rank", () => {
+  const sim = engine.simulate({ unit: elise(11), target: dummy(), duration: 10, rotation: [] });
+  assert.equal(rows(sim, /Spider Queen/)[0]?.hits, sim.attacks);
+  const low = engine.build({ champion: 'elise', level: 3 }).abilityDamage('r', 'PassiveTotalDamage', { target: null });
+  const high = engine.build({ champion: 'elise', level: 18 }).abilityDamage('r', 'PassiveTotalDamage', { target: null });
+  assert.ok(low > 0 && high > low, `${low} at 3, ${high} at 18`);
+});
+
+test("Elise's simulated damage stays under her ceiling", () => {
+  for (const [level, build] of [[3, []], [11, ['Morellonomicon', "Liandry's Torment"]], [18, ["Nashor's Tooth", "Rabadon's Deathcap"]]]) {
+    const sim = engine.simulate({ unit: elise(level, build), target: dummy(), duration: 10 });
+    const pot = potentialDamage(elise(level, build), dummy(), { duration: 10, registry: engine.registry });
+    assert.ok(sim.totalDamage <= pot.singleTarget + 1e-6, `level ${level}: ${sim.totalDamage} over ${pot.singleTarget}`);
+  }
+});

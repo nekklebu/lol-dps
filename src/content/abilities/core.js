@@ -21,6 +21,14 @@ import { defineAbilities, damage } from '../schema.js';
  *   everyNthAttack    fires on every Nth basic attack
  *   onHitWhileActive  fires on every basic attack while the ability is up
  *   empowersNextAttack  bonus damage folded into the next basic attack
+ *   armedByCasts      fires on the first attack after any ability cast, once
+ *                     per cast and not stacking: `{ expiresFrom, weave }`
+ *                     names the passive's data value for how long it waits,
+ *                     and `weave` holds the next cast until it is spent
+ *   resetsAttack      cast even though it deals nothing, and the next basic
+ *                     attack may follow the cast at once
+ *   refundedBy        `{ slot, dataValue }`: each time that attack-driven slot
+ *                     lands, this slot's cooldown drops by the data value
  *   propagatesOnHit   the damage is a true *on-hit effect*, so Runaan's bolts
  *                     carry it to their own targets the way they carry
  *                     Nashor's. Required on every attack-driven ability and
@@ -181,12 +189,38 @@ add({
   champion: 'lucian',
   abilities: {
     p: {
-      /** Lightslinger: every other attack fires a second, weaker shot. */
-      hits: [{ calc: 'TotalDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
-      everyNthAttack: 2,
+      /*
+       * Lightslinger: "Whenever Lucian uses an ability, his next attack becomes
+       * a double-shot." This was modelled as every other attack, which is a
+       * different champion -- it overpaid him at high attack speed with few
+       * casts and underpaid the ability weaving his kit is built on. The shot
+       * crits for its own `CritDamage` (175% plus bonus critical damage).
+       *
+       * Vigilance, the bonus magic damage after an ally's heal or shield or a
+       * nearby immobilise, is not modelled: it depends on allies.
+       */
+      hits: [{
+        calc: 'TotalDamage', type: 'physical', canCrit: true, critCalc: 'CritDamage', appliesOnHit: true,
+      }],
+      armedByCasts: { expiresFrom: 'PassiveDuration', weave: true },
+      // An attack modifier: Runaan's bolts do not carry the second shot.
+      propagatesOnHit: false,
     },
     q: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
     w: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
+    /*
+     * Relentless Pursuit deals nothing, and so was never cast -- losing the
+     * attack reset, the double-shot it arms and the loop that powers both:
+     * every Lightslinger shot that hits a champion takes `CDRefundChampion`
+     * seconds off its cooldown.
+     */
+    e: { hits: [], resetsAttack: true, refundedBy: { slot: 'p', dataValue: 'CDRefundChampion' } },
+    /*
+     * The Culling fires 22 shots that cannot crit; crit chance adds shots
+     * instead, 22 x (1 + crit chance x (crit damage - 1)) in `TotalNumShots`.
+     * Letting each shot crit is the same expectation. Its three second channel
+     * is charged in `content/cast-times.js`.
+     */
     r: { hits: [{ calc: 'DamagePerBullet', type: 'physical', instances: 22, canCrit: true }] },
   },
 });
