@@ -684,3 +684,29 @@ test("Elise's simulated damage stays under her ceiling", () => {
     assert.ok(sim.totalDamage <= pot.singleTarget + 1e-6, `level ${level}: ${sim.totalDamage} over ${pot.singleTarget}`);
   }
 });
+
+/* ─────────────────────────────────────────────────────────── Horizon Focus */
+
+test('an ability counts as ranged only when its damage lands at range', async () => {
+  const { damagesAtRange } = await import('../src/content/ability-reach.js');
+  const ranged = (alias) => engine.dataset.champions[alias].spells
+    .filter((s) => damagesAtRange(alias, s, 600)).map((s) => s.slot).join('');
+  // Headbutt's 650 cast range is a dash: the damage lands in melee.
+  assert.equal(ranged('alistar'), '');
+  assert.equal(ranged('jax'), '', 'Leap Strike lands where Jax does');
+  assert.equal(ranged('lux'), 'qwer');
+  assert.equal(ranged('lucian'), 'wr', 'Piercing Light is 500 range; Ardent Blaze has only the placeholder range');
+  assert.ok(ranged('leesin').includes('q'), 'Sonic Wave hits at range before the dash');
+});
+
+test('Hypershot amplifies only ability damage dealt from range', () => {
+  const amp = (alias, source) => engine.build({ champion: alias, level: 18, items: [4628] })
+    .effects.find((x) => x.source === 'item:4628')
+    .amps({ source, type: 'magic', time: 0 });
+  assert.deepEqual(amp('alistar', 'W Headbutt'), [], 'a dash is not a long-range hit');
+  assert.deepEqual(amp('alistar', 'Q Pulverize'), []);
+  assert.equal(amp('lux', 'Q Light Binding').length, 1);
+  // Item and rune damage is not ability damage, however far the holder stands.
+  assert.deepEqual(amp('lux', 'Torment'), []);
+  assert.deepEqual(amp('lux', 'Auto Attack'), []);
+});

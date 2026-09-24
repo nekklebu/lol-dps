@@ -2,6 +2,7 @@ import {
   defineItem, damage, isRanged, atCeiling, conditionOn, dotWindow, spellblade, CONFIDENCE,
 } from '../schema.js';
 import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
+import { damagesAtRange } from '../ability-reach.js';
 
 /**
  * Item behaviour specs.
@@ -328,26 +329,27 @@ add({
   requires: ['DamageAmp', 'SnipeRange'],
   assertText: ['Hypershot', 'Ability damage'],
   partial: true,
-  omits: ["the scope of DamageAmp: Riot's current description documents only " +
-    "the reveal and never states what the 10% applies to"],
+  omits: ["DamageAmp's scope: the current description documents only the reveal, " +
+    'so the 10% is applied to the ability damage that triggers Hypershot and nothing else'],
   build(unit, dv) {
+    /*
+     * Hypershot triggers on ability damage dealt to a champion from SnipeRange
+     * or further, and the amplifier is applied to exactly that damage.
+     *
+     * It was gated on the longest cast range anywhere in the kit and then
+     * applied to every source except basic attacks -- item and rune procs
+     * included. Alistar's Headbutt, a 650-range dash that hits in melee, was
+     * enough to give an ability power Alistar ten percent on everything.
+     * Now each ability is asked whether its damage lands at range (see
+     * `content/ability-reach.js`), and only those abilities' damage counts.
+     */
+    const ranged = new Set(['q', 'w', 'e', 'r']
+      .filter((slot) => damagesAtRange(unit.champion.alias, unit.spell(slot), dv.SnipeRange)));
     return {
-      /**
-       * Hypershot triggers on *ability* damage to a champion at SnipeRange or
-       * greater. The amplifier is therefore gated on ability damage and on the
-       * holder actually operating at that range; a melee champion cannot
-       * satisfy it with basic attacks.
-       *
-       * Note the data carries DamageAmp while the rendered description no
-       * longer mentions any damage increase, so its exact scope is unverifiable
-       * from Riot's text -- hence `partial`.
-       */
-      amps: ({ unit: u, source }) => {
-        if (!source || source === 'Auto Attack') return [];
-        const reach = Math.max(
-          u.stats.totalOf('attackRange'),
-          ...u.champion.spells.map((sp) => sp.castRange?.[0] ?? 0));
-        return reach >= dv.SnipeRange ? [dv.DamageAmp] : [];
+      amps: ({ source }) => {
+        // Ability damage is labelled by its slot; items, runes and attacks are not.
+        const m = /^([QWER]) /.exec(source ?? '');
+        return m && ranged.has(m[1].toLowerCase()) ? [dv.DamageAmp] : [];
       },
     };
   },
