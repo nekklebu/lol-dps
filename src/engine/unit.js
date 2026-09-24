@@ -246,6 +246,20 @@ export class Unit {
   }
 
   /**
+   * A spec parameter that is either a number or the name of a data value on
+   * the slot's spell, so a cooldown or stack count follows the patch rather
+   * than being typed in. `fallback` when neither gives a usable number.
+   */
+  specNumber(slot, value, fallback) {
+    if (typeof value === 'number') return value;
+    if (typeof value === 'string') {
+      const v = this.atRank(this.spell(slot)?.dataValues?.[value], slot);
+      if (Number.isFinite(v) && v !== 0) return v;
+    }
+    return fallback;
+  }
+
+  /**
    * What a hit crits for when Riot ships its own figure, or null for the
    * attacker's usual multiplier. Lucian's Lightslinger shot crits for 175% plus
    * bonus critical damage -- `CritDamage` over `TotalDamage` in his data --
@@ -753,7 +767,35 @@ export class Unit {
 
   /** Base attack damage per auto-attack, before crit and on-hit. */
   autoAttackDamage() {
+    /*
+     * A kit whose attack is not one hit of attack damage says what it is:
+     * Graves's shotgun is `SingleBulletDamage` plus three `MultiBulletDamage`
+     * pellets, twice his attack damage at eighteen and less than it at one.
+     */
+    const from = this.#attackFrom();
+    if (from) {
+      let sum = 0;
+      for (const h of from.hits) sum += (this.evaluate('p', h.calc, { target: null }) ?? 0) * (h.instances ?? 1);
+      return sum;
+    }
     return this.stats.totalOf('attackDamage');
+  }
+
+  /**
+   * What an attack crits for: the attacker's multiplier, unless the kit ships
+   * its own (Graves's `CritDamageMult`, half the usual bonus).
+   */
+  attackCritMultiplier() {
+    const from = this.#attackFrom();
+    if (from?.critCalc) {
+      const bonus = this.evaluate('p', from.critCalc, { target: null });
+      if (Number.isFinite(bonus)) return (1 + bonus) * this.stats.critDamageMod;
+    }
+    return this.stats.critMultiplier();
+  }
+
+  #attackFrom() {
+    return this.registry?.abilitySpec(this.champion.alias, 'p')?.attackFrom ?? null;
   }
 
   /** Seconds between auto-attacks. */

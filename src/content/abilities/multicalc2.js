@@ -21,9 +21,31 @@ add('neeko', {
 });
 
 add('nidalee', {
+  /*
+   * Nidalee plays both forms every rotation, as Elise does: a javelin, then
+   * Aspect of the Cougar and the cougar's Takedown, Pounce and Swipe. The
+   * cougar abilities' damage is on the ultimate's record (`TotalTakedownDamage`
+   * and the rest, ranking with it) and was left "unclassified", so she was
+   * scored as a champion with one damaging ability. Each slot now lands its
+   * cougar counterpart as well; the cougar cooldowns are shorter than the
+   * human ones they ride, so this undercounts them rather than over.
+   *
+   * Bushwhack's trap damages only an enemy who walks onto it, which is
+   * positional, so it is left out; Takedown's bonus against Hunted and
+   * low-health targets is not modelled.
+   */
   q: {
-    hits: [{ calc: 'HumanMaximumDamage', type: 'magic' }],
+    hits: [
+      { calc: 'HumanMaximumDamage', type: 'magic', label: 'Q Javelin Toss' },
+      { calc: 'TotalTakedownDamage', from: 'r', type: 'magic', typeSource: 'inferred', label: 'Q Takedown' },
+    ],
     notes: 'Javelin Toss scales with distance flown; HumanMinimumDamage is point blank.',
+  },
+  w: {
+    hits: [{ calc: 'TotalPounceDamage', from: 'r', type: 'magic', typeSource: 'inferred', label: 'W Pounce' }],
+  },
+  e: {
+    hits: [{ calc: 'TotalSwipeDamage', from: 'r', type: 'magic', typeSource: 'inferred', label: 'E Swipe' }],
   },
 });
 

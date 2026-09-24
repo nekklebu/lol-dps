@@ -452,13 +452,27 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
     }
 
     const every = spec.everyNthAttack ?? 1;
-    const attackTimes = attackDriven
+    let attackTimes = attackDriven
       ? timings.filter((a) => every <= 1 || a.index % every === 0) : [];
+    /*
+     * A gated proc lands once per `perTargetCooldown`. Its health condition
+     * (Zed's, below half) is taken as met: the ceiling is the most the build
+     * can do, and a target does pass through it.
+     */
+    if (attackDriven && spec.procGate) {
+      const cdGate = unit.specNumber(slot, spec.procGate.perTargetCooldown, 0);
+      let ready = -Infinity;
+      attackTimes = attackTimes.filter((a) => {
+        if (a.time < ready - 1e-9) return false;
+        ready = a.time + cdGate;
+        return true;
+      });
+    }
     /*
      * Whether the slot is ever *cast*. An attack-driven slot is cast only for
      * the hits it marks as cast-driven, exactly as the simulator treats it.
      */
-    const castsHappen = !attackDriven || !!spec.entersState
+    const castsHappen = (!attackDriven && !spec.stackedByAbilities) || !!spec.entersState
       || (spec.hits ?? []).some((h) => h.onAttack === false && !h.onlyInForm);
     slots.push({
       slot, spec, spell, attackDriven, every, castOnlyTimes, attackTimes, castsHappen,
@@ -491,6 +505,16 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
    */
   const armedS = slots.find((x) => x.spec.armedByCasts && x.attackDriven);
   if (armedS) {
+    const arm = armedS.spec.armedByCasts;
+    const perArm = arm.charges ?? 1;
+    /*
+     * Charges cap as the game caps them, except where the champion weaves
+     * (Lucian): the simulation spaces those casts so none is wasted, while the
+     * ceiling's fixed cast times can stack two before an attack.
+     */
+    const cap = arm.weave ? Infinity : unit.specNumber(armedS.slot, arm.maxCharges, perArm);
+    const nth = unit.specNumber(armedS.slot, arm.everyNthCast, 1);
+    let castCount = 0;
     const walked = slots
       .filter((x) => x.spec.refundedBy?.slot === armedS.slot && x.castsHappen)
       .map((x) => ({
@@ -520,15 +544,44 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
         if (!(t <= a.time + 1e-9)) break;
         if (tFixed <= tWalk) qi += 1;
         else { w.times.push(t); w.ready = t + w.cd; }
-        armed += 1;
+        castCount += 1;
+        if (castCount % nth === 0) armed = Math.min(cap, armed + perArm);
       }
       if (armed < 1) continue;
-      armed -= 1;
-      procs.push(a);
+      // One charge an attack, or all of them at once (Mel's stacked missiles).
+      const spent = arm.consumeAll ? armed : 1;
+      armed -= spent;
+      procs.push(spent === 1 ? a : { ...a, weight: a.weight * spent });
       for (const w of walked) if (w.ready > a.time) w.ready = Math.max(a.time, w.ready - w.cut);
     }
     armedS.attackTimes = procs;
     for (const w of walked) w.s.castOnlyTimes = w.times.map((time) => ({ time, weight: 1 }));
+  }
+
+  /*
+   * A passive that bursts after enough ability hits (Vel'Koz's Organic
+   * Deconstruction): walked over every damaging cast in order, stacks lapsing
+   * after `expiresFrom`.
+   */
+  const stackS = slots.find((x) => x.spec.stackedByAbilities);
+  if (stackS) {
+    const st = stackS.spec.stackedByAbilities;
+    const count = unit.specNumber(stackS.slot, st.count, 3);
+    const lapse = unit.specNumber(stackS.slot, st.expiresFrom, Infinity);
+    const casts = slots
+      .filter((x) => x !== stackS && x.castsHappen && x.spec.hits?.length && !x.attackDriven)
+      .flatMap((x) => x.castOnlyTimes.map((c) => c.time))
+      .sort((a, b) => a - b);
+    const bursts = [];
+    let n = 0;
+    let last = -Infinity;
+    for (const t of casts) {
+      if (t - last > lapse) n = 0;
+      n += 1;
+      last = t;
+      if (n >= count) { bursts.push({ time: t, weight: 1 }); n = 0; }
+    }
+    stackS.castOnlyTimes = bursts;
   }
 
   /*
@@ -704,8 +757,9 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
     // Timed per attack for the same reason as abilities above.
     let sum = 0;
     for (const a of timings) {
-      sum += deal(unit.autoAttackDamage() * part.share, part.type, true,
-        'Auto Attack', a.time, { scale: a.weight, row: `auto:${part.type}` }) * a.weight;
+      sum += deal(unit.autoAttackDamage() * part.share, part.type, true, 'Auto Attack', a.time, {
+        scale: a.weight, row: `auto:${part.type}`, critMultiplier: unit.attackCritMultiplier(),
+      }) * a.weight;
     }
     if (!(sum > 0)) continue;
     singleTarget += sum;
@@ -753,7 +807,7 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
       }
     }
     // A double shot is an attack of its own to on-hit and to attack counters.
-    if (s.dealt && s.spec.armedByCasts && (s.spec.hits ?? []).some((h) => h.appliesOnHit)) {
+    if (s.dealt && s.spec.armedByCasts?.extraShot && (s.spec.hits ?? []).some((h) => h.appliesOnHit)) {
       for (const a of s.attackTimes) events.push({ kind: 'shot', time: a.time, weight: a.weight });
     }
   }

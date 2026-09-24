@@ -46,10 +46,13 @@ add('aatrox', {
 
 add('akali', {
   p: {
-    hits: [{ calc: 'Damage', type: 'magic', typeSource: 'inferred', appliesOnHit: true }],
-    empowersNextAttack: true,
-    notes: "Assassin's Mark: damaging a champion with a spell creates a ring; " +
-           'leaving it empowers the next attack with bonus range and damage.',
+    hits: [{ calc: 'Damage', type: 'magic', typeSource: 'inferred' }],
+    /*
+     * Assassin's Mark: a damaging spell draws a ring; leaving it empowers the
+     * next attack. Stepping out takes a moment the model does not charge.
+     */
+    armedByCasts: {},
+    propagatesOnHit: false,
   },
 });
 
@@ -64,12 +67,13 @@ add('akshan', {
 
 add('ambessa', {
   p: {
-    hits: [{
-      calc: 'Calc_OnHit_Damage_Flat', type: 'physical', typeSource: 'inferred',
-      appliesOnHit: true,
-    }],
-    empowersNextAttack: true,
-    notes: "Drakehound's Step: dashing after a cast empowers the next attack.",
+    hits: [{ calc: 'Calc_OnHit_Damage_Flat', type: 'physical', typeSource: 'inferred' }],
+    /*
+     * Drakehound's Step: each cast's dash empowers an attack, stacking up to
+     * Attack_Buff_Max_Stacks and lasting Attack_Buff_Duration.
+     */
+    armedByCasts: { expiresFrom: 'Attack_Buff_Duration', maxCharges: 'Attack_Buff_Max_Stacks' },
+    propagatesOnHit: false,
   },
 });
 
@@ -111,22 +115,32 @@ add('fiora', {
 
 add('graves', {
   p: {
-    /**
-     * New Destiny fires four bullets per attack, and they cannot pass through
-     * units, so against a single close target all four land.
+    /*
+     * New Destiny: every attack fires four bullets. Against one target the
+     * first deals SingleBulletDamage and each of the other three
+     * MultiBulletDamage, a third of it -- twice his attack damage at eighteen.
+     * This is his attack, so it replaces the attack's damage rather than adding
+     * to it; crits use his own CritDamageMult. It was declared as four full
+     * bullets on nothing that fires, so the simulation used a plain attack.
      */
-    hits: [{
-      calc: 'SingleBulletDamage', type: 'physical', typeSource: 'inferred',
-      canCrit: true, instances: 4,
-    }],
-    notes: 'MultiBulletDamage is the tooltip aggregate of the same four pellets.',
+    hits: [],
+    attackFrom: {
+      hits: [{ calc: 'SingleBulletDamage' }, { calc: 'MultiBulletDamage', instances: 3 }],
+      critCalc: 'CritDamageMult',
+    },
+    notes: 'The reload between shells is not modelled: its timing is not in the data.',
   },
 });
 
 add('hwei', {
   p: {
     hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated' }],
-    notes: 'Signature detonates after a second damaging spell on the same target.',
+    /*
+     * "Hitting an enemy with a second damaging spell completes his signature":
+     * a burst every two damaging casts within Duration. It had no trigger, so
+     * the simulation never landed it.
+     */
+    stackedByAbilities: { count: 2, expiresFrom: 'Duration' },
   },
 });
 
@@ -247,26 +261,36 @@ add('elise', {
 
 add('lux', {
   p: {
-    hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated', appliesOnHit: true }],
-    empowersNextAttack: true,
-    notes: 'Illumination: spells charge the target; the next attack ignites it.',
+    hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated' }],
+    /*
+     * Illumination: a damaging spell charges the target for DebuffDuration and
+     * her next attack ignites it. Declared as `empowersNextAttack`, which the
+     * simulation only reads on abilities it casts, so it never landed there.
+     */
+    armedByCasts: { expiresFrom: 'DebuffDuration' },
+    propagatesOnHit: false,
   },
 });
 
 add('mel', {
   p: {
     hits: [{ calc: 'PassiveBonusMissileDamage', type: 'magic', typeSource: 'inferred', instances: 3 }],
-    empowersNextAttack: true,
-    notes: 'Searing Brilliance grants three bonus projectiles per ability cast, ' +
-           'up to nine; three is one ability worth.',
+    /*
+     * Searing Brilliance: each cast adds three missiles to her next attack, up
+     * to nine (MaxPassiveBonusMissiles, three casts), fired together.
+     */
+    armedByCasts: { expiresFrom: 'BonusAttackDuration', maxCharges: 3, consumeAll: true },
+    propagatesOnHit: false,
   },
 });
 
 add('nautilus', {
   p: {
     hits: [{ calc: 'BonusDamage', type: 'physical', typeSource: 'stated' }],
-    notes: 'Staggering Blow applies to the first attack against each target, so ' +
-           'it lands once per engagement rather than on a cadence.',
+    // Staggering Blow: the first attack on an enemy, again after PerTargetCD on that enemy.
+    everyNthAttack: 1,
+    procGate: { perTargetCooldown: 'PerTargetCD' },
+    propagatesOnHit: false,
   },
 });
 
@@ -291,8 +315,10 @@ add('poppy', {
 add('qiyana', {
   p: {
     hits: [{ calc: 'FinalDamage', type: 'magic', typeSource: 'inferred' }],
-    notes: 'Royal Privilege applies once per enemy, on the first attack or ' +
-           'ability against them.',
+    // Royal Privilege: once per enemy. Taken on the first attack; an ability may open instead.
+    everyNthAttack: 1,
+    procGate: { perTargetCooldown: Infinity },
+    propagatesOnHit: false,
   },
 });
 
@@ -425,9 +451,10 @@ add('skarner', {
 
 add('sona', {
   p: {
-    hits: [{ calc: 'PowerChordDamage', type: 'magic', typeSource: 'stated', appliesOnHit: true }],
-    empowersNextAttack: true,
-    notes: 'Power Chord arms after a number of spell casts, not on an attack cadence.',
+    hits: [{ calc: 'PowerChordDamage', type: 'magic', typeSource: 'stated' }],
+    // Power Chord arms her next attack on every PowerChordPassiveCountMax-th cast.
+    armedByCasts: { everyNthCast: 'PowerChordPassiveCountMax' },
+    propagatesOnHit: false,
   },
 });
 
@@ -444,9 +471,13 @@ add('sylas', {
 
 add('taric', {
   p: {
-    hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated', appliesOnHit: true }],
-    instances: 2,
-    notes: 'Bravado empowers the next two attacks after a spellcast.',
+    hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated' }],
+    /*
+     * Bravado: a spellcast empowers the next two attacks for Duration. The
+     * `instances: 2` this carried sat on the spec, where nothing reads it.
+     */
+    armedByCasts: { expiresFrom: 'Duration', charges: 2, maxCharges: 2 },
+    propagatesOnHit: false,
   },
 });
 
@@ -478,8 +509,12 @@ add('urgot', {
 add('velkoz', {
   p: {
     hits: [{ calc: 'TotalDamage', type: 'true', typeSource: 'stated' }],
-    everyNthAttack: 3,
-    notes: 'Organic Deconstruction bursts at three stacks, which abilities also apply.',
+    /*
+     * "Vel'Koz's abilities apply Organic Deconstruction ... If 3 stacks are
+     * accumulated": the stacks come from abilities. It was counted off every
+     * third attack, which an ability power Vel'Koz rarely reaches.
+     */
+    stackedByAbilities: { count: 'MaxStacks', expiresFrom: 'Duration' },
   },
 });
 
@@ -491,8 +526,10 @@ add('zed', {
      * declared here.
      */
     hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated' }],
-    notes: 'Contempt for the Weak applies only below a health threshold and has ' +
-           'a per-target cooldown, so it is not a per-attack effect.',
+    // Contempt for the Weak: an attack on an enemy below the threshold, once per PerUnitCD each.
+    everyNthAttack: 1,
+    procGate: { perTargetCooldown: 'PerUnitCD', belowHealth: 'CurrentHealthThreshold' },
+    propagatesOnHit: false,
   },
 });
 

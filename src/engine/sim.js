@@ -102,6 +102,10 @@ export class Simulation {
      * hydra's Cleave is ungated and the Crescent beside it is not.
      */
     const procReady = new Map();
+    /** When each gated attack proc may fire again on the current enemy (Staggering Blow). */
+    const gateReady = new Map();
+    /** Ability stacks toward a burst on the current enemy (Organic Deconstruction). */
+    const abilityStacks = { n: 0, last: -Infinity };
     const procIsReady = (d, fallback, at) => {
       const icd = d.internalCooldown ?? 0;
       if (!(icd > 0)) return true;
@@ -140,6 +144,9 @@ export class Simulation {
       }
       if (target.kills > killsBefore) {
         for (const e of unit.effects) e.onKill?.({ unit, target, time });
+        // Per-enemy cooldowns and stacks belong to the enemy that died.
+        gateReady.clear();
+        abilityStacks.n = 0;
       }
       return credited;
     };
@@ -200,24 +207,42 @@ export class Simulation {
     }
 
     /*
-     * A proc armed by casting rather than counted off attacks: Lucian's
+     * A proc armed by casting rather than counted off attacks. Lucian's
      * Lightslinger turns the first attack after any ability into a double
-     * shot. One charge, not stacking, waiting `expiresFrom` seconds.
+     * shot; Taric's Bravado empowers the next two; Sona's Power Chord arms on
+     * every third cast; Mel's casts stack missiles her next attack fires all
+     * at once. Each arming adds `charges`, up to `maxCharges`, spent one an
+     * attack or all together (`consumeAll`), and waits `expiresFrom` seconds.
+     * Numbers or data value names, read from the armed slot's spell.
      */
     const armedSlot = Object.keys(abilitySpecs)
       .find((slot) => abilitySpecs[slot]?.armedByCasts && unit.isLearned(slot));
     const arming = armedSlot ? abilitySpecs[armedSlot].armedByCasts : null;
-    const armedFor = arming
-      ? unit.atRank(unit.spell(armedSlot)?.dataValues?.[arming.expiresFrom], armedSlot) || Infinity
-      : 0;
-    /** The armed charge is live until this time. */
+    const armedFor = arming ? unit.specNumber(armedSlot, arming.expiresFrom, Infinity) : 0;
+    const armCharges = arming?.charges ?? 1;
+    const armMax = arming ? unit.specNumber(armedSlot, arming.maxCharges, armCharges) : 0;
+    const armEvery = arming ? unit.specNumber(armedSlot, arming.everyNthCast, 1) : 1;
+    /** The armed charges, live until `armedUntil`, and casts counted toward the next. */
     let armedUntil = -Infinity;
+    let armedCharges = 0;
+    let armCasts = 0;
+    const armedLive = () => armedCharges > 0 && armedUntil >= time;
     /*
      * Weaving: a player does not cast into a charge they have not spent, since
      * the second cast would arm nothing. Without attacks there is nothing to
      * spend it on, so nothing is held.
      */
-    const holdForWeave = () => !!arming?.weave && this.useAutoAttacks && armedUntil >= time;
+    const holdForWeave = () => !!arming?.weave && this.useAutoAttacks && armedLive();
+
+    /*
+     * A passive that bursts after enough ability hits on one enemy (Vel'Koz's
+     * Organic Deconstruction at three), stacks lapsing after `expiresFrom`.
+     */
+    const stackSlot = Object.keys(abilitySpecs)
+      .find((slot) => abilitySpecs[slot]?.stackedByAbilities && unit.isLearned(slot));
+    const stacking = stackSlot ? abilitySpecs[stackSlot].stackedByAbilities : null;
+    const stackCount = stacking ? unit.specNumber(stackSlot, stacking.count, 3) : 0;
+    const stackFor = stacking ? unit.specNumber(stackSlot, stacking.expiresFrom, Infinity) : 0;
 
     /** Attack-triggered ability procs (Vayne W, Jax R, Yi passive, Headshot, Lightslinger). */
     const attackTriggers = [];
@@ -241,7 +266,7 @@ export class Simulation {
            * twice.
            */
           const onHit = every === 1 && !!spec.propagatesOnHit;
-          attackTriggers.push({ slot, hit, every, onHit, armed: !!spec.armedByCasts });
+          attackTriggers.push({ slot, hit, every, onHit, armed: !!spec.armedByCasts, gate: spec.procGate ?? null });
         }
       }
     }
@@ -407,6 +432,26 @@ export class Simulation {
       // Stacking effects that count damaging casts (Spear of Shojin) read this.
       if (dealtThisCast) unit.state.abilityCastTimes.push(time);
 
+      if (dealtThisCast && stacking) {
+        if (time - abilityStacks.last > stackFor) abilityStacks.n = 0;
+        abilityStacks.n += 1;
+        abilityStacks.last = time;
+        if (abilityStacks.n >= stackCount) {
+          abilityStacks.n = 0;
+          const pSpell = unit.spell(stackSlot);
+          for (const hit of abilitySpecs[stackSlot].hits ?? []) {
+            const value = hitValue(stackSlot, hit);
+            if (!(value > 0)) continue;
+            for (const part of unit.hitParts(stackSlot, hit)) {
+              deal({
+                amount: value * part.share, type: part.type, canCrit: hit.canCrit,
+                source: hit.label ?? `${stackSlot.toUpperCase()} ${pSpell?.name ?? ''}`.trim(),
+              });
+            }
+          }
+        }
+      }
+
       /*
        * Effects that trigger on an ability damaging a champion -- Luden's Echo,
        * Liandry's burn, Malignance, Stormsurge's Squall, Arcane Comet, Scorch.
@@ -436,8 +481,15 @@ export class Simulation {
       }
       // An attack reset: the next attack may follow the cast straight away.
       if (spec.resetsAttack) nextAttack = Math.max(time, busyUntil);
-      // Any cast arms the charge, which waits from the moment the cast ends.
-      if (arming) armedUntil = Math.max(time, busyUntil) + armedFor;
+      // A cast arms the charge (every Nth cast, for some), waiting from the moment it ends.
+      if (arming) {
+        if (armedUntil < time) armedCharges = 0;
+        armCasts += 1;
+        if (armCasts % armEvery === 0) {
+          armedCharges = Math.min(armMax, armedCharges + armCharges);
+          armedUntil = Math.max(time, busyUntil) + armedFor;
+        }
+      }
 
       // `slot` matters: Sheen arms on any cast, but Fiendhunter's Opening
       // Barrage arms only on the ultimate.
@@ -547,23 +599,38 @@ export class Simulation {
           type: part.type,
           source: label,
           canCrit: true,
+          critMultiplier: unit.attackCritMultiplier(),
         });
       }
       const multiplier = onHitMultiplier();
       applyOnHit(multiplier);
 
       // Attack-triggered ability procs.
-      const armedNow = armedUntil >= time;
+      const armedNow = armedLive();
+      // One charge an attack, or all of them at once (Mel's stacked missiles).
+      const armedShots = armedNow ? (arming.consumeAll ? armedCharges : 1) : 0;
       let armedFired = false;
       let armedOnHit = false;
+      const gatesFired = new Set();
       for (const t of attackTriggers) {
         if (t.armed ? !armedNow : attackIndex % t.every !== 0) continue;
         // A timed buff's on-hit lands only while the buff is up.
         if (!hitLive(t.hit, true)) continue;
+        /*
+         * A gated proc: once per `perTargetCooldown` on this enemy (Nautilus's
+         * Staggering Blow), and only below `belowHealth` of its health (Zed's
+         * Contempt for the Weak).
+         */
+        if (t.gate) {
+          if (time < (gateReady.get(t.slot) ?? -Infinity) - 1e-9) continue;
+          const below = unit.specNumber(t.slot, t.gate.belowHealth, null);
+          if (below !== null && !(target.maxHealth > 0 && target.currentHealth / target.maxHealth < below)) continue;
+          gatesFired.add(t.slot);
+        }
         const value = hitValue(t.slot, t.hit);
         if (value === null) continue;
         const spell = unit.spell(t.slot);
-        const repeats = t.onHit ? multiplier : 1;
+        const repeats = t.armed ? armedShots : (t.onHit ? multiplier : 1);
         const critMultiplier = unit.critMultiplierOf(t.slot, t.hit) ?? undefined;
         for (let i = 0; i < repeats; i++) {
           for (const part of unit.hitParts(t.slot, t.hit)) {
@@ -581,8 +648,13 @@ export class Simulation {
           armedOnHit ||= !!t.hit.appliesOnHit;
         }
       }
+      for (const slot of gatesFired) {
+        const spec = abilitySpecs[slot];
+        gateReady.set(slot, time + unit.specNumber(slot, spec.procGate.perTargetCooldown, 0));
+      }
       if (armedFired) {
-        armedUntil = -Infinity;
+        armedCharges -= armedShots;
+        if (armedCharges <= 0) armedUntil = -Infinity;
         refundFrom(armedSlot);
         /*
          * The second shot is an attack of its own to anything that counts
@@ -590,7 +662,7 @@ export class Simulation {
          * its own on-hit. It declared `appliesOnHit` and never applied it,
          * because attack triggers had no call to make.
          */
-        if (armedOnHit) {
+        if (armedOnHit && arming.extraShot) {
           attackIndex += 1;
           applyOnHit(onHitMultiplier());
         }

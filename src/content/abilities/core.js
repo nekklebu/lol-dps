@@ -21,10 +21,18 @@ import { defineAbilities, damage } from '../schema.js';
  *   everyNthAttack    fires on every Nth basic attack
  *   onHitWhileActive  fires on every basic attack while the ability is up
  *   empowersNextAttack  bonus damage folded into the next basic attack
- *   armedByCasts      fires on the first attack after any ability cast, once
- *                     per cast and not stacking: `{ expiresFrom, weave }`
- *                     names the passive's data value for how long it waits,
- *                     and `weave` holds the next cast until it is spent
+ *   armedByCasts      fires on an attack after an ability cast: `{ expiresFrom,
+ *                     charges, maxCharges, everyNthCast, consumeAll, weave,
+ *                     extraShot }`. Each arming (every Nth cast) adds charges
+ *                     up to the cap, spent one an attack or all at once;
+ *                     `weave` holds the next cast until they are spent, and
+ *                     `extraShot` makes the proc an attack of its own
+ *   procGate          `{ perTargetCooldown, belowHealth }` on an attack-driven
+ *                     proc: once per cooldown on each enemy, and only below
+ *                     that share of its health
+ *   stackedByAbilities  `{ count, expiresFrom }`: bursts after that many
+ *                     damaging casts on one enemy
+ *   (every numeric parameter above may name a data value on the slot's spell)
  *   resetsAttack      cast even though it deals nothing, and the next basic
  *                     attack may follow the cast at once
  *   refundedBy        `{ slot, dataValue }`: each time that attack-driven slot
@@ -202,7 +210,8 @@ add({
       hits: [{
         calc: 'TotalDamage', type: 'physical', canCrit: true, critCalc: 'CritDamage', appliesOnHit: true,
       }],
-      armedByCasts: { expiresFrom: 'PassiveDuration', weave: true },
+      // `extraShot`: the second shot is an attack of its own to on-hit and attack counters.
+      armedByCasts: { expiresFrom: 'PassiveDuration', weave: true, extraShot: true },
       // An attack modifier: Runaan's bolts do not carry the second shot.
       propagatesOnHit: false,
     },

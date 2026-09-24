@@ -226,6 +226,29 @@ const procOnDamage = (id, name, calcName, cooldownKey, type, source) => add({
 procOnDamage(3145, 'Hextech Alternator', 'DamageAmount', 'Cooldown', 'magic', 'Revved');
 procOnDamage(3144, "Scout's Slingshot", 'DamageAmount', 'Cooldown', 'magic', 'Bullseye');
 
+add({
+  id: 3871,
+  name: "Zaz'Zak's Realmspike",
+  assertText: ['Ability damage', 'magic damage'],
+  build() {
+    return {
+      /*
+       * Void Explosion: "Dealing Ability damage to a champion causes an
+       * explosion that deals magic damage", on the item's ten second
+       * `Cooldown`. It sat in the support-item stubs as "ally-facing" and
+       * contributed nothing, though the damage is Riot's own `TooltipDamage`.
+       */
+      onAbilityHit: ({ unit: u, target }) => {
+        const v = u.itemDamage(3871, 'TooltipDamage', { target });
+        return v > 0 ? [damage({
+          amount: v, type: 'magic', source: 'Void Explosion',
+          internalCooldown: u.itemDamage(3871, 'Cooldown') || 10,
+        })] : [];
+      },
+    };
+  },
+});
+
 /* ══════════════════════════════════════════════════════ stat conversions */
 
 add({

@@ -252,7 +252,7 @@ for (const [id, name] of [
 ]) utility(id, name, 'Jungle pet: smite companion, no champion damage contribution.');
 
 for (const [id, name] of [
-  [3869, 'Celestial Opposition'], [3870, 'Dream Maker'], [3871, "Zaz'Zak's Realmspike"],
+  [3869, 'Celestial Opposition'], [3870, 'Dream Maker'],
   [3876, 'Solstice Sleigh'], [3877, 'Bloodsong'],
 ]) utility(id, name, 'Support quest item: ally-facing effects.');
 

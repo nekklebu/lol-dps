@@ -797,3 +797,82 @@ test("Final Chapter lands all of its waves on one target", () => {
   assert.ok(all > one * 1.5, `${all} for the waves, ${one} for one`);
   assert.equal(engine.registry.abilitySpec('yuumi', 'r').hits[0].calc, 'TotalSingleTargetDamage');
 });
+
+/* ────────────────────────────────────────────── passives the sim never cast */
+
+const passiveHits = (champion, opts = {}) => {
+  const sim = engine.simulate({
+    unit: engine.build({ champion, level: 18, items: opts.items ?? [] }),
+    target: opts.target ?? dummy(), duration: opts.duration ?? 10,
+    rotation: opts.rotation, useAutoAttacks: opts.autos ?? true,
+  });
+  return { sim, hits: rows(sim, /^P /).reduce((n, r) => n + r.hits, 0) };
+};
+
+test('a passive armed by casts lands in the simulation', () => {
+  // Declared as empowersNextAttack, which the simulation never read on a passive.
+  for (const champion of ['lux', 'akali', 'sona', 'taric', 'ambessa', 'mel']) {
+    assert.ok(passiveHits(champion).hits > 0, `${champion}'s passive never fired`);
+  }
+  assert.equal(passiveHits('lux', { rotation: [] }).hits, 0, 'nothing cast, nothing armed');
+});
+
+test("Bravado empowers two attacks a cast, and Power Chord arms on every third cast", () => {
+  const taric = passiveHits('taric', { rotation: ['e'], duration: 3 });
+  const casts = taric.sim.events.filter((e) => e.kind === 'ability').length;
+  assert.equal(casts, 1);
+  assert.equal(taric.hits, Math.min(2, taric.sim.attacks), `${taric.hits} empowered attacks from one cast`);
+
+  const sona = passiveHits('sona', { duration: 10 });
+  const sonaCasts = sona.sim.events.filter((e) => e.kind === 'ability').length;
+  assert.ok(sona.hits <= Math.floor(sonaCasts / 3), `${sona.hits} chords from ${sonaCasts} casts`);
+});
+
+test('a gated attack proc respects its per-enemy cooldown and health threshold', () => {
+  // Staggering Blow: once per six seconds on one enemy.
+  const naut = passiveHits('nautilus', { rotation: [], duration: 10 });
+  assert.equal(naut.hits, 2, `${naut.hits} procs in ten seconds`);
+  // Contempt for the Weak never fires on an enemy that stays above half health.
+  assert.equal(passiveHits('zed', { rotation: [], items: [itemId('Infinity Edge')] }).hits, 0);
+  const falling = engine.target({ health: 1000, armor: 100, magicResist: 80, respawn: true });
+  assert.ok(passiveHits('zed', { rotation: [], items: [itemId('Infinity Edge')], target: falling }).hits > 0);
+});
+
+test("Organic Deconstruction stacks from abilities, not attacks", () => {
+  assert.ok(passiveHits('velkoz', { autos: false }).hits > 0, 'bursts with no attacks at all');
+  assert.equal(passiveHits('velkoz', { rotation: [] }).hits, 0, 'attacks alone do not stack it');
+});
+
+test("Graves's attack is his shotgun: one full bullet and three at a third", () => {
+  for (const level of [1, 18]) {
+    const unit = engine.build({ champion: 'graves', level });
+    const single = unit.evaluate('p', 'SingleBulletDamage', { target: null });
+    const multi = unit.evaluate('p', 'MultiBulletDamage', { target: null });
+    assert.ok(Math.abs(unit.autoAttackDamage() - (single + 3 * multi)) < 1e-6);
+  }
+  const eighteen = engine.build({ champion: 'graves', level: 18 });
+  assert.ok(Math.abs(eighteen.autoAttackDamage() / eighteen.stats.totalOf('attackDamage') - 2) < 0.01, 'twice his attack damage at eighteen');
+  // Crits add half the usual bonus.
+  const ie = engine.build({ champion: 'graves', level: 18, items: [itemId('Infinity Edge')] });
+  assert.ok(Math.abs(ie.attackCritMultiplier() - (1 + 0.5 * (ie.stats.critMultiplier() - 1))) < 1e-6);
+  // Everyone else's attack is untouched.
+  const cait = engine.build({ champion: 'caitlyn', level: 18 });
+  assert.equal(cait.autoAttackDamage(), cait.stats.totalOf('attackDamage'));
+  assert.equal(cait.attackCritMultiplier(), cait.stats.critMultiplier());
+});
+
+test('Nidalee lands her cougar abilities beside her human ones', () => {
+  const sim = engine.simulate({ unit: engine.build({ champion: 'nidalee', level: 11 }), target: dummy(), duration: 10 });
+  for (const re of [/^Q Javelin Toss$/, /^Q Takedown$/, /^W Pounce$/, /^E Swipe$/]) {
+    assert.ok((rows(sim, re)[0]?.damage ?? 0) > 0, `${re} dealt nothing`);
+  }
+});
+
+test("Zaz'Zak's Realmspike explodes on ability damage, on its cooldown", () => {
+  const lux = engine.build({ champion: 'lux', level: 18, items: [itemId("Zaz'Zak's Realmspike")] });
+  const sim = engine.simulate({ unit: lux, target: dummy(), duration: 25 });
+  const hits = rows(sim, /Void Explosion/)[0]?.hits ?? 0;
+  assert.ok(hits >= 2 && hits <= 3, `${hits} explosions in 25 seconds on a ten second cooldown`);
+  const attacksOnly = engine.simulate({ unit: lux, target: dummy(), duration: 25, rotation: [] });
+  assert.deepEqual(rows(attacksOnly, /Void Explosion/), [], 'attacks do not set it off');
+});
