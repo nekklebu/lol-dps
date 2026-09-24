@@ -366,8 +366,9 @@ async function cmdAbility(args) {
     const rows = new Map();
     for (const c of spell.damageCalcs) rows.set(c.name, { name: c.name, type: c.type, kind: 'calc' });
     for (const h of spec?.hits ?? []) {
-      if (h.dataValue) rows.set(h.dataValue, { name: h.dataValue, type: h.type, kind: 'value' });
-      else if (h.calc && !rows.has(h.calc)) rows.set(h.calc, { name: h.calc, type: h.type, kind: 'calc' });
+      // `from`: a hit Riot files under another slot's spell (Elise's passive, on her R).
+      if (h.dataValue) rows.set(h.dataValue, { name: h.dataValue, type: h.type, kind: 'value', from: h.from });
+      else if (h.calc && !rows.has(h.calc)) rows.set(h.calc, { name: h.calc, type: h.type, kind: 'calc', from: h.from });
     }
     for (const row of rows.values()) {
       const type = row.type ?? '?';
@@ -377,8 +378,8 @@ async function cmdAbility(args) {
         const u = engine.build({ champion: alias, level, ranks: { ...unit.ranks, [slot]: r } });
         const target = engine.target({ health: 2000 });
         const v = row.kind === 'value'
-          ? u.abilityDataValueDamage(slot, row.name, { target })
-          : u.abilityDamage(slot, row.name, { target });
+          ? u.abilityDataValueDamage(row.from ?? slot, row.name, { target })
+          : u.abilityDamage(row.from ?? slot, row.name, { target });
         perRank.push(v === null || v === undefined ? '-' : fmt(v, 0));
       }
       const label = row.kind === 'value' ? `${row.name} *` : row.name;

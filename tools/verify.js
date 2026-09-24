@@ -131,6 +131,11 @@ export async function verify(patch) {
   }
 
   /* 5. hand-entered values */
+  for (const gap of registry.dataGaps ?? []) {
+    report.manualValues.push({
+      item: `${gap.champion}.${gap.slot}`, key: gap.key, reason: `${gap.reason} (${gap.source})`,
+    });
+  }
   for (const spec of registry.items.values()) {
     for (const [key, info] of Object.entries(spec.manual ?? {})) {
       report.manualValues.push({ item: spec.name, key, ...info });

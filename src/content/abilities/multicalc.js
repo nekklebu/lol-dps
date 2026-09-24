@@ -430,16 +430,34 @@ add('jayce', {
 });
 
 add('elise', {
+  /*
+   * Elise is not a champion who picks a form for the fight. Each form's
+   * abilities keep their own cooldowns and Spider Form swaps in a few seconds,
+   * so every rotation is human Q and W, swap, spider Q, and her attacks are the
+   * spider's. She was scored as one form or the other -- in practice human,
+   * with Volatile Spiderling skipped by the simulation outright -- so both
+   * forms are declared here as the one kit they are.
+   *
+   * Each Q cast lands both bites: they share a six second cooldown and the
+   * swap between them costs well under that.
+   */
   q: {
-    hits: [{
-      calc: 'HumanPercentHealth', type: 'magic',
-      forms: { spider: 'MissingHPDamage' },
-    }],
-    notes: 'Neurotoxin scales on current health, Venomous Bite on missing health.',
+    hits: [
+      // "@BaseDamage@ plus @HumanPercentHealth@ current Health": the flat half was missing.
+      { dataValue: 'BaseDamage', type: 'magic', typeSource: 'stated', label: 'Q Neurotoxin' },
+      { calc: 'HumanPercentHealth', type: 'magic', label: 'Q Neurotoxin' },
+      { dataValue: 'SpiderBaseDamage', type: 'magic', typeSource: 'inferred', label: 'Q Venomous Bite' },
+      // Its percentage is hand-entered: see `content/data-gaps.js`.
+      { calc: 'MissingHPDamage', type: 'magic', percentOf: 'missingHealth', label: 'Q Venomous Bite' },
+    ],
   },
   w: {
-    /** Volatile Spiderling is human only; spider W is an attack-speed buff. */
-    hits: [{ calc: 'TotalDamage', type: 'magic', onlyInForm: 'human' }],
+    /*
+     * Volatile Spiderling. Spider W, Skittering Frenzy, is an attack speed
+     * buff whose numbers are not in the data (only the human spell's record
+     * is), so it is not modelled.
+     */
+    hits: [{ calc: 'TotalDamage', type: 'magic', label: 'W Volatile Spiderling' }],
   },
 });
 

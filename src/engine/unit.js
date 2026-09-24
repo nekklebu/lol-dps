@@ -106,7 +106,10 @@ export class Unit {
      * deal.
      */
     this.maxOrder = normalizeMaxOrder(maxOrder);
-    this.ranks = ranks ?? ENGINE_ASSUMPTIONS.ranksAtLevel(level, this.maxOrder);
+    this.ranks = ranks ?? ENGINE_ASSUMPTIONS.ranksAtLevel(level, this.maxOrder, {
+      // A four-rank ultimate is the one a champion starts with (Elise, Karma, Nidalee).
+      ultimateAtOne: this.spell('r')?.maxRank === 4,
+    });
     this.registry = registry;
     this.constants = dataset.constants ?? {};
     /**
@@ -240,6 +243,20 @@ export class Unit {
     if (!(share > 0) || hit.type === 'true') return [{ type: hit.type, share: 1 }];
     const c = Math.min(1, share);
     return [{ type: hit.type, share: 1 - c }, { type: 'true', share: c }];
+  }
+
+  /**
+   * What a hit crits for when Riot ships its own figure, or null for the
+   * attacker's usual multiplier. Lucian's Lightslinger shot crits for 175% plus
+   * bonus critical damage -- `CritDamage` over `TotalDamage` in his data --
+   * where his attacks crit for 200%, so reading the attack's multiplier
+   * overstated every critting double-shot.
+   */
+  critMultiplierOf(slot, hit) {
+    if (!hit.critCalc) return null;
+    const base = this.evaluate(hit.from ?? slot, hit.calc, { target: null });
+    const crit = this.evaluate(hit.from ?? slot, hit.critCalc, { target: null });
+    return base > 0 && crit > 0 ? (crit / base) * this.stats.critDamageMod : null;
   }
 
   /**

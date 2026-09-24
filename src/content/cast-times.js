@@ -70,6 +70,8 @@ export const CAST_TIMES = {
   nunu: { r: { base: 'ChannelDuration' } },
   fiddlesticks: { r: { base: 'ChannelTime' } },
   akshan: { r: { base: 'ChannelDuration' } },
+  // The Culling: three seconds of firing, and no attacks while it runs.
+  lucian: { r: { base: 'Duration' } },
   // 0.375 cast and a 1 second channel.
   caitlyn: { r: { base: 1.375 } },
   // 1s to begin, then four shots a static 1s apart, the last taking 0.25.

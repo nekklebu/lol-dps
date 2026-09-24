@@ -91,6 +91,9 @@ export function defineAbilities(spec) {
  * @property {string} [label]   what to call this hit in a damage breakdown,
  *   when the slot it is declared on is not what a player would call it
  * @property {boolean} [canCrit]       default false
+ * @property {string}  [critCalc]
+ *   A calculation Riot ships for this hit's critical strike. Its ratio to
+ *   `calc` is the hit's crit multiplier, instead of the attacker's.
  * @property {boolean} [appliesOnHit]  triggers on-hit effects
  * @property {number}  [onHitEffectiveness] partial on-hit, e.g. 0.5
  * @property {string}  [type]          override the auto-derived damage type

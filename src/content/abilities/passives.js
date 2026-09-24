@@ -226,9 +226,21 @@ add('kayn', {
 });
 
 add('elise', {
-  p: noDamage('Spider Form deals bonus on-hit magic damage, but every ' +
-    'calculation on this passive is hash-named in Community Dragon, so none ' +
-    'can be referenced by a spec.'),
+  p: {
+    /*
+     * Spider Queen: "Basic attacks deal bonus magic damage". The passive's own
+     * calculations are hash-named, which is why this was left out, but Riot
+     * ships the same damage by name on Spider Form as `PassiveTotalDamage`,
+     * ranking with the ultimate. Her attacks are taken as the spider's, since
+     * that is the form she attacks in.
+     *
+     * The spiderlings Spider Form summons are not modelled: how long they live
+     * and how fast they attack are not in the data.
+     */
+    hits: [{ calc: 'PassiveTotalDamage', from: 'r', type: 'magic', typeSource: 'stated' }],
+    everyNthAttack: 1,
+    propagatesOnHit: true,
+  },
 });
 
 /* ═════════════════════════════════════════════════════════ batch 2 */

@@ -1,3 +1,4 @@
+import { applyDataGaps } from './data-gaps.js';
 import { CONFIDENCE } from './schema.js';
 import { ITEM_SPECS } from './items/index.js';
 import { RUNE_SPECS, UNMODELABLE_RUNES } from './runes/index.js';
@@ -32,6 +33,8 @@ const flatten = (s = '') => s.replace(/\s+/g, ' ').trim().toLowerCase();
 export class Registry {
   constructor(dataset) {
     this.dataset = dataset;
+    /** Values Riot's data leaves out, filled by hand; `verify` lists them. */
+    this.dataGaps = applyDataGaps(dataset);
     this.items = new Map(ITEM_SPECS.map((s) => [s.id, s]));
     this.runes = new Map(RUNE_SPECS.map((s) => [s.id, s]));
     /*
@@ -263,8 +266,15 @@ export class Registry {
         ? this.dataset.champions[alias]?.passive
         : this.dataset.champions[alias]?.spells?.find((sp) => sp.slot === slot);
       const declared = ABILITY_VARIANTS[alias]?.[slot] ?? {};
+      /*
+       * A variant the spec already lands as a hit of its own is not an
+       * alternative to anything: Elise's Venomous Bite is declared beside
+       * Neurotoxin because she casts both, and offering it as Neurotoxin's
+       * alternative as well would count the higher of the two twice.
+       */
+      const ownCalcs = new Set((hand.hits ?? []).map((h) => h.calc).filter(Boolean));
       const variants = [
-        ...(champSpell?.damageCalcs?.filter((c) => c.formVariantOf) ?? []),
+        ...(champSpell?.damageCalcs?.filter((c) => c.formVariantOf && !ownCalcs.has(c.name)) ?? []),
         ...Object.entries(declared).flatMap(([base, alts]) =>
           alts.map((name) => ({ name, formVariantOf: base }))),
       ];
