@@ -55,6 +55,34 @@ const atRank = (values, rank) => {
   return f32(values[Math.max(0, Math.min(i, values.length - 1))] ?? 0);
 };
 
+/**
+ * A data value by the name a formula gives it.
+ *
+ * Riot's formulas do not always spell a name the way the spell's record does:
+ * Nasus's Fury of the Sands reads `AoeDamagePercent` from a record that holds
+ * `AOEDamagePercent`, Camille's Precision Protocol `tADRatio` from `TADRatio`.
+ * The game resolves them regardless, and an exact lookup read each as zero --
+ * Nasus's ultimate and Camille's empowered Q dealt nothing from them, and Ahri,
+ * Morgana and Maokai lost an ability power ratio. A name matched only by case
+ * is taken; a name the record does not hold at all is reported as a gap
+ * rather than passed off as zero.
+ */
+const foldedNames = new WeakMap();
+function dataValue(ctx, name) {
+  const values = ctx.dataValues ?? {};
+  if (name == null) return undefined;
+  if (name in values) return values[name];
+  let folded = foldedNames.get(values);
+  if (!folded) {
+    folded = new Map(Object.keys(values).map((k) => [k.toLowerCase(), k]));
+    foldedNames.set(values, folded);
+  }
+  const key = folded.get(String(name).toLowerCase());
+  if (key !== undefined) return values[key];
+  ctx.onGap?.(`data value "${name}" is not in the spell's record; read as 0`);
+  return undefined;
+}
+
 function subpartValue(node, ctx) {
   return evalPart(node, ctx);
 }
@@ -69,7 +97,7 @@ function evalPart(node, ctx) {
       return f32(node.mNumber ?? 0);
 
     case 'NamedDataValueCalculationPart':
-      return atRank(ctx.dataValues[node.mDataValue], ctx.rank);
+      return atRank(dataValue(ctx, node.mDataValue), ctx.rank);
 
     case 'EffectValueCalculationPart': {
       const row = ctx.effectAmounts?.[node.mEffectIndex];
@@ -95,7 +123,7 @@ function evalPart(node, ctx) {
       return statValue(node, ctx) * f32(node.mCoefficient ?? 0);
 
     case 'StatByNamedDataValueCalculationPart':
-      return statValue(node, ctx) * atRank(ctx.dataValues[node.mDataValue], ctx.rank);
+      return statValue(node, ctx) * atRank(dataValue(ctx, node.mDataValue), ctx.rank);
 
     case 'StatBySubPartCalculationPart':
       return statValue(node, ctx) * subpartValue(node.mSubpart, ctx);
@@ -167,7 +195,7 @@ function evalPart(node, ctx) {
       return stacksOf(node, ctx) * f32(node.mCoefficient ?? 0);
 
     case 'BuffCounterByNamedDataValueCalculationPart':
-      return stacksOf(node, ctx) * atRank(ctx.dataValues[node.mDataValue], ctx.rank);
+      return stacksOf(node, ctx) * atRank(dataValue(ctx, node.mDataValue), ctx.rank);
 
     case 'PercentageOfBuffNameElapsed': {
       const frac = ctx.buffElapsed?.(node.buffName) ?? 0;
@@ -222,31 +250,31 @@ function evalPart(node, ctx) {
 
     // base + perLevel * (level - 1), both named data values.
     case '{b22609db}': {
-      const base = atRank(ctx.dataValues[node['{91d404a5}']], ctx.rank);
-      const per = atRank(ctx.dataValues[node['{b2cd0eb0}']], ctx.rank);
+      const base = atRank(dataValue(ctx, node['{91d404a5}']), ctx.rank);
+      const per = atRank(dataValue(ctx, node['{b2cd0eb0}']), ctx.rank);
       return base + per * (ctx.level - 1);
     }
 
     // Interpolation between an explicit level-1 and level-18 named value.
     case '{ee18a47b}': {
-      const at1 = atRank(ctx.dataValues[node['{0589a59c}']], ctx.rank);
-      const at18 = atRank(ctx.dataValues[node['{0b65bc23}']], ctx.rank);
+      const at1 = atRank(dataValue(ctx, node['{0589a59c}']), ctx.rank);
+      const at18 = atRank(dataValue(ctx, node['{0b65bc23}']), ctx.rank);
       return at1 + (at18 - at1) * ((ctx.level - 1) / 17);
     }
 
     // Per-level growth whose rate changes at breakpoint levels, named values.
     // Same dual-form breakpoints as ByCharLevelBreakpointsCalculationPart.
     case '{4ce08984}': {
-      let total = atRank(ctx.dataValues[node['{91d404a5}']], ctx.rank);
-      let perLevel = atRank(ctx.dataValues[node['{bbd778a2}']], ctx.rank);
+      let total = atRank(dataValue(ctx, node['{91d404a5}']), ctx.rank);
+      let perLevel = atRank(dataValue(ctx, node['{bbd778a2}']), ctx.rank);
       const bps = [...(node['{9823b29a}'] ?? [])].sort((a, b) => a.level - b.level);
       for (let lvl = 2; lvl <= ctx.level; lvl++) {
         for (const bp of bps) {
           if (bp['{b0d8b2ac}'] !== undefined && lvl >= bp.level) {
-            perLevel = atRank(ctx.dataValues[bp['{b0d8b2ac}']], ctx.rank);
+            perLevel = atRank(dataValue(ctx, bp['{b0d8b2ac}']), ctx.rank);
           }
           if (bp['{ae9b464d}'] !== undefined && lvl === bp.level) {
-            total += atRank(ctx.dataValues[bp['{ae9b464d}']], ctx.rank);
+            total += atRank(dataValue(ctx, bp['{ae9b464d}']), ctx.rank);
           }
         }
         total += perLevel;

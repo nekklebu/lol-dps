@@ -27,7 +27,8 @@ add('anivia', {
            'is the standard sequence after Q or R.',
   },
   r: {
-    hits: [{ calc: 'TotalDamagePerSecond', type: 'magic' }],
+    // Glacial Storm is a toggle dealing this "per second" while it is up; it landed once.
+    hits: [{ calc: 'TotalDamagePerSecond', type: 'magic', perSecondFor: Infinity }],
     notes: 'Glacial Storm is a toggled zone; this is one second of its damage.',
   },
 });
@@ -41,14 +42,21 @@ add('blitzcrank', {
 
 add('briar', {
   w: {
-    hits: [{ calc: 'TotalAttackBonusDamage', type: 'physical' }],
+    /*
+     * Each frenzied attack deals "@TotalAttackBonusDamage@ + @TotalAttackPercentMissingHealth@%
+     * missing Health". The missing-health half is part of every attack, not a
+     * separate execute, and was left out.
+     */
+    hits: [
+      { calc: 'TotalAttackBonusDamage', type: 'physical', label: 'W Blood Frenzy' },
+      { calc: 'TotalAttackPercentMissingHealth', type: 'physical', label: 'W Blood Frenzy' },
+    ],
     /* A timed buff, not a permanent attack playstyle. */
     attackCentric: false,
     onHitWhileActive: true,
     /** UNCONFIRMED: Crimson Curse bleeds what Briar damages; whether a bolt applies it is unverified. */
     propagatesOnHit: false,
-    notes: 'TotalAoEDamage hits enemies around the target; ' +
-           'TotalAttackPercentMissingHealth is the execute component.',
+    notes: 'TotalAoEDamage hits enemies around the target.',
   },
   e: { hits: [{ calc: 'Damage', type: 'magic' }] },
 });
@@ -693,9 +701,13 @@ add('reksai', {
 });
 add('garen', {
   r: {
-    /** Demacian Justice is an execute: 45% of the target's missing health, and the only damage it has. */
+    /*
+     * Demacian Justice: "@BaseDamage@ plus @ExecuteDamage*100@% missing Health
+     * true damage". Only the execute half was counted.
+     */
     hits: [
-      { dataValue: 'ExecuteDamage', type: 'true' },
+      { dataValue: 'BaseDamage', type: 'true', label: 'R Demacian Justice' },
+      { dataValue: 'ExecuteDamage', type: 'true', label: 'R Demacian Justice' },
     ],
   },
 });
@@ -925,8 +937,15 @@ add('vi', {
 });
 add('evelynn', {
   e: {
-    /** Demon form empowers Whiplash. */
-    hits: [{ calc: 'PercentHealthBaseTOOLTIP', type: 'magic', alternatives: ['PercentHealthEmpoweredTOOLTIP'] }],
+    /*
+     * "@BaseDamage@ plus @PercentHealthBaseTOOLTIP@ max Health": the flat half
+     * was missing. Demon form empowers the percentage; the flat half is taken
+     * at its base value, which the empowered one only raises.
+     */
+    hits: [
+      { dataValue: 'BaseDamage', type: 'magic', typeSource: 'stated', label: 'E Whiplash' },
+      { calc: 'PercentHealthBaseTOOLTIP', type: 'magic', alternatives: ['PercentHealthEmpoweredTOOLTIP'], label: 'E Whiplash' },
+    ],
   },
 });
 add('belveth', {
@@ -1424,8 +1443,11 @@ add('singed', {
 add('amumu', {
   w: {
     /** Toggle: "@BaseDamage@ plus @TotalHealthDamage@% max Health ... every second". */
-    hits: [{ calc: 'TotalHealthDamage', type: 'magic', perSecondFor: Infinity }],
-    notes: 'BaseDamage is a flat component with no published calculation.',
+    hits: [
+      // The flat half has no calculation of its own but is a data value, read as one.
+      { dataValue: 'BaseDamage', type: 'magic', typeSource: 'stated', perSecondFor: Infinity, label: 'W Despair' },
+      { calc: 'TotalHealthDamage', type: 'magic', perSecondFor: Infinity, label: 'W Despair' },
+    ],
   },
 });
 
@@ -1526,7 +1548,11 @@ add('viego', {
      * "Passive: Viego's Attacks deal an additional @TotalPercentHealthOnHit@
      * current Health physical damage."
      */
-    hits: [{ calc: 'TotalPercentHealthOnHit', type: 'physical', appliesOnHit: true }],
+    hits: [
+      { calc: 'TotalPercentHealthOnHit', type: 'physical', appliesOnHit: true },
+      // The stab itself, "@TotalDamage@ physical damage", was not counted at all.
+      { calc: 'TotalDamage', type: 'physical', onAttack: false, label: 'Q Blade of the Ruined King (stab)' },
+    ],
     onHitWhileActive: true,
     propagatesOnHit: true,
     notes: 'The empowered second strike against a recently damaged target is not modelled.',
@@ -1622,8 +1648,11 @@ add('neeko', {
 
 add('sett', {
   q: {
-    /** "Sett's next two Attacks deal an additional @MaxHealthDamageCalc@..." */
-    hits: [{ calc: 'MaxHealthDamageCalc', type: 'physical', instances: 2, appliesOnHit: true }],
+    /** "Sett's next two Attacks deal an additional @BaseDamage@ plus @MaxHealthDamageCalc@..." */
+    hits: [
+      { dataValue: 'BaseDamage', type: 'physical', typeSource: 'stated', instances: 2, label: 'Q Knuckle Down' },
+      { calc: 'MaxHealthDamageCalc', type: 'physical', instances: 2, appliesOnHit: true, label: 'Q Knuckle Down' },
+    ],
     empowersNextAttack: true,
   },
 });

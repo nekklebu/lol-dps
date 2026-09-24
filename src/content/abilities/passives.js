@@ -451,6 +451,13 @@ add('taric', {
 });
 
 add('tahmkench', {
+  /** Devour: "@BaseDamage@ (+@PercentHPDamage@ of their Max Health) magic damage". */
+  r: {
+    hits: [
+      { dataValue: 'BaseDamage', type: 'magic', typeSource: 'stated', label: 'R Devour' },
+      { calc: 'PercentHPDamage', type: 'magic', label: 'R Devour' },
+    ],
+  },
   p: {
     hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'inferred' }],
     onHitWhileActive: true,

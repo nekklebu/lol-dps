@@ -723,3 +723,77 @@ test('Hypershot opens a six second window on a long-range ability hit, for all d
   cait.effect.onKill({ unit: cait.unit });
   assert.deepEqual(cait.amp('Auto Attack', 10.5), []);
 });
+
+/* ─────────────────────────────────────────────── roster audit: data values */
+
+test('a formula reads a data value whose name differs only by case', () => {
+  // Riot's formulas and records disagree on case; the game resolves them, and
+  // an exact lookup read each as zero.
+  const target = engine.target({ health: 3000, armor: 0, magicResist: 0 });
+  const at = (champion, slot, calc) => engine.build({ champion, level: 18, items: [itemId("Rabadon's Deathcap")] })
+    .abilityDamage(slot, calc, { target });
+  assert.ok(at('nasus', 'r', 'DamageCalc') > 0, 'Fury of the Sands reads AOEDamagePercent as AoeDamagePercent');
+  assert.ok(at('camille', 'q', 'BonusDamage') > 0, 'Precision Protocol reads TADRatio as tADRatio');
+  // Ahri's ultimate keeps its ability power ratio.
+  const bare = engine.build({ champion: 'ahri', level: 18 }).abilityDamage('r', 'RCalculatedDamage', { target });
+  assert.ok(at('ahri', 'r', 'RCalculatedDamage') > bare + 1, 'rAPCoefficient is read');
+});
+
+test('"X plus Y" tooltips land both halves', () => {
+  const cases = [
+    ['evelynn', 'e', 'BaseDamage'], ['amumu', 'w', 'BaseDamage'], ['sett', 'q', 'BaseDamage'],
+    ['garen', 'r', 'BaseDamage'], ['briar', 'w', 'TotalAttackPercentMissingHealth'],
+    ['viego', 'q', 'TotalDamage'], ['rumble', 'q', 'HealthDamage'], ['jinx', 'r', 'PercentDamage'],
+    ['zac', 'w', 'BaseDamage'], ['ksante', 'w', 'BaseDamage'], ['tahmkench', 'r', 'BaseDamage'],
+  ];
+  for (const [champion, slot, name] of cases) {
+    const hits = engine.registry.abilitySpec(champion, slot).hits;
+    assert.ok(hits.some((h) => h.calc === name || h.dataValue === name), `${champion}.${slot} lands ${name}`);
+  }
+  // And they deal damage in a fight: Devour's flat half against a full-health target.
+  const unit = engine.build({ champion: 'tahmkench', level: 18 });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 3, rotation: ['r'], useAutoAttacks: false });
+  const flat = unit.abilityDataValueDamage('r', 'BaseDamage', { target: dummy() });
+  const pct = unit.abilityDamage('r', 'PercentHPDamage', { target: dummy() });
+  assert.ok(Math.abs(rows(sim, /^R Devour$/)[0].damage - (flat + pct) * 100 / 180) < 2);
+});
+
+test('damage dealt "each second" ticks for its duration', () => {
+  const ticks = (champion, slot) => {
+    const sim = engine.simulate({
+      unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, rotation: [slot],
+    });
+    return rows(sim, new RegExp(`^${slot.toUpperCase()} `))[0]?.hits ?? 0;
+  };
+  assert.ok(ticks('nasus', 'r') >= 9, 'Fury of the Sands burns every second of the window');
+  assert.ok(ticks('anivia', 'r') >= 9, 'Glacial Storm is a toggle');
+});
+
+test('channels block attacks for their duration', async () => {
+  const { CAST_TIMES } = await import('../src/content/cast-times.js');
+  assert.ok(CAST_TIMES.fiddlesticks.r && CAST_TIMES.fiddlesticks.w, "Crowstorm's channel survives beside Bountiful Harvest's");
+  for (const [champion, slot, secs] of [['warwick', 'r', 1.5], ['pantheon', 'e', 1.5], ['fiddlesticks', 'w', 2], ['yuumi', 'r', 3.5]]) {
+    const sim = engine.simulate({ unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, rotation: [slot] });
+    const cast = sim.events.find((e) => e.kind === 'ability' && e.slot === slot);
+    assert.ok(cast, `${champion} casts ${slot}`);
+    const during = sim.events.filter((e) => e.kind === 'attack' && e.time > cast.time + 1e-6 && e.time < cast.time + secs - 1e-6);
+    assert.deepEqual(during.map((e) => e.time.toFixed(2)), [], `${champion} attacked through ${slot}`);
+  }
+});
+
+test('the cast-time table has no key declared twice', async () => {
+  // A second `fiddlesticks:` in the literal silently replaced the first.
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../src/content/cast-times.js', import.meta.url), 'utf8');
+  const keys = [...src.matchAll(/^ {2}([a-z]+): \{/gm)].map((m) => m[1]);
+  const dupes = keys.filter((k, i) => keys.indexOf(k) !== i);
+  assert.deepEqual(dupes, []);
+});
+
+test("Final Chapter lands all of its waves on one target", () => {
+  const unit = engine.build({ champion: 'yuumi', level: 18 });
+  const one = unit.abilityDamage('r', 'TotalMissileDamage', { target: null });
+  const all = unit.abilityDamage('r', 'TotalSingleTargetDamage', { target: null });
+  assert.ok(all > one * 1.5, `${all} for the waves, ${one} for one`);
+  assert.equal(engine.registry.abilitySpec('yuumi', 'r').hits[0].calc, 'TotalSingleTargetDamage');
+});

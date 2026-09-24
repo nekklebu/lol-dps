@@ -578,6 +578,13 @@ add('bard', {
 });
 
 add('ksante', {
+  /** Path Maker: "@BaseDamage@ + @TotalMaxHealthDamage@ max Health physical damage". */
+  w: {
+    hits: [
+      { dataValue: 'BaseDamage', type: 'physical', typeSource: 'stated', label: 'W Path Maker' },
+      { calc: 'TotalMaxHealthDamage', type: 'physical', label: 'W Path Maker' },
+    ],
+  },
   p: {
     hits: [],
     /**

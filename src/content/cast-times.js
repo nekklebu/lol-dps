@@ -68,10 +68,19 @@ export const CAST_TIMES = {
   belveth: { e: { base: 'TotalDuration' } },
   missfortune: { r: { base: 'BaseChannelDuration' } },
   nunu: { r: { base: 'ChannelDuration' } },
-  fiddlesticks: { r: { base: 'ChannelTime' } },
+  // Crowstorm's channel, and Bountiful Harvest's two-second drain.
+  fiddlesticks: { r: { base: 'ChannelTime' }, w: { base: 'DrainDuration' } },
   akshan: { r: { base: 'ChannelDuration' } },
   // The Culling: three seconds of firing, and no attacks while it runs.
   lucian: { r: { base: 'Duration' } },
+  // Infinite Duress: "channels for @RDuration@ seconds".
+  warwick: { r: { base: 'RDuration' } },
+  // Aegis Assault braces behind the shield for 1.5 seconds, then slams.
+  pantheon: { e: { base: 'ShieldDuration' } },
+  // Elastic Slingshot charges over ChannelTime before the dash.
+  zac: { e: { base: 'ChannelTime' } },
+  // Final Chapter: "Yuumi channels for @UltDuration@ seconds".
+  yuumi: { r: { base: 'UltDuration' } },
   // 0.375 cast and a 1 second channel.
   caitlyn: { r: { base: 1.375 } },
   // 1s to begin, then four shots a static 1s apart, the last taking 0.25.

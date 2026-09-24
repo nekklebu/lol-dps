@@ -74,8 +74,15 @@ add('renekton', {
 
 add('rumble', {
   q: {
-    hits: [{ calc: 'FlatDamage', type: 'magic' }],
-    notes: 'Danger Zone raises this to EmpoweredDamage plus a max-health component.',
+    /*
+     * "@FlatDamage@ plus @HealthDamage*100@% max Health": the max-health half is
+     * in the base tooltip too, not only Danger Zone's, and was left out.
+     */
+    hits: [
+      { calc: 'FlatDamage', type: 'magic', label: 'Q Flamespitter' },
+      { dataValue: 'HealthDamage', type: 'magic', label: 'Q Flamespitter' },
+    ],
+    notes: 'Danger Zone raises both halves (EmpoweredDamage, EmpoweredHealth).',
   },
   e: {
     hits: [{ calc: 'TotalDamage', type: 'magic' }],
@@ -203,7 +210,26 @@ add('yuumi', {
   },
 });
 
+add('yuumi', {
+  r: {
+    /*
+     * Final Chapter launches `NumberOfWaves` waves, each dealing
+     * TotalMissileDamage and the later ones reduced against a target already
+     * hit. `TotalSingleTargetDamage` is Riot's own total for one target; the
+     * derived path landed a single wave.
+     */
+    hits: [{ calc: 'TotalSingleTargetDamage', type: 'magic', label: 'R Final Chapter' }],
+  },
+});
+
 add('zac', {
+  /** Unstable Matter: "@BaseDamage@ + @DisplayPercentDamage@ max Health". */
+  w: {
+    hits: [
+      { dataValue: 'BaseDamage', type: 'magic', typeSource: 'stated', label: 'W Unstable Matter' },
+      { calc: 'DisplayPercentDamage', type: 'magic', label: 'W Unstable Matter' },
+    ],
+  },
   r: {
     hits: [
       { calc: 'DamagePerBounce', type: 'magic' },

@@ -423,8 +423,15 @@ add({
     w: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
     e: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
     r: {
-      hits: [{ calc: 'DamageFloor', type: 'physical' }],
-      notes: 'DamageMax applies at maximum travel against low-health targets.',
+      /*
+       * "@DamageFloor@ to @DamageMax@ + @PercentDamage@% missing Health": the
+       * missing-health half was left out, which is most of an execute rocket.
+       */
+      hits: [
+        { calc: 'DamageFloor', type: 'physical', label: 'R Super Mega Death Rocket!' },
+        { dataValue: 'PercentDamage', type: 'physical', label: 'R Super Mega Death Rocket!' },
+      ],
+      notes: 'DamageMax applies at maximum travel; the floor is taken.',
     },
   },
 });
@@ -441,7 +448,11 @@ add({
       hits: [{ calc: 'InitialDamage', type: 'magic' }],
       notes: 'TotalDotDamage covers the full duration of Spirit Fire.',
     },
-    r: { hits: [{ calc: 'DamageCalc', type: 'magic' }] },
+    /*
+     * Fury of the Sands burns nearby enemies for a share of their maximum
+     * health "each second" of its fifteen (`Duration`); it landed once.
+     */
+    r: { hits: [{ calc: 'DamageCalc', type: 'magic', perSecondFor: 15 }] },
   },
 });
 
