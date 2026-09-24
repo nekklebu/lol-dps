@@ -52,6 +52,8 @@ export const STEROIDS = {
   // Blade of the Exile: BonusAD (PercentBonusAD of her AD) for Duration.
   'riven.r': { attackDamage: 'BonusAD', duration: 'Duration' },
   'kogmaw.q': { attackSpeed: 'AttackSpeed', permanent: true },
+  // Pow-Pow's stacks reach MinigunAttackSpeedMax in three attacks and hold while she keeps attacking.
+  'jinx.q': { attackSpeed: 'MinigunAttackSpeedMax', permanent: true },
   'twistedfate.e': { attackSpeed: 'AttackSpeedBonus', permanent: true },
   'jarvaniv.e': { attackSpeed: 'PermanentAttackSpeed', permanent: true },
   'nocturne.w': { attackSpeed: 'PassiveAS', permanent: true },

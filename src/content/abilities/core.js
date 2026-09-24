@@ -441,11 +441,15 @@ add({
   champion: 'jinx',
   abilities: {
     q: {
-      hits: [{ calc: 'RocketDamage', type: 'physical', canCrit: true, appliesOnHit: true }],
-      onHitWhileActive: true,
-      /** Switcheroo swaps the weapon; each form is an attack modifier. */
-      propagatesOnHit: false,
-      notes: 'Rockets replace basic attacks rather than adding a separate instance.',
+      /*
+       * Switcheroo! swaps weapons, and Jinx fights one target with Pow-Pow,
+       * the minigun, whose attacks stack attack speed up to
+       * MinigunAttackSpeedMax (`content/steroids.js`). The rocket launcher's
+       * RocketDamage replaces an attack, but it was declared as a hit on every
+       * attack on top of the attack itself -- both weapons at once. The
+       * rockets' area damage is not modelled.
+       */
+      hits: [],
     },
     w: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
     e: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },

@@ -1142,3 +1142,12 @@ test("Vorpal Spikes arms three attacks per cast, Kled's fourth hit waits out its
   const hits = sera.breakdown.filter((r) => /^[QE] /.test(r.source)).reduce((n, r) => n + r.hits, 0);
   assert.ok(hits > basic, `${hits} spell hits from ${basic} casts: the third echoes`);
 });
+
+test('Jinx fires one weapon at a time: the minigun, with its attack speed', () => {
+  const sim = engine.simulate({ unit: engine.build({ champion: 'jinx', level: 18 }), target: dummy(), duration: 10 });
+  assert.deepEqual(rows(sim, /Switcheroo/), [], 'no rocket on top of every attack');
+  const withQ = engine.build({ champion: 'jinx', level: 18 });
+  const noQ = engine.build({ champion: 'jinx', level: 18, ranks: { q: 0, w: 5, e: 5, r: 3 } });
+  const bonus = withQ.stats.bonus.attackSpeedPct - noQ.stats.bonus.attackSpeedPct;
+  assert.ok(Math.abs(bonus - withQ.atRank(withQ.spell('q').dataValues.MinigunAttackSpeedMax, 'q') / 100) < 1e-9);
+});
