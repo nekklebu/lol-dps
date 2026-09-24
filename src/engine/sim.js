@@ -221,7 +221,7 @@ export class Simulation {
       .find((slot) => abilitySpecs[slot]?.armedByCasts && unit.isLearned(slot));
     const arming = armedSlot ? abilitySpecs[armedSlot].armedByCasts : null;
     const armedFor = arming ? unit.specNumber(armedSlot, arming.expiresFrom, Infinity) : 0;
-    const armCharges = arming?.charges ?? 1;
+    const armCharges = arming ? unit.specNumber(armedSlot, arming.charges, 1) : 1;
     const armMax = arming ? unit.specNumber(armedSlot, arming.maxCharges, armCharges) : 0;
     const armEvery = arming ? unit.specNumber(armedSlot, arming.everyNthCast, 1) : 1;
     /** The armed charges, live until `armedUntil`, and casts counted toward the next. */
@@ -235,6 +235,10 @@ export class Simulation {
      * spend it on, so nothing is held.
      */
     const holdForWeave = () => !!arming?.weave && this.useAutoAttacks && armedLive();
+
+    /** Every Nth basic spell cast twice, where a passive says so. */
+    const echoEvery = unit.specNumber('p', abilitySpecs.p?.echoEveryNthCast, 0);
+    let basicCasts = 0;
 
     /*
      * A passive that bursts after enough ability hits on one enemy (Vel'Koz's
@@ -387,6 +391,15 @@ export class Simulation {
 
       const label = `${slot.toUpperCase()} ${spell?.name ?? ''}`.trim();
       let dealtThisCast = false;
+      /*
+       * Seraphine's Stage Presence: every Nth basic spell is cast twice. The
+       * echo repeats the cast's damage.
+       */
+      let echoes = 1;
+      if (echoEvery > 0 && ['q', 'w', 'e'].includes(slot)) {
+        basicCasts += 1;
+        if (basicCasts % echoEvery === 0) echoes = 2;
+      }
       const firing = (attackDriven(spec) ? castHits : spec.hits)
         .filter(hitLive);
       const sustained = firing.some((h) => h.perSecondFor === Infinity);
@@ -414,7 +427,7 @@ export class Simulation {
           dealtThisCast = true;
           continue;
         }
-        const instances = unit.hitInstances(slot, hit);
+        const instances = unit.hitInstances(slot, hit) * echoes;
         const delay = unit.hitDelay(hit.from ?? slot, hit);
         if (delay > 0) {
           // A recast: it lands later, if the window still holds it.

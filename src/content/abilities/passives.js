@@ -437,8 +437,15 @@ add('samira', {
 add('seraphine', {
   p: {
     hits: [{ calc: 'AutoDamage', type: 'magic', typeSource: 'stated' }],
-    everyNthAttack: 3,
-    notes: 'Stage Presence empowers the next attack after casting near allies.',
+    /*
+     * Stage Presence. "Every third basic spell will cast twice", which was not
+     * modelled; and casting near allies gives her notes her next attack
+     * spends. One ally nearby is assumed -- her lane partner -- so one note a
+     * cast, up to MaxNotes. It was counted on every third attack instead.
+     */
+    echoEveryNthCast: 3,
+    armedByCasts: { maxCharges: 'MaxNotes', consumeAll: true },
+    propagatesOnHit: false,
   },
 });
 

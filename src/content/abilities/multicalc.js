@@ -67,13 +67,19 @@ add('briar', {
 
 add('chogath', {
   e: {
-    /** Vorpal Spikes adds a flat and a percentage component to three attacks. */
+    /*
+     * Vorpal Spikes: "Cho'Gath's next 3 Attacks launch spikes" -- MaximumAttacks
+     * attacks within BuffDuration of the cast. Declared on every attack, it ran
+     * all fight whether or not he had cast it.
+     */
     hits: [
       { calc: 'FlatDamageCalc', type: 'magic' },
       { calc: 'MaxHealthPercentCalc', type: 'magic', percentOf: 'maxHealth' },
     ],
-    everyNthAttack: 1,
-    notes: 'Applies to the next three attacks after casting.',
+    armedByCasts: {
+      fromSlots: ['e'], charges: 'MaximumAttacks', maxCharges: 'MaximumAttacks', expiresFrom: 'BuffDuration',
+    },
+    propagatesOnHit: false,
   },
   r: {
     hits: [{ calc: 'RDamage', type: 'true' }],
@@ -1329,6 +1335,8 @@ add('kled', {
       { dataValue: 'BaseFlatDamage', type: 'physical' },
     ],
     everyNthAttack: 4,
+    // The fourth hit's bonus comes once per WCooldown, not on every fourth attack.
+    procGate: { cooldown: 'WCooldown' },
   },
 });
 

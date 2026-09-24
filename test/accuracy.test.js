@@ -1122,3 +1122,23 @@ test('Kindred, Tristana and Samira: once a cast, no kill splash, ten shots once 
   assert.equal(sam.events.filter((e) => e.kind === 'ability' && e.slot === 'r').length, 1);
   assert.equal(rows(sam, /Inferno Trigger/)[0]?.hits, 10);
 });
+
+test("Vorpal Spikes arms three attacks per cast, Kled's fourth hit waits out its cooldown, and Seraphine echoes every third spell", () => {
+  const plain = engine.simulate({ unit: engine.build({ champion: 'chogath', level: 18 }), target: dummy(), duration: 10, rotation: [] });
+  assert.deepEqual(rows(plain, /Vorpal Spikes/), [], 'no cast, no spikes');
+  const cho = engine.simulate({ unit: engine.build({ champion: 'chogath', level: 18 }), target: dummy(), duration: 10, rotation: ['e'] });
+  const es = cho.events.filter((e) => e.kind === 'ability' && e.slot === 'e').length;
+  const spikes = cho.breakdown.filter((r) => /Vorpal Spikes/.test(r.source)).reduce((n, r) => n + r.hits, 0);
+  assert.ok(spikes <= es * 3 * 2, `${spikes} spike hits from ${es} casts`);
+
+  const kled = engine.build({ champion: 'kled', level: 18 });
+  const k = engine.simulate({ unit: kled, target: dummy(), duration: 10, rotation: [] });
+  const cd = kled.specNumber('w', 'WCooldown', 0);
+  const procs = rows(k, /Violent Tendencies/)[0]?.hits ?? 0;
+  assert.ok(procs <= 2 * (Math.floor(10 / cd) + 1), `${procs} fourth-hit hits in ten seconds`);
+
+  const sera = engine.simulate({ unit: engine.build({ champion: 'seraphine', level: 18 }), target: dummy(), duration: 10, useAutoAttacks: false });
+  const basic = sera.events.filter((e) => e.kind === 'ability' && ['q', 'e'].includes(e.slot)).length;
+  const hits = sera.breakdown.filter((r) => /^[QE] /.test(r.source)).reduce((n, r) => n + r.hits, 0);
+  assert.ok(hits > basic, `${hits} spell hits from ${basic} casts: the third echoes`);
+});

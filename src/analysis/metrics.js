@@ -514,7 +514,7 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
   const armedS = slots.find((x) => x.spec.armedByCasts && x.attackDriven);
   if (armedS) {
     const arm = armedS.spec.armedByCasts;
-    const perArm = arm.charges ?? 1;
+    const perArm = unit.specNumber(armedS.slot, arm.charges, 1);
     /*
      * Charges cap as the game caps them, except where the champion weaves
      * (Lucian): the simulation spaces those casts so none is wasted, while the
@@ -592,6 +592,19 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
       if (n >= count) { bursts.push({ time: t, weight: 1 }); n = 0; }
     }
     stackS.castOnlyTimes = bursts;
+  }
+
+  /*
+   * Every Nth basic spell cast twice (Seraphine): walked over the basic casts
+   * in order, the echoing ones weighing double.
+   */
+  const echoEvery = unit.specNumber('p', registry?.abilitySpec(unit.champion.alias, 'p')?.echoEveryNthCast, 0);
+  if (echoEvery > 0) {
+    const basic = slots
+      .filter((x) => ['q', 'w', 'e'].includes(x.slot) && x.castsHappen)
+      .flatMap((x) => x.castOnlyTimes)
+      .sort((a, b) => a.time - b.time);
+    basic.forEach((c, i) => { if ((i + 1) % echoEvery === 0) c.weight += 1; });
   }
 
   /*
