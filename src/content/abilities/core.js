@@ -128,11 +128,21 @@ add({
   champion: 'ashe',
   abilities: {
     q: {
-      /** Ranger's Focus empowers basic attacks for its duration. */
-      hits: [{ calc: 'EmpoweredDamage', type: 'physical', appliesOnHit: true }],
-      onHitWhileActive: true,
-      /** Ranger's Focus rewrites the attack into a flurry: an attack modifier, not an on-hit effect. */
-      propagatesOnHit: false,
+      /*
+       * Ranger's Focus: after MaxStacks attacks she may activate it, and for
+       * BuffDuration her attacks "deal @EmpoweredDamage@ damage instead", with
+       * BonusAS attack speed (`content/steroids.js`). It was declared as a hit
+       * on every attack all fight, added on top of the attack it replaces --
+       * the full flurry again on every attack, where the game pays a third of
+       * an attack more and only inside the window.
+       *
+       * No cooldown is published; she cannot build stacks while it runs, so it
+       * returns no sooner than BuffDuration.
+       */
+      hits: [],
+      attackFrom: { hits: [{ calc: 'EmpoweredDamage' }], onlyInState: 'steroid:q' },
+      stackedByAttacks: 'MaxStacks',
+      cooldownFrom: 'BuffDuration',
     },
     w: { hits: [{ calc: 'TotalDamage', type: 'physical' }] },
     r: { hits: [{ calc: 'RMainDamage', type: 'magic' }] },

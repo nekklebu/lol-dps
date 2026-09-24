@@ -1,4 +1,5 @@
 import { applyDataGaps } from './data-gaps.js';
+import { STEROIDS, steroidState, steroidEffect } from './steroids.js';
 import { CONFIDENCE } from './schema.js';
 import { ITEM_SPECS } from './items/index.js';
 import { RUNE_SPECS, UNMODELABLE_RUNES } from './runes/index.js';
@@ -186,6 +187,19 @@ export class Registry {
       }
     }
 
+    for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+      const spec = this.abilitySpec(unit.champion.alias, slot);
+      if (!spec?.steroid) continue;
+      const effect = steroidEffect(unit, slot, spec.steroid, spec.steroid.state);
+      if (effect) {
+        out.push({
+          name: `${unit.champion.name} ${slot.toUpperCase()} steroid`,
+          source: `champion:${unit.champion.alias}.${slot}.steroid`,
+          ...effect,
+        });
+      }
+    }
+
     for (const rune of unit.runes) {
       const spec = this.runes.get(rune.id);
       if (!spec?.build) continue;
@@ -211,12 +225,31 @@ export class Registry {
   abilitySpec(alias, slot) {
     const key = `${alias}:${slot}`;
     if (this.#specCache.has(key)) return this.#specCache.get(key);
-    const built = this.#buildAbilitySpec(alias, slot);
+    const built = this.#withSteroid(alias, slot, this.#buildAbilitySpec(alias, slot));
     this.#specCache.set(key, built);
     return built;
   }
 
   #specCache = new Map();
+
+  /*
+   * A self-buff from `content/steroids.js`, merged in rather than declared on
+   * the slot, so it never replaces the damage the slot already has. A timed
+   * one opens its own state window -- or rides the slot's existing one -- so
+   * the ability is cast even when it deals nothing.
+   */
+  #withSteroid(alias, slot, spec) {
+    const cfg = STEROIDS[`${alias}.${slot}`];
+    if (!cfg) return spec;
+    const base = spec ?? { hits: [], confidence: CONFIDENCE.MODELED };
+    if (cfg.permanent) return { ...base, steroid: cfg };
+    const state = base.entersState?.name ?? steroidState(slot);
+    return {
+      ...base,
+      steroid: { ...cfg, state },
+      entersState: base.entersState ?? { name: state, durationFrom: cfg.duration },
+    };
+  }
 
   #buildAbilitySpec(alias, slot) {
     const spec = this.abilities.get(alias);

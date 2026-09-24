@@ -413,7 +413,8 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
     // real at all. See `Unit.castsInWindow` for why each limit is there.
     const n = sustained && !attackDriven ? 1 : unit.castsInWindow(slot, { duration });
     const castOnlyTimes = [];
-    if (spec.stackedByAttacks > 0 && !attackDriven) {
+    const stackedBy = unit.specNumber(slot, spec.stackedByAttacks, 0);
+    if (stackedBy > 0 && !attackDriven) {
       /*
        * Stacked by attacks: each cast waits for the attacks that power it and
        * for its cooldown, whichever comes later, as the simulator casts it.
@@ -421,13 +422,16 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
       let used = 0;
       let prev = -Infinity;
       while (castOnlyTimes.length < n) {
-        const a = timings[used + spec.stackedByAttacks - 1];
+        const a = timings[used + stackedBy - 1];
         if (!a) break;
         const at = Math.max(a.time, cd > 0 ? prev + cd : a.time);
         if (at > duration + 1e-9) break;
         castOnlyTimes.push({ time: at, weight: 1 });
         prev = at;
-        while (used < timings.length && timings[used].time <= at + 1e-9) used += 1;
+        // Attacks inside the slot's own state build no stacks (Ranger's Focus).
+        const lockout = spec.entersState
+          ? unit.atRank(spell?.dataValues?.[spec.entersState.durationFrom], slot) || 0 : 0;
+        while (used < timings.length && timings[used].time <= at + lockout + 1e-9) used += 1;
       }
     } else if (cooldownCuts(slot).length && cd > 0) {
       /*
@@ -525,10 +529,11 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
         ready: 0,
         times: [],
       }));
+    const perSlot = arm.chargesBySlot ?? {};
     const fixed = slots
       .filter((x) => x !== armedS && x.castsHappen && !walked.some((w) => w.s === x))
-      .flatMap((x) => x.castOnlyTimes.map((c) => c.time))
-      .sort((a, b) => a - b);
+      .flatMap((x) => x.castOnlyTimes.map((c) => ({ time: c.time, charges: perSlot[x.slot] ?? perArm })))
+      .sort((a, b) => a.time - b.time);
     const nextWalk = () => walked
       .filter((w) => w.cd > 0 && w.times.length < w.limit && w.ready <= duration + 1e-9)
       .reduce((best, w) => (!best || w.ready < best.ready ? w : best), null);
@@ -538,14 +543,14 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
     for (const a of timings) {
       for (;;) {
         const w = nextWalk();
-        const tFixed = qi < fixed.length ? fixed[qi] : Infinity;
+        const tFixed = qi < fixed.length ? fixed[qi].time : Infinity;
         const tWalk = w ? w.ready : Infinity;
         const t = Math.min(tFixed, tWalk);
         if (!(t <= a.time + 1e-9)) break;
-        if (tFixed <= tWalk) qi += 1;
-        else { w.times.push(t); w.ready = t + w.cd; }
+        let gained = perArm;
+        if (tFixed <= tWalk) { gained = fixed[qi].charges; qi += 1; } else { w.times.push(t); w.ready = t + w.cd; gained = perSlot[w.s.slot] ?? perArm; }
         castCount += 1;
-        if (castCount % nth === 0) armed = Math.min(cap, armed + perArm);
+        if (castCount % nth === 0) armed = Math.min(cap, armed + gained);
       }
       if (armed < 1) continue;
       // One charge an attack, or all of them at once (Mel's stacked missiles).
@@ -757,8 +762,10 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
     // Timed per attack for the same reason as abilities above.
     let sum = 0;
     for (const a of timings) {
-      sum += deal(unit.autoAttackDamage() * part.share, part.type, true, 'Auto Attack', a.time, {
-        scale: a.weight, row: `auto:${part.type}`, critMultiplier: unit.attackCritMultiplier(),
+      const attack = unit.autoAttackDamage({ time: a.time })
+        + unit.attackDamageBonusAt({ target, time: a.time, ceiling: true });
+      sum += deal(attack * part.share, part.type, true, 'Auto Attack', a.time, {
+        scale: a.weight, row: `auto:${part.type}`, critMultiplier: unit.attackCritMultiplier({ time: a.time }),
       }) * a.weight;
     }
     if (!(sum > 0)) continue;

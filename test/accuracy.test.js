@@ -876,3 +876,68 @@ test("Zaz'Zak's Realmspike explodes on ability damage, on its cooldown", () => {
   const attacksOnly = engine.simulate({ unit: lux, target: dummy(), duration: 25, rotation: [] });
   assert.deepEqual(rows(attacksOnly, /Void Explosion/), [], 'attacks do not set it off');
 });
+
+/* ──────────────────────────────────────────────────────────────── steroids */
+
+test('an attack speed steroid speeds up attacks for its duration only', () => {
+  const trist = () => engine.build({ champion: 'tristana', level: 18 });
+  const without = engine.simulate({ unit: trist(), target: dummy(), duration: 10, rotation: [] });
+  const withQ = engine.simulate({ unit: trist(), target: dummy(), duration: 10, rotation: ['q'] });
+  assert.ok(withQ.attacks > without.attacks + 2, `${withQ.attacks} attacks with Rapid Fire, ${without.attacks} without`);
+
+  // The bonus is Riot's AttackSpeedMod, a fraction, and only inside BuffDuration.
+  const unit = trist();
+  const spec = engine.registry.abilitySpec('tristana', 'q');
+  const mod = unit.atRank(unit.spell('q').dataValues.AttackSpeedMod, 'q');
+  unit.state.stateWindows = { [spec.steroid.state]: [[0, 7]] };
+  assert.ok(Math.abs(unit.attackSpeedAt({ time: 1 }) - unit.stats.attackSpeedWith(mod)) < 1e-9);
+  assert.equal(unit.attackSpeedAt({ time: 8 }), unit.stats.totalAttackSpeed());
+});
+
+test('an attack damage steroid adds to attacks inside its window', () => {
+  const unit = engine.build({ champion: 'vayne', level: 18 });
+  const spec = engine.registry.abilitySpec('vayne', 'r');
+  unit.state.stateWindows = { [spec.steroid.state]: [[0, 12]] };
+  assert.equal(unit.attackDamageBonusAt({ time: 5 }), unit.atRank(unit.spell('r').dataValues.BonusAttackDamage, 'r'));
+  assert.equal(unit.attackDamageBonusAt({ time: 13 }), 0);
+});
+
+test("a passive steroid on an active ability applies once it has a point", () => {
+  // Kog'Maw's Caustic Spittle: "Passive: Kog'Maw gains X% Attack Speed".
+  const plain = engine.build({ champion: 'kogmaw', level: 18, ranks: { q: 0, w: 5, e: 5, r: 3 } });
+  const learned = engine.build({ champion: 'kogmaw', level: 18 });
+  const mod = learned.atRank(learned.spell('q').dataValues.AttackSpeed, 'q');
+  assert.ok(Math.abs(learned.stats.bonus.attackSpeedPct - plain.stats.bonus.attackSpeedPct - mod) < 1e-9);
+});
+
+test('a steroid never replaces the damage its slot declares', () => {
+  // Nidalee's E carries Swipe's damage and Primal Surge's attack speed.
+  const spec = engine.registry.abilitySpec('nidalee', 'e');
+  assert.ok(spec.steroid && spec.hits.some((h) => h.calc === 'TotalSwipeDamage'));
+});
+
+test("Ranger's Focus replaces Ashe's attacks inside its window, after four attacks", () => {
+  const unit = engine.build({ champion: 'ashe', level: 18 });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  const cast = sim.events.find((e) => e.kind === 'ability' && e.slot === 'q');
+  assert.ok(cast, 'Ranger\'s Focus is activated');
+  const before = sim.events.filter((e) => e.kind === 'attack' && e.time < cast.time - 1e-9).length;
+  assert.ok(before >= 4, `activated after ${before} attacks`);
+  // Inside the window an attack is EmpoweredDamage; outside it, attack damage.
+  const ad = unit.stats.totalOf('attackDamage');
+  const empowered = unit.abilityDamage('q', 'EmpoweredDamage', { target: null });
+  assert.equal(unit.autoAttackDamage({ time: cast.time + 1 }), empowered);
+  assert.equal(unit.autoAttackDamage({ time: cast.time + 7 }), ad);
+  assert.equal(unit.autoAttackDamage(), ad, 'no time, no window');
+  // No separate flurry row stacked on top of the attack any more.
+  assert.deepEqual(rows(sim, /Ranger's Focus/), []);
+});
+
+test('Petricite Burst and Runic Blade spend charges that casts store', () => {
+  for (const champion of ['sylas', 'riven']) {
+    const none = engine.simulate({ unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, rotation: [] });
+    assert.deepEqual(rows(none, /^P /), [], `${champion}: no casts, no charges`);
+  }
+  const riven = engine.simulate({ unit: engine.build({ champion: 'riven', level: 18 }), target: dummy(), duration: 3, rotation: ['q'] });
+  assert.equal(rows(riven, /Runic Blade/)[0]?.hits ?? 0, Math.min(3, riven.attacks), 'Broken Wings grants three charges');
+});

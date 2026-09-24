@@ -456,6 +456,8 @@ test('content declares no field the engine never reads', () => {
     'canCrit', 'appliesOnHit', 'percentOf', 'maxCalc', 'lerpBy', 'source',
     'everyNthAttack', 'onHitWhileActive', 'empowersNextAttack', 'confidence',
     'amount', 'tags', 'targets', 'kind',
+    // Merged into a slot's spec and turned into an effect by the registry.
+    'steroid',
   ]);
 
   // A statement calling one of the content layer's own helpers is not a field.

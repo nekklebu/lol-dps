@@ -328,8 +328,10 @@ export class Simulation {
        * there: Gwen's Snip Snip! at four stacks, which the ceiling assumes.
        * Firing it before the first attack gave her a four-stack Q at t=0.
        */
-      if (spec.stackedByAttacks > 0
-        && attackIndex - (castAtAttack.get(slot) ?? 0) < spec.stackedByAttacks) return false;
+      const stackedBy = unit.specNumber(slot, spec.stackedByAttacks, 0);
+      if (stackedBy > 0 && attackIndex - (castAtAttack.get(slot) ?? 0) < stackedBy) return false;
+      // Nor while its own state still runs: the count restarts when it ends.
+      if (stackedBy > 0 && spec.entersState && stateActive(unit, spec.entersState.name, time)) return false;
       const ready = cooldowns.get(slot) ?? 0;
       if (time < ready) return false;
 
@@ -486,7 +488,7 @@ export class Simulation {
         if (armedUntil < time) armedCharges = 0;
         armCasts += 1;
         if (armCasts % armEvery === 0) {
-          armedCharges = Math.min(armMax, armedCharges + armCharges);
+          armedCharges = Math.min(armMax, armedCharges + (arming.chargesBySlot?.[slot] ?? armCharges));
           armedUntil = Math.max(time, busyUntil) + armedFor;
         }
       }
@@ -595,11 +597,11 @@ export class Simulation {
       // resistance applies to that share.
       for (const part of unit.autoAttackSplit()) {
         deal({
-          amount: unit.autoAttackDamage() * part.share,
+          amount: (unit.autoAttackDamage({ time }) + unit.attackDamageBonusAt({ target, time })) * part.share,
           type: part.type,
           source: label,
           canCrit: true,
-          critMultiplier: unit.attackCritMultiplier(),
+          critMultiplier: unit.attackCritMultiplier({ time }),
         });
       }
       const multiplier = onHitMultiplier();
@@ -727,6 +729,11 @@ export class Simulation {
         if (stateExits[i].at > time + 1e-9) continue;
         const x = stateExits.splice(i, 1)[0];
         cutCooldowns(x.cuts, x.from, time);
+        /*
+         * Stacks for an attack-stacked ability do not build while its own state
+         * runs (Ashe gains no Focus during Ranger's Focus): count from the end.
+         */
+        if (abilitySpecs[x.from]?.stackedByAttacks) castAtAttack.set(x.from, attackIndex);
       }
 
       // Per-second ticks that have come due.

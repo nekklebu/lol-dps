@@ -1,0 +1,102 @@
+import { stateActive } from './schema.js';
+
+/**
+ * Self-buffs: attack speed or attack damage an ability grants its caster.
+ *
+ * Tristana's Rapid Fire, Twitch's Ambush, Vayne's Final Hour, Master Yi's
+ * Highlander -- a marksman's damage window is mostly the steroid, and almost
+ * none were modelled, so every one of them was scored without it. Each entry
+ * names the data values Riot ships for the amount and the duration; the
+ * registry merges it into the slot's spec, so a steroid never replaces the
+ * damage a slot already declares.
+ *
+ *   attackSpeed   data value or calculation for the bonus attack speed
+ *   attackDamage  data value or calculation for flat bonus attack damage,
+ *                 which applies to attacks (not to abilities scaling on AD)
+ *   duration      data value for how long it lasts after the cast
+ *   permanent     a passive line on an active ability ("Passive: Kog'Maw gains
+ *                 X% Attack Speed"): applied while the ability has a point
+ *
+ * Attack speed goes into the stat block as a fraction (0.4 for 40%), as item
+ * stats do. Whether Riot's amount is a fraction or already in percent is read
+ * from the tooltip: `@Name*100@%` is a fraction, `@Name@%` is percent units.
+ */
+export const STEROIDS = {
+  'tristana.q': { attackSpeed: 'AttackSpeedMod', duration: 'BuffDuration' },
+  'ashe.q': { attackSpeed: 'BonusAS', duration: 'BuffDuration' },
+  'twitch.q': { attackSpeed: 'AttackSpeedMod', duration: 'AttackSpeedDuration' },
+  'twitch.r': { attackDamage: 'BonusAD', duration: 'Duration' },
+  'vayne.r': { attackDamage: 'BonusAttackDamage', duration: 'BaseDuration' },
+  'masteryi.r': { attackSpeed: 'RASBonus', duration: 'RDuration' },
+  'draven.w': { attackSpeed: 'Temp_AS', duration: 'Temp_ASDuration' },
+  'xayah.w': { attackSpeed: 'WAttackSpeedAmount', duration: 'WAttackSpeedDuration' },
+  'zeri.r': { attackSpeed: 'BaseASPercent', duration: 'RDuration' },
+  'missfortune.w': { attackSpeed: 'ActiveAS', duration: 'ActiveDuration' },
+  'olaf.w': { attackSpeed: 'Attackspeed', duration: 'Duration' },
+  'monkeyking.e': { attackSpeed: 'AttackSpeed', duration: 'AttackSpeedDuration' },
+  'nidalee.e': { attackSpeed: 'BonusAS', duration: 'ASDuration' },
+  'kennen.e': { attackSpeed: 'TotalAS', duration: 'DurationAfterBall' },
+  'udyr.q': { attackSpeed: 'AttackSpeedBase', duration: 'AttackSpeedDurationBase' },
+  'reksai.q': { attackSpeed: 'AttackSpeed', duration: 'BuffDuration' },
+  'kled.w': { attackSpeed: 'AttackSpeed', duration: 'ActiveDuration' },
+  'camille.e': { attackSpeed: 'ASBuff', duration: 'ASDuration' },
+  'trundle.w': { attackSpeed: 'ASBonus', duration: 'Duration' },
+  'briar.w': { attackSpeed: 'BerserkAS', duration: 'BerserkDuration' },
+  'viego.e': { attackSpeed: 'AttackSpeed', duration: 'MistDuration' },
+  'ksante.r': { attackSpeed: 'AttackSpeed', duration: 'AllOutDuration' },
+  'nilah.q': { attackSpeed: 'BonusAttackSpeedCalc', duration: 'BuffDuration' },
+  'kogmaw.q': { attackSpeed: 'AttackSpeed', permanent: true },
+  'twistedfate.e': { attackSpeed: 'AttackSpeedBonus', permanent: true },
+  'jarvaniv.e': { attackSpeed: 'PermanentAttackSpeed', permanent: true },
+  'nocturne.w': { attackSpeed: 'PassiveAS', permanent: true },
+};
+
+/** The state a timed steroid opens, per slot. */
+export const steroidState = (slot) => `steroid:${slot}`;
+
+/**
+ * An amount in the units the stat block uses: a fraction for attack speed,
+ * flat for attack damage. A calculation or data value, scaled by what the
+ * tooltip says about it.
+ */
+function amountOf(unit, slot, name, { percent }) {
+  const spell = unit.spell(slot);
+  if (!spell || !name) return 0;
+  const calc = Object.keys(spell.calcs ?? {}).find((k) => k.toLowerCase() === name.toLowerCase());
+  let raw;
+  let fraction;
+  if (calc) {
+    raw = unit.evaluate(slot, calc, { target: null });
+    fraction = !!spell.calcs[calc].mDisplayAsPercent;
+  } else {
+    raw = unit.atRank(spell.dataValues?.[name], slot);
+  }
+  if (!Number.isFinite(raw) || raw === 0) return 0;
+  if (!percent) return raw;
+  const text = String(spell.description ?? '');
+  const placed = new RegExp(`@${name}(\\*100)?@`, 'i').exec(text);
+  if (placed) fraction = fraction || !!placed[1];
+  else if (fraction === undefined) fraction = Math.abs(raw) <= 5;
+  return fraction ? raw : raw / 100;
+}
+
+/** The effect a steroid contributes, or null when the slot has no point in it. */
+export function steroidEffect(unit, slot, cfg, state) {
+  if (!unit.isLearned(slot)) return null;
+  const as = amountOf(unit, slot, cfg.attackSpeed, { percent: true });
+  const ad = amountOf(unit, slot, cfg.attackDamage, { percent: false });
+  if (!(as > 0) && !(ad > 0)) return null;
+  if (cfg.permanent) {
+    return {
+      onBuild(u) {
+        if (as > 0) u.stats.add('attackSpeedPct', as);
+        if (ad > 0) u.stats.add('attackDamage', ad);
+      },
+    };
+  }
+  const live = (u, time) => stateActive(u, state, time, { attack: true });
+  return {
+    attackSpeedBonusPct: as > 0 ? ({ unit: u, time }) => (live(u, time) ? as : 0) : undefined,
+    attackDamageBonusAt: ad > 0 ? ({ unit: u, time }) => (live(u, time) ? ad : 0) : undefined,
+  };
+}

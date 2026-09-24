@@ -411,10 +411,13 @@ test("Runaan's carries a kit's on-hit damage but not an attack modifier", () => 
   assert.ok(yunaraBolts > yunaraAlone * 2.5,
     `Yunara Q should reach the bolt targets: ${yunaraAlone.toFixed(0)} -> ${yunaraBolts.toFixed(0)}`);
 
-  const asheAlone = qTotal('ashe', [3031]);
-  const asheBolts = qTotal('ashe', [3031, runaan]);
-  assert.ok(asheBolts < asheAlone * 1.35,
-    `Ranger's Focus is an attack modifier and must not triple: ${asheAlone.toFixed(0)} -> ${asheBolts.toFixed(0)}`);
+  /*
+   * Ranger's Focus is an attack modifier: it now replaces the attack's damage
+   * inside its window rather than riding it as a separate on-hit row, so there
+   * is no Q row for bolts to carry at all -- with or without Runaan's.
+   */
+  assert.equal(qTotal('ashe', [3031]), 0);
+  assert.equal(qTotal('ashe', [3031, runaan]), 0, "Runaan's gave Ranger's Focus an on-hit row");
 });
 
 test('a champion casts one ability at a time', () => {

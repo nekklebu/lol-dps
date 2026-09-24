@@ -47,9 +47,13 @@ add('briar', {
      * missing Health". The missing-health half is part of every attack, not a
      * separate execute, and was left out.
      */
+    /*
+     * Only during Blood Frenzy: the window `content/steroids.js` opens for her
+     * W (BerserkDuration). Declared on every attack, it ran all fight.
+     */
     hits: [
-      { calc: 'TotalAttackBonusDamage', type: 'physical', label: 'W Blood Frenzy' },
-      { calc: 'TotalAttackPercentMissingHealth', type: 'physical', label: 'W Blood Frenzy' },
+      { calc: 'TotalAttackBonusDamage', type: 'physical', label: 'W Blood Frenzy', onlyInState: 'steroid:w' },
+      { calc: 'TotalAttackPercentMissingHealth', type: 'physical', label: 'W Blood Frenzy', onlyInState: 'steroid:w' },
     ],
     /* A timed buff, not a permanent attack playstyle. */
     attackCentric: false,

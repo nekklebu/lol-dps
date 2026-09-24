@@ -279,6 +279,13 @@ export class Unit {
    * effect that is allowed past the cap -- Hail of Blades says so outright --
    * lifts the cap for that attack.
    */
+  /** Flat attack damage a timed self-buff adds to attacks at this moment (Vayne's Final Hour). */
+  attackDamageBonusAt(ctx) {
+    let ad = 0;
+    for (const e of this.effects) ad += e.attackDamageBonusAt?.({ unit: this, ...ctx }) ?? 0;
+    return ad;
+  }
+
   attackSpeedAt(ctx) {
     let pct = 0;
     let uncapped = false;
@@ -363,6 +370,14 @@ export class Unit {
   /** Cooldown of a slot after ability haste. */
   cooldownOf(slot) {
     const spell = this.spell(slot);
+    /*
+     * An ability gated by something other than a cooldown can name how often
+     * it really comes back (`cooldownFrom`): Ashe's Ranger's Focus publishes
+     * none, and cannot restack while its own buff runs. Haste does not touch it.
+     */
+    const gate = this.registry?.abilitySpec(this.champion.alias, slot)?.cooldownFrom;
+    const published = spell?.cooldown?.length ? this.atRank(spell.cooldown, slot) : 0;
+    if (gate && !(published > 0)) return this.specNumber(slot, gate, 0);
     if (!spell?.cooldown?.length) return 0;
     const rank = this.rankOf(slot);
     const i = spell.cooldown.length >= 7 ? rank : rank - 1;
@@ -766,16 +781,19 @@ export class Unit {
   }
 
   /** Base attack damage per auto-attack, before crit and on-hit. */
-  autoAttackDamage() {
+  autoAttackDamage(ctx = {}) {
     /*
      * A kit whose attack is not one hit of attack damage says what it is:
      * Graves's shotgun is `SingleBulletDamage` plus three `MultiBulletDamage`
-     * pellets, twice his attack damage at eighteen and less than it at one.
+     * pellets, twice his attack damage at eighteen and less than it at one;
+     * during Ranger's Focus, Ashe's attacks deal `EmpoweredDamage` instead.
      */
-    const from = this.#attackFrom();
-    if (from) {
+    const found = this.#attackFrom(ctx);
+    if (found) {
       let sum = 0;
-      for (const h of from.hits) sum += (this.evaluate('p', h.calc, { target: null }) ?? 0) * (h.instances ?? 1);
+      for (const h of found.cfg.hits) {
+        sum += (this.evaluate(h.from ?? found.slot, h.calc, { target: null }) ?? 0) * (h.instances ?? 1);
+      }
       return sum;
     }
     return this.stats.totalOf('attackDamage');
@@ -785,17 +803,31 @@ export class Unit {
    * What an attack crits for: the attacker's multiplier, unless the kit ships
    * its own (Graves's `CritDamageMult`, half the usual bonus).
    */
-  attackCritMultiplier() {
-    const from = this.#attackFrom();
-    if (from?.critCalc) {
-      const bonus = this.evaluate('p', from.critCalc, { target: null });
+  attackCritMultiplier(ctx = {}) {
+    const found = this.#attackFrom(ctx);
+    if (found?.cfg.critCalc) {
+      const bonus = this.evaluate(found.slot, found.cfg.critCalc, { target: null });
       if (Number.isFinite(bonus)) return (1 + bonus) * this.stats.critDamageMod;
     }
     return this.stats.critMultiplier();
   }
 
-  #attackFrom() {
-    return this.registry?.abilitySpec(this.champion.alias, 'p')?.attackFrom ?? null;
+  /**
+   * The slot whose `attackFrom` shapes the attack at `ctx.time`: always, or
+   * only inside the state it names (`onlyInState`), which needs a time.
+   */
+  #attackFrom(ctx = {}) {
+    for (const slot of ['p', 'q', 'w', 'e', 'r']) {
+      const cfg = this.registry?.abilitySpec(this.champion.alias, slot)?.attackFrom;
+      if (!cfg) continue;
+      if (cfg.onlyInState) {
+        const windows = this.state?.stateWindows?.[cfg.onlyInState] ?? [];
+        const t = ctx.time;
+        if (!Number.isFinite(t) || !windows.some(([a, b]) => t >= a - 1e-9 && t <= b + 1e-9)) continue;
+      }
+      return { slot, cfg };
+    }
+    return null;
   }
 
   /** Seconds between auto-attacks. */
