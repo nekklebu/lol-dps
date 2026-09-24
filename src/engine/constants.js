@@ -86,28 +86,44 @@ export const ENGINE_ASSUMPTIONS = {
    *
    * Before this, every champion had rank 5 abilities at level 1.
    */
-  ranksAtLevel: (level, maxOrder = null, { ultimateAtOne = false } = {}) => {
+  ranksAtLevel: (level, maxOrder = null, {
+    ultimateAtOne = false,
+    /** Ranks a basic ability has: 5, or 6 for Jayce and Udyr. */
+    basicMax = 5,
+    /** Ranks the ultimate has: 3, 4 for those who start with it, 1 for Jayce, 6 for Udyr. */
+    ultimateRanks = 3,
+  } = {}) => {
     const lvl = Math.max(1, Math.min(18, level));
-    const spent = [16, 11, 6].filter((n) => lvl >= n).length;
-    const r = spent + (ultimateAtOne ? 1 : 0);
+    /*
+     * Two kits break the usual shape. Jayce's transform has one rank and is his
+     * from level one, so every point goes into six-rank Q, W and E. Udyr has
+     * no ultimate: his R is a fourth basic stance, six ranks like the others,
+     * with no level-six lock.
+     */
+    const ultBasic = ultimateRanks >= basicMax && basicMax > 5;
+    const ultFree = ultimateRanks <= 1;
+    const spent = ultBasic || ultFree ? 0 : [16, 11, 6].filter((n) => lvl >= n).length;
+    const r = ultBasic ? 0 : ultFree ? 1 : spent + (ultimateAtOne ? 1 : 0);
+    const slots = ultBasic ? ['q', 'w', 'e', 'r'] : ['q', 'w', 'e'];
     const order = normalizeMaxOrder(maxOrder);
     const basics = { q: 0, w: 0, e: 0, r };
     if (order) {
+      const ordered = ultBasic ? [...order, 'r'] : order;
       for (let at = 1; at <= lvl; at++) {
-        if (at === 6 || at === 11 || at === 16) continue;
+        if (!ultBasic && !ultFree && (at === 6 || at === 11 || at === 16)) continue;
         const cap = Math.ceil(at / 2);
-        const slot = order.find((s) => basics[s] === 0)
-          ?? order.find((s) => basics[s] < Math.min(5, cap));
+        const slot = ordered.find((s) => basics[s] === 0)
+          ?? ordered.find((s) => basics[s] < Math.min(basicMax, cap));
         if (slot) basics[slot] += 1;
       }
       return basics;
     }
     let points = lvl - spent;
-    const even = ['q', 'w', 'e'];
     let i = 0;
-    while (points > 0 && basics.q + basics.w + basics.e < 15) {
-      const slot = even[i % even.length];
-      if (basics[slot] < 5) { basics[slot] += 1; points -= 1; }
+    const total = () => slots.reduce((n, s) => n + basics[s], 0);
+    while (points > 0 && total() < basicMax * slots.length) {
+      const slot = slots[i % slots.length];
+      if (basics[slot] < basicMax) { basics[slot] += 1; points -= 1; }
       i += 1;
     }
     return basics;

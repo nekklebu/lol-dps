@@ -228,9 +228,8 @@ add('irelia', {
 
 add('katarina', {
   p: {
-    hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated' }],
-    notes: 'Voracity damage requires picking up a Dagger, which is positional ' +
-           'rather than on a cadence; counted once per rotation.',
+    // Voracity lands where a dagger is picked up: declared on Q and W, which drop them.
+    hits: [],
   },
 });
 

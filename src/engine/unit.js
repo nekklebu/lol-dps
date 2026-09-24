@@ -109,6 +109,8 @@ export class Unit {
     this.ranks = ranks ?? ENGINE_ASSUMPTIONS.ranksAtLevel(level, this.maxOrder, {
       // A four-rank ultimate is the one a champion starts with (Elise, Karma, Nidalee).
       ultimateAtOne: this.spell('r')?.maxRank === 4,
+      basicMax: this.spell('q')?.maxRank ?? 5,
+      ultimateRanks: this.spell('r')?.maxRank ?? 3,
     });
     this.registry = registry;
     this.constants = dataset.constants ?? {};

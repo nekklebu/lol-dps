@@ -1011,3 +1011,41 @@ test("Elise's spiderlings attack at their own rate, and Skittering Frenzy speeds
   unit.state.stateWindows = { [spec.steroid.state]: [[0, 3]] };
   assert.ok(unit.attackSpeedAt({ time: 1 }) > unit.stats.totalAttackSpeed());
 });
+
+test('six-rank kits level as the game levels them', () => {
+  // Jayce: a one-rank transform from level one, every point into six-rank Q, W and E.
+  assert.deepEqual(engine.build({ champion: 'jayce', level: 18 }).ranks, { q: 6, w: 6, e: 6, r: 1 });
+  assert.equal(engine.build({ champion: 'jayce', level: 1 }).ranks.r, 1);
+  // Udyr: four basic stances, no level-six lock, eighteen points.
+  const udyr = engine.build({ champion: 'udyr', level: 18 }).ranks;
+  assert.equal(udyr.q + udyr.w + udyr.e + udyr.r, 18);
+  assert.ok(Math.max(udyr.q, udyr.w, udyr.e, udyr.r) <= 6);
+  assert.equal(engine.build({ champion: 'udyr', level: 2 }).ranks.r + engine.build({ champion: 'udyr', level: 2 }).ranks.q
+    + engine.build({ champion: 'udyr', level: 2 }).ranks.w + engine.build({ champion: 'udyr', level: 2 }).ranks.e, 2);
+  // Everyone else is unchanged.
+  assert.deepEqual(engine.build({ champion: 'annie', level: 18 }).ranks, { q: 5, w: 5, e: 5, r: 3 });
+});
+
+test("Jayce lands both stances, with Shock Blast's own numbers", () => {
+  const unit = engine.build({ champion: 'jayce', level: 18 });
+  const target = engine.target({ health: 3000, armor: 0, magicResist: 0 });
+  const blast = unit.abilityDamage('q', 'ShockBlastDamage', { target });
+  assert.ok(Math.abs(blast - (285 + 1.3 * unit.stats.bonusOf('attackDamage'))) < 1e-6);
+  assert.ok(Math.abs(unit.abilityDamage('q', 'ShockBlastGateBonus', { target }) - 0.4 * blast) < 1e-6);
+  const sim = engine.simulate({ unit: engine.build({ champion: 'jayce', level: 18 }), target: dummy(), duration: 10 });
+  for (const re of [/^Q To the Skies!$/, /^Q Shock Blast$/, /^W Lightning Field$/, /^W Hyper Charge$/, /^E Thundering Blow$/]) {
+    assert.ok((rows(sim, re)[0]?.damage ?? 0) > 0, `${re} dealt nothing`);
+  }
+});
+
+test("Katarina's daggers deal Voracity where they are picked up, after they land", () => {
+  const unit = engine.build({ champion: 'katarina', level: 18 });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  const qs = sim.events.filter((e) => e.kind === 'ability' && e.slot === 'q').length;
+  const ws = sim.events.filter((e) => e.kind === 'ability' && e.slot === 'w').length;
+  const pickups = rows(sim, /^P Voracity$/)[0]?.hits ?? 0;
+  assert.ok(pickups > 0 && pickups <= qs + ws, `${pickups} pickups from ${qs} Q and ${ws} W`);
+  // Nothing without a dagger to pick up.
+  const noDaggers = engine.simulate({ unit: engine.build({ champion: 'katarina', level: 18 }), target: dummy(), duration: 10, rotation: ['e', 'r'] });
+  assert.deepEqual(rows(noDaggers, /Voracity/), []);
+});

@@ -420,24 +420,42 @@ add('gnar', {
 });
 
 add('jayce', {
+  /*
+   * Jayce plays both stances every rotation, as Elise does: each ability's
+   * hammer and cannon versions keep their own cooldowns and the transform is
+   * six seconds. He was scored as one stance or the other. Each slot now lands
+   * both; the cannon values are hand-entered where the data carries the
+   * hammer's in their place (`content/data-gaps.js`).
+   */
   q: {
-    hits: [{
-      calc: 'Damage', type: 'physical',
-      forms: { cannon: 'JayceShockBlast_Damage' },
-      alternatives: ['EmpoweredDamage'],
-    }],
-    notes: 'EmpoweredDamage is Shock Blast fired through the Acceleration Gate.',
+    hits: [
+      { calc: 'Damage', type: 'physical', label: 'Q To the Skies!' },
+      { calc: 'ShockBlastDamage', type: 'physical', typeSource: 'stated', label: 'Q Shock Blast' },
+    ],
   },
   w: {
-    hits: [{
-      calc: 'Damage', type: 'magic',
-      forms: { cannon: 'ActualDamage' },
-    }],
-    notes: 'Lightning Field in hammer, Hyper Charge in cannon.',
+    hits: [
+      // Lightning Field's total over its four seconds.
+      { calc: 'Damage', type: 'magic', label: 'W Lightning Field' },
+      // Hyper Charge: three empowered attacks at DamagePerc of AD, critting and applying on-hit.
+      {
+        calc: 'ActualDamage', type: 'physical', typeSource: 'stated', instances: 3,
+        canCrit: true, appliesOnHit: true, label: 'W Hyper Charge',
+      },
+    ],
   },
   e: {
-    /** Thundering Blow is hammer only; the cannon E is a gate and deals nothing. */
-    hits: [{ calc: 'FlatDamage', type: 'magic', onlyInForm: 'hammer' }],
+    hits: [
+      // Thundering Blow: "@PercHPDamage@ of the target's maximum Health (+100% bonus AD)" -- the percentage was missing.
+      { dataValue: 'PercHPDamage', percentOf: 'maxHealth', type: 'magic', typeSource: 'stated', label: 'E Thundering Blow' },
+      { calc: 'FlatDamage', type: 'magic', label: 'E Thundering Blow' },
+      /*
+       * Acceleration Gate deals nothing itself, but one Shock Blast fired
+       * through each gate deals GateBonus more. E comes back half as often as
+       * Q, so this lands the gated share on the gate's own cadence.
+       */
+      { calc: 'ShockBlastGateBonus', from: 'q', type: 'physical', typeSource: 'stated', label: 'Q Shock Blast (gated)' },
+    ],
   },
 });
 
@@ -567,6 +585,25 @@ add('hwei', {
  */
 
 add('katarina', {
+  /*
+   * Voracity: picking up a dagger deals the passive's TotalDamage and applies
+   * on-hit. Bouncing Blade's dagger lands 1.02 seconds after it strikes and
+   * Preparation's 1.25 seconds after the cast, and her standard combo picks up
+   * both, so each lands its pickup that long after the cast. It sat on the
+   * passive with nothing to fire it, so the simulation never counted a dagger.
+   * Shunpo's cooldown refund on a pickup is not modelled.
+   */
+  q: {
+    hits: [
+      { calc: 'TotalDamage', type: 'magic', label: 'Q Bouncing Blade' },
+      { calc: 'TotalDamage', from: 'p', type: 'magic', typeSource: 'stated', delay: 1.02, appliesOnHit: true, label: 'P Voracity' },
+    ],
+  },
+  w: {
+    hits: [
+      { calc: 'TotalDamage', from: 'p', type: 'magic', typeSource: 'stated', delay: 1.25, appliesOnHit: true, label: 'P Voracity' },
+    ],
+  },
   r: {
     /*
      * "Each knife deals @DamageCalc@ magic and @ADDamageCalc@ physical ...

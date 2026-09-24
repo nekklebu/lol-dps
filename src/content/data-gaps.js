@@ -63,6 +63,63 @@ export const DATA_GAPS = [
     reason: "Skittering Frenzy's passive bonus attack speed for her spiderlings.",
     source: 'League of Legends Wiki, Elise: spiderlings gain 5 / 10 / 15 / 20 / 25% bonus attack speed',
   },
+  /*
+   * Jayce's cannon abilities. Their own spell records are not in the data:
+   * `JayceShockBlast_Damage` sits on the hammer Q's record, so it reads the
+   * hammer's BaseDamage and a bonus AD ratio that record does not carry, and
+   * Hyper Charge's `ActualDamage` reads a DamagePerc that is not there. The
+   * corrected Shock Blast is a calculation of its own, in Riot's formula shape.
+   */
+  {
+    champion: 'jayce',
+    slot: 'q',
+    key: 'ShockBlastBaseDamage',
+    value: [80, 80, 121, 162, 203, 244, 285],
+    reason: "Shock Blast's base damage; the calculation that should carry it reads the hammer Q's.",
+    source: 'League of Legends Wiki, Jayce: Shock Blast 80 / 121 / 162 / 203 / 244 / 285 (+ 130% bonus AD)',
+  },
+  {
+    champion: 'jayce',
+    slot: 'q',
+    key: 'ShockBlastDamage',
+    calc: {
+      mFormulaParts: [
+        { mDataValue: 'ShockBlastBaseDamage', __type: 'NamedDataValueCalculationPart' },
+        { mStat: 2, mStatFormula: 2, mCoefficient: 1.3, __type: 'StatByCoefficientCalculationPart' },
+      ],
+      __type: 'GameCalculation',
+    },
+    reason: 'Shock Blast: its base plus 130% bonus AD, in place of the calculation that reads the hammer\'s values.',
+    source: 'League of Legends Wiki, Jayce: Shock Blast 80 / 121 / 162 / 203 / 244 / 285 (+ 130% bonus AD)',
+  },
+  {
+    champion: 'jayce',
+    slot: 'q',
+    key: 'GateBonus',
+    value: [0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4],
+    reason: "Acceleration Gate's damage increase on a Shock Blast fired through it (Riot's EmpowerMultiplier, missing).",
+    source: 'League of Legends Wiki, Jayce: Shock Blast through Acceleration Gate deals 40% increased damage',
+  },
+  {
+    champion: 'jayce',
+    slot: 'q',
+    key: 'ShockBlastGateBonus',
+    calc: {
+      mMultiplier: { mDataValue: 'GateBonus', __type: 'NamedDataValueCalculationPart' },
+      mModifiedGameCalculation: 'ShockBlastDamage',
+      __type: 'GameCalculationModified',
+    },
+    reason: "The extra damage one gated Shock Blast deals: ShockBlastDamage times GateBonus.",
+    source: 'League of Legends Wiki, Jayce: Shock Blast through Acceleration Gate deals 40% increased damage',
+  },
+  {
+    champion: 'jayce',
+    slot: 'w',
+    key: 'DamagePerc',
+    value: [0.7, 0.7, 0.78, 0.86, 0.94, 1.02, 1.1],
+    reason: "Hyper Charge's empowered attacks as a share of AD; `ActualDamage` reads it and it is missing.",
+    source: 'League of Legends Wiki, Jayce: Hyper Charge attacks deal 70 / 78 / 86 / 94 / 102 / 110% AD',
+  },
   {
     champion: 'elise',
     slot: 'r',
@@ -80,10 +137,12 @@ export function applyDataGaps(dataset) {
     const champ = dataset.champions?.[gap.champion];
     const spell = gap.slot === 'p' ? champ?.passive : champ?.spells?.find((s) => s.slot === gap.slot);
     if (!spell) continue;
-    spell.dataValues ??= {};
+    // A missing calculation, in Riot's own formula shape, or a missing data value.
+    const bag = gap.calc ? (spell.calcs ??= {}) : (spell.dataValues ??= {});
+    const fill = gap.calc ?? gap.value;
     // Already filled by an earlier registry over the same dataset counts as applied.
-    if (spell.dataValues[gap.key] !== undefined && spell.dataValues[gap.key] !== gap.value) continue;
-    spell.dataValues[gap.key] = gap.value;
+    if (bag[gap.key] !== undefined && bag[gap.key] !== fill) continue;
+    bag[gap.key] = fill;
     applied.push(gap);
   }
   return applied;

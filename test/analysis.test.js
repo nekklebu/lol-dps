@@ -430,7 +430,8 @@ test('content declares no field the engine never reads', () => {
    */
   const contentDir = new URL('../src/content/', import.meta.url);
   // The CLI is a legitimate consumer too: coverage keys are read there.
-  const engineDirs = ['../src/engine/', '../src/analysis/', '../src/cli/'];
+  // The formula evaluator in src/data reads the calculation shapes a data gap supplies.
+  const engineDirs = ['../src/engine/', '../src/analysis/', '../src/cli/', '../src/data/'];
 
   const read = (dirUrl) => {
     const out = [];
