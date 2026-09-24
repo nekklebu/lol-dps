@@ -699,14 +699,27 @@ test('an ability counts as ranged only when its damage lands at range', async ()
   assert.ok(ranged('leesin').includes('q'), 'Sonic Wave hits at range before the dash');
 });
 
-test('Hypershot amplifies only ability damage dealt from range', () => {
-  const amp = (alias, source) => engine.build({ champion: alias, level: 18, items: [4628] })
-    .effects.find((x) => x.source === 'item:4628')
-    .amps({ source, type: 'magic', time: 0 });
-  assert.deepEqual(amp('alistar', 'W Headbutt'), [], 'a dash is not a long-range hit');
-  assert.deepEqual(amp('alistar', 'Q Pulverize'), []);
-  assert.equal(amp('lux', 'Q Light Binding').length, 1);
-  // Item and rune damage is not ability damage, however far the holder stands.
-  assert.deepEqual(amp('lux', 'Torment'), []);
-  assert.deepEqual(amp('lux', 'Auto Attack'), []);
+test('Hypershot opens a six second window on a long-range ability hit, for all damage', () => {
+  const hypershot = (alias) => {
+    const unit = engine.build({ champion: alias, level: 18, items: [4628] });
+    const effect = unit.effects.find((x) => x.source === 'item:4628');
+    return { unit, effect, amp: (source, time) => effect.amps({ unit, source, time, type: 'physical' }) };
+  };
+  // Nothing in Alistar's kit hits from 600 units: a dash is not a long-range hit.
+  const ali = hypershot('alistar');
+  assert.deepEqual(ali.amp('W Headbutt', 0), []);
+  assert.deepEqual(ali.amp('Auto Attack', 1), []);
+
+  const cait = hypershot('caitlyn');
+  assert.deepEqual(cait.amp('Auto Attack', 0), [], 'no window before a long-range hit');
+  assert.deepEqual(cait.amp('Torment', 0.5), [], 'an item proc does not open it');
+  assert.equal(cait.amp('Q Piercing Peacemaker', 1).length, 1, 'the opening hit is amplified');
+  // Attacks and item damage inside the window are amplified too.
+  assert.equal(cait.amp('Auto Attack', 4).length, 1);
+  assert.equal(cait.amp('Torment', 6.9).length, 1);
+  assert.deepEqual(cait.amp('Auto Attack', 7.2), [], 'the window is six seconds');
+  // The reveal belongs to the enemy that was marked.
+  cait.amp('Q Piercing Peacemaker', 10);
+  cait.effect.onKill({ unit: cait.unit });
+  assert.deepEqual(cait.amp('Auto Attack', 10.5), []);
 });

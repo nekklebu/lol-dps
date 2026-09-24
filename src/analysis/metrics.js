@@ -531,6 +531,14 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
     for (const w of walked) w.s.castOnlyTimes = w.times.map((time) => ({ time, weight: 1 }));
   }
 
+  /*
+   * The same casts by slot, for effects whose window only some abilities open
+   * (Horizon Focus's Hypershot, from the ones that land their damage at range).
+   */
+  unit.state.castTimesBySlot = Object.fromEntries(slots
+    .filter((s) => s.castsHappen && s.spec.hits?.length)
+    .map((s) => [s.slot, s.castOnlyTimes.map((c) => c.time)]));
+
   // Casts that damage: an attack reset that deals nothing is not one.
   unit.state.abilityCastTimes = slots
     .flatMap((s) => (s.castsHappen && s.spec.hits?.length ? s.castOnlyTimes.map((c) => c.time) : []))

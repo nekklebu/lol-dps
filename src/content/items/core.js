@@ -326,31 +326,55 @@ add({
 add({
   id: 4628,
   name: 'Horizon Focus',
-  requires: ['DamageAmp', 'SnipeRange'],
+  requires: ['DamageAmp', 'SnipeRange', 'BuffDuration'],
   assertText: ['Hypershot', 'Ability damage'],
   partial: true,
-  omits: ["DamageAmp's scope: the current description documents only the reveal, " +
-    'so the 10% is applied to the ability damage that triggers Hypershot and nothing else'],
+  omits: ["the damage increase is not in Riot's current description, which documents " +
+    'only the reveal; DamageAmp and BuffDuration are read from the data'],
   build(unit, dv) {
     /*
-     * Hypershot triggers on ability damage dealt to a champion from SnipeRange
-     * or further, and the amplifier is applied to exactly that damage.
+     * Hypershot: ability damage dealt to a champion from SnipeRange or further
+     * reveals them, and for BuffDuration seconds all of the holder's damage to
+     * them -- attacks, items and runes included -- is increased by DamageAmp.
      *
      * It was gated on the longest cast range anywhere in the kit and then
-     * applied to every source except basic attacks -- item and rune procs
-     * included. Alistar's Headbutt, a 650-range dash that hits in melee, was
-     * enough to give an ability power Alistar ten percent on everything.
-     * Now each ability is asked whether its damage lands at range (see
-     * `content/ability-reach.js`), and only those abilities' damage counts.
+     * applied to every source but basic attacks, all fight long. Alistar's
+     * Headbutt, a 650-range dash that hits in melee, was enough to give an
+     * ability power Alistar ten percent on everything. Now each ability is
+     * asked whether its damage lands at range (`content/ability-reach.js`),
+     * and only a hit from one of those opens the window.
      */
     const ranged = new Set(['q', 'w', 'e', 'r']
       .filter((slot) => damagesAtRange(unit.champion.alias, unit.spell(slot), dv.SnipeRange)));
+    // Ability damage is labelled by its slot; items, runes and attacks are not.
+    const triggers = (source) => {
+      const m = /^([QWER]) /.exec(source ?? '');
+      return !!m && ranged.has(m[1].toLowerCase());
+    };
+    const within = (times, t) => times.some((at) => at <= t + 1e-9 && t <= at + dv.BuffDuration + 1e-9);
     return {
-      amps: ({ source }) => {
-        // Ability damage is labelled by its slot; items, runes and attacks are not.
-        const m = /^([QWER]) /.exec(source ?? '');
-        return m && ranged.has(m[1].toLowerCase()) ? [dv.DamageAmp] : [];
+      amps: (ctx) => {
+        const { unit: u, source, time = 0 } = ctx;
+        if (!ranged.size) return [];
+        if (atCeiling(ctx)) {
+          /*
+           * The ceiling does not deal damage in time order -- each ability's
+           * casts, then the attacks -- so the windows come from the casts it
+           * lays out beforehand rather than from the hits as they land.
+           */
+          const casts = [...ranged].flatMap((slot) => u.state.castTimesBySlot?.[slot] ?? []);
+          return within(casts, time) ? [dv.DamageAmp] : [];
+        }
+        // The simulation deals in time order: a qualifying hit opens the window, itself included.
+        const opened = u.state.buffs.get('hypershot') ?? [];
+        if (triggers(source) && opened.at(-1) !== time) {
+          opened.push(time);
+          u.state.buffs.set('hypershot', opened);
+        }
+        return within(opened, time) ? [dv.DamageAmp] : [];
       },
+      // The reveal was on the enemy that died; the next one is not marked.
+      onKill: ({ unit: u, ceiling }) => { if (!ceiling) u.state.buffs.delete('hypershot'); },
     };
   },
 });
