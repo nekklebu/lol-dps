@@ -36,10 +36,17 @@ add('aatrox', {
      * tooltip markup, so it is declared here.
      */
     hits: [{
-      calc: 'PDamage', type: 'magic', typeSource: 'stated',
-      percentOf: 'maxHealth', appliesOnHit: true,
+      calc: 'PDamage', type: 'magic', typeSource: 'stated', percentOf: 'maxHealth',
     }],
-    empowersNextAttack: true,
+    /*
+     * Periodically, on Riot's own `PCooldown` (22 seconds falling to 10 by
+     * level), each attack or ability hit taking `PChargeRate` seconds off it.
+     * Declared as `empowersNextAttack`, which the simulation never reads on a
+     * passive, so it never landed there.
+     */
+    everyNthAttack: 1,
+    procGate: { cooldown: 'PCooldown', refundPerHit: 'PChargeRate' },
+    propagatesOnHit: false,
     notes: 'Also heals Aatrox for a share of the damage dealt.',
   },
 });
@@ -166,7 +173,7 @@ add('galio', {
     // Colossal Smash: "Every few seconds, Galio's next basic attack deals bonus magic damage".
     hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated' }],
     everyNthAttack: 1,
-    procGate: { perTargetCooldown: 'PassiveCooldown' },
+    procGate: { cooldown: 'PassiveCooldown' },
     propagatesOnHit: false,
   },
 });
@@ -175,7 +182,7 @@ add('gangplank', {
     // Trial by Fire: "Every few seconds, Gangplank's melee strike will set his opponent on fire" -- true damage.
     hits: [{ calc: 'TotalDamage', type: 'true', typeSource: 'inferred' }],
     everyNthAttack: 1,
-    procGate: { perTargetCooldown: 'Cooldown' },
+    procGate: { cooldown: 'Cooldown' },
     propagatesOnHit: false,
   },
   q: {
@@ -372,8 +379,10 @@ add('nunu', {
 add('poppy', {
   p: {
     hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'inferred' }],
-    notes: 'Iron Ambassador throws a buckler on a cooldown; it is not tied to ' +
-           'the attack cadence.',
+    // Iron Ambassador: her next attack throws the buckler, on Riot's `ActualCooldown` (16/12/8 by level).
+    everyNthAttack: 1,
+    procGate: { cooldown: 'ActualCooldown' },
+    propagatesOnHit: false,
   },
 });
 
@@ -390,8 +399,14 @@ add('qiyana', {
 add('quinn', {
   p: {
     hits: [{ calc: 'BonusDamage', type: 'physical', typeSource: 'stated' }],
-    notes: 'Harrier marks periodically; the bonus applies to the first attack ' +
-           'against a marked target, so it is not a per-attack effect.',
+    /*
+     * Harrier marks a target periodically and her next attack on it consumes
+     * the mark. The cooldown, 7 seconds down to 2.56 with critical strike
+     * chance, is not in Riot's data; it is hand-entered (`content/data-gaps.js`).
+     */
+    everyNthAttack: 1,
+    procGate: { cooldown: { from: 'HarrierCooldownMax', to: 'HarrierCooldownMin', by: 'critChance' } },
+    propagatesOnHit: false,
   },
 });
 

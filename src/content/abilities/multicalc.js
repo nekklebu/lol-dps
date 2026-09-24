@@ -1,4 +1,4 @@
-import { defineAbilities } from '../schema.js';
+import { defineAbilities, damage } from '../schema.js';
 
 /**
  * Abilities that expose more than one damage calculation.
@@ -458,7 +458,8 @@ add('elise', {
       // "@BaseDamage@ plus @HumanPercentHealth@ current Health": the flat half was missing.
       { dataValue: 'BaseDamage', type: 'magic', typeSource: 'stated', label: 'Q Neurotoxin' },
       { calc: 'HumanPercentHealth', type: 'magic', label: 'Q Neurotoxin' },
-      { dataValue: 'SpiderBaseDamage', type: 'magic', typeSource: 'inferred', label: 'Q Venomous Bite' },
+      // Venomous Bite applies on-hit effects.
+      { dataValue: 'SpiderBaseDamage', type: 'magic', typeSource: 'inferred', label: 'Q Venomous Bite', appliesOnHit: true },
       // Its percentage is hand-entered: see `content/data-gaps.js`.
       { calc: 'MissingHPDamage', type: 'magic', percentOf: 'missingHealth', label: 'Q Venomous Bite' },
     ],
@@ -470,6 +471,34 @@ add('elise', {
      * is), so it is not modelled.
      */
     hits: [{ calc: 'TotalDamage', type: 'magic', label: 'W Volatile Spiderling' }],
+  },
+  r: {
+    hits: [],
+    /*
+     * Spiderlings: Spider Form summons the ones she stored, one per human
+     * ability that hit, up to BaseSpiderlingsStored by the ultimate's rank.
+     * Three are taken (her E, Q and W), capped by rank. They persist while she
+     * is a spider and attack her target at SpiderlingAttackSpeed, raised by
+     * Skittering Frenzy's passive, for Riot's `SpiderlingTotalDamage` each.
+     * The attack rate is hand-entered (`content/data-gaps.js`).
+     */
+    effect(unit) {
+      const cap = unit.specNumber('r', 'BaseSpiderlingsStored', 0);
+      const count = Math.min(3, cap);
+      const base = unit.specNumber('r', 'SpiderlingAttackSpeed', 0);
+      const bonus = unit.isLearned('w') ? unit.specNumber('w', 'SpiderlingBonusAS', 0) : 0;
+      const rate = base * (1 + bonus);
+      if (!(count > 0) || !(rate > 0) || !unit.isLearned('r')) return null;
+      return {
+        tick({ unit: u, target, time }) {
+          const next = u.state.counters.get('spiderlings') ?? 0;
+          if (time + 1e-9 < next) return [];
+          u.state.counters.set('spiderlings', next + 1 / rate);
+          const v = u.abilityDamage('r', 'SpiderlingTotalDamage', { target });
+          return v > 0 ? [damage({ amount: v * count, type: 'magic', source: 'Spiderlings' })] : [];
+        },
+      };
+    },
   },
 });
 
@@ -969,6 +998,21 @@ add('belveth', {
   },
 });
 add('yone', {
+  w: {
+    /*
+     * Spirit Cleave: "@BaseDamage*0.5@ + @MaxHealthDamage*50@% max Health
+     * physical damage and @BaseDamage*0.5@ + @MaxHealthDamage*50@% max Health
+     * magic damage" -- one figure split evenly across two types. Its tooltip
+     * names data values rather than a calculation, so the derived path found
+     * no damage and W was never cast.
+     */
+    hits: [
+      { dataValue: 'BaseDamage', scale: 0.5, type: 'physical', typeSource: 'stated', label: 'W Spirit Cleave' },
+      { dataValue: 'MaxHealthDamage', percentOf: 'maxHealth', scale: 0.5, type: 'physical', typeSource: 'stated', label: 'W Spirit Cleave' },
+      { dataValue: 'BaseDamage', scale: 0.5, type: 'magic', typeSource: 'stated', label: 'W Spirit Cleave' },
+      { dataValue: 'MaxHealthDamage', percentOf: 'maxHealth', scale: 0.5, type: 'magic', typeSource: 'stated', label: 'W Spirit Cleave' },
+    ],
+  },
   r: {
     /*
      * "strikes all enemies along a path for @TooltipDamage@ physical damage

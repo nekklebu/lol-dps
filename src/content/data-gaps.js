@@ -19,6 +19,58 @@ export const DATA_GAPS = [
       + "the spider Q's own record is not in the data, so the bite's percent damage was 0.",
     source: 'League of Legends Wiki: 8% (+3% per 100 AP) of the target\'s missing health',
   },
+  {
+    champion: 'quinn',
+    slot: 'p',
+    key: 'HarrierCooldownMax',
+    value: [7, 7, 7, 7, 7, 7, 7],
+    reason: "Harrier's cooldown with no critical strike chance. The passive record carries its damage but no cooldown.",
+    source: 'League of Legends Wiki: Harrier cooldown 7 - 2.56 (based on critical strike chance)',
+  },
+  {
+    champion: 'quinn',
+    slot: 'p',
+    key: 'HarrierCooldownMin',
+    value: [2.56, 2.56, 2.56, 2.56, 2.56, 2.56, 2.56],
+    reason: "Harrier's cooldown at full critical strike chance.",
+    source: 'League of Legends Wiki: Harrier cooldown 7 - 2.56 (based on critical strike chance)',
+  },
+  /*
+   * Elise's spider abilities. Only the human spells' records are in the data,
+   * so Skittering Frenzy's numbers and the spiderlings' attack rate are missing.
+   */
+  {
+    champion: 'elise',
+    slot: 'w',
+    key: 'SkitteringFrenzyAS',
+    value: [0.7, 0.7, 0.85, 1.0, 1.15, 1.3, 1.3],
+    reason: "Skittering Frenzy's active bonus attack speed; the spider W's record is not in the data.",
+    source: 'League of Legends Wiki, Elise: 70 / 85 / 100 / 115 / 130% bonus attack speed for 3 seconds',
+  },
+  {
+    champion: 'elise',
+    slot: 'w',
+    key: 'SkitteringFrenzyDuration',
+    value: [3, 3, 3, 3, 3, 3, 3],
+    reason: "Skittering Frenzy's duration.",
+    source: 'League of Legends Wiki, Elise: 70 / 85 / 100 / 115 / 130% bonus attack speed for 3 seconds',
+  },
+  {
+    champion: 'elise',
+    slot: 'w',
+    key: 'SpiderlingBonusAS',
+    value: [0.05, 0.05, 0.1, 0.15, 0.2, 0.25, 0.25],
+    reason: "Skittering Frenzy's passive bonus attack speed for her spiderlings.",
+    source: 'League of Legends Wiki, Elise: spiderlings gain 5 / 10 / 15 / 20 / 25% bonus attack speed',
+  },
+  {
+    champion: 'elise',
+    slot: 'r',
+    key: 'SpiderlingAttackSpeed',
+    value: [0.665, 0.665, 0.665, 0.665, 0.665, 0.665, 0.665],
+    reason: "The spiderlings' base attack speed; the unit's stats are not in the data.",
+    source: "League of Legends Wiki, Elise: spiderling attack speed 0.665 (+ 0% - 25% based on Skittering Frenzy's rank)",
+  },
 ];
 
 /** Fill every gap that is still open in this dataset; returns the ones applied. */

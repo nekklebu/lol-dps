@@ -262,9 +262,27 @@ export class Unit {
        */
       const eff = /^Effect(\d+)Amount$/.exec(value);
       if (!(Number.isFinite(v) && v !== 0) && eff) v = this.atRank(spell?.effectAmounts?.[Number(eff[1]) - 1], slot);
+      // Or a calculation: Poppy's `ActualCooldown`, Aatrox's `PCooldown`, by level.
+      if (!(Number.isFinite(v) && v !== 0) && spell?.calcs?.[value]) v = this.evaluate(slot, value, { target: null });
       if (Number.isFinite(v) && v !== 0) return v;
     }
     return fallback;
+  }
+
+  /**
+   * How long an attack-proc gate stays shut after it fires: a number, a data
+   * value or calculation name, or `{ from, to, by }` interpolated on a stat
+   * share (Quinn's Harrier, 7 seconds down to 2.56 at full critical strike).
+   */
+  gateCooldown(slot, gate) {
+    const cd = gate?.cooldown ?? gate?.perTargetCooldown;
+    if (cd && typeof cd === 'object') {
+      const from = this.specNumber(slot, cd.from, 0);
+      const to = this.specNumber(slot, cd.to, from);
+      const share = Math.max(0, Math.min(1, this.stats.totalOf(cd.by) || 0));
+      return from - (from - to) * share;
+    }
+    return this.specNumber(slot, cd, 0);
   }
 
   /**
@@ -702,7 +720,7 @@ export class Unit {
    * The basis and the scale come from Riot's own tooltip, the same way a
    * calculation's do.
    */
-  abilityDataValueDamage(slot, name, { target = null } = {}) {
+  abilityDataValueDamage(slot, name, { target = null, percentOf = null } = {}) {
     const spell = this.spell(slot);
     const values = spell?.dataValues?.[name];
     if (!Array.isArray(values) || !values.length || !this.isLearned(slot)) return null;
@@ -710,6 +728,11 @@ export class Unit {
     const raw = this.atRank(values, slot);
     if (!Number.isFinite(raw)) return null;
 
+    /*
+     * A basis the spec states outright, for a fraction the tooltip writes in a
+     * way the text reader does not follow (Yone's "@MaxHealthDamage*50@%").
+     */
+    if (percentOf) return target ? raw * target.accessor()(percentOf, 'total') : 0;
     const meta = percentBasisFromText(spell, name);
     if (!meta) return raw;
     if (!target) return 0;

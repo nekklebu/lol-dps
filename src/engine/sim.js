@@ -145,7 +145,9 @@ export class Simulation {
       if (target.kills > killsBefore) {
         for (const e of unit.effects) e.onKill?.({ unit, target, time });
         // Per-enemy cooldowns and stacks belong to the enemy that died.
-        gateReady.clear();
+        for (const [slot] of gateReady) {
+          if (abilitySpecs[slot]?.procGate?.perTargetCooldown !== undefined) gateReady.delete(slot);
+        }
         abilityStacks.n = 0;
       }
       return credited;
@@ -275,12 +277,15 @@ export class Simulation {
      * A hit's value, whether Riot ships it as a calculation or a data value,
      * read from the spell it names with `from` when that is another slot's.
      */
-    const hitValue = (slot, hit) => (hit.dataValue
-      ? unit.abilityDataValueDamage(hit.from ?? slot, hit.dataValue, { target })
-      : unit.abilityDamage(hit.from ?? slot, hit.calc, {
-        target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy,
-        alternatives: hit.alternatives,
-      }));
+    const hitValue = (slot, hit) => {
+      const v = hit.dataValue
+        ? unit.abilityDataValueDamage(hit.from ?? slot, hit.dataValue, { target, percentOf: hit.percentOf })
+        : unit.abilityDamage(hit.from ?? slot, hit.calc, {
+          target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy,
+          alternatives: hit.alternatives,
+        });
+      return v == null ? v : v * (hit.scale ?? 1);
+    };
     /** Whether a hit exists in the state the champion is in right now. */
     const hitLive = (hit, attack = false) => (!hit.onlyInState || stateActive(unit, hit.onlyInState, time, { attack }))
       && (!hit.notInState || !stateActive(unit, hit.notInState, time, { attack }));
@@ -433,6 +438,7 @@ export class Simulation {
       }
       // Stacking effects that count damaging casts (Spear of Shojin) read this.
       if (dealtThisCast) unit.state.abilityCastTimes.push(time);
+      if (dealtThisCast) refundGates();
 
       if (dealtThisCast && stacking) {
         if (time - abilityStacks.last > stackFor) abilityStacks.n = 0;
@@ -534,6 +540,17 @@ export class Simulation {
       }
       events.push({ time, kind: 'ability', slot, label });
       return true;
+    };
+
+    /*
+     * A gate that comes back sooner with every hit (Aatrox's Deathbringer
+     * Stance, `refundPerHit` seconds per attack or ability that lands).
+     */
+    const refundGates = () => {
+      for (const [slot, ready] of gateReady) {
+        const cut = unit.specNumber(slot, abilitySpecs[slot]?.procGate?.refundPerHit, 0);
+        if (cut > 0 && ready > time) gateReady.set(slot, Math.max(time, ready - cut));
+      }
     };
 
     /*
@@ -651,9 +668,9 @@ export class Simulation {
         }
       }
       for (const slot of gatesFired) {
-        const spec = abilitySpecs[slot];
-        gateReady.set(slot, time + unit.specNumber(slot, spec.procGate.perTargetCooldown, 0));
+        gateReady.set(slot, time + unit.gateCooldown(slot, abilitySpecs[slot].procGate));
       }
+      refundGates();
       if (armedFired) {
         armedCharges -= armedShots;
         if (armedCharges <= 0) armedUntil = -Infinity;

@@ -970,3 +970,44 @@ test('a steroid can read numbered effect amounts (Supercharge)', () => {
   const as = unit.atRank(e.effectAmounts[4], 'e');
   assert.ok(Math.abs(unit.attackSpeedAt({ time: 1 }) - unit.stats.attackSpeedWith(as)) < 1e-9);
 });
+
+test('a periodic passive runs on its own cooldown, refunded by hits where the kit says so', () => {
+  // Poppy's Iron Ambassador on Riot's ActualCooldown calculation, not reset by a kill.
+  const poppy = engine.build({ champion: 'poppy', level: 18 });
+  assert.equal(poppy.gateCooldown('p', engine.registry.abilitySpec('poppy', 'p').procGate),
+    poppy.evaluate('p', 'ActualCooldown', { target: null }));
+  const chain = engine.target({ health: 300, armor: 0, magicResist: 0, respawn: true });
+  const p = passiveHits('poppy', { rotation: [], target: chain, duration: 10 });
+  assert.ok(p.sim.kills >= 2, 'kills happen');
+  assert.ok(p.hits <= 2, `${p.hits} bucklers in ten seconds on an eight second cooldown`);
+
+  // Deathbringer Stance comes back sooner the more Aatrox hits.
+  const bare = passiveHits('aatrox', { rotation: [], duration: 20 }).hits;
+  const casting = passiveHits('aatrox', { duration: 20 }).hits;
+  assert.ok(casting >= bare, `${casting} with abilities, ${bare} without`);
+});
+
+test("Harrier's cooldown falls with critical strike chance", () => {
+  const gate = engine.registry.abilitySpec('quinn', 'p').procGate;
+  const none = engine.build({ champion: 'quinn', level: 18 });
+  const crit = engine.build({ champion: 'quinn', level: 18, items: [itemId('Infinity Edge')] });
+  assert.equal(none.gateCooldown('p', gate), 7);
+  const c = crit.stats.totalOf('critChance');
+  assert.ok(Math.abs(crit.gateCooldown('p', gate) - (7 - 4.44 * c)) < 1e-9);
+});
+
+test("Elise's spiderlings attack at their own rate, and Skittering Frenzy speeds her up", () => {
+  const unit = engine.build({ champion: 'elise', level: 11 });
+  const sim = engine.simulate({ unit, target: dummy(), duration: 10 });
+  const spiders = rows(sim, /^Spiderlings$/)[0];
+  assert.ok(spiders?.damage > 0, 'spiderlings deal damage');
+  const rate = unit.specNumber('r', 'SpiderlingAttackSpeed', 0) * (1 + unit.specNumber('w', 'SpiderlingBonusAS', 0));
+  assert.ok(Math.abs(spiders.hits - Math.ceil(10 * rate)) <= 1, `${spiders.hits} volleys at ${rate.toFixed(3)} a second`);
+  // Hand-entered, and listed as such.
+  for (const key of ['SkitteringFrenzyAS', 'SpiderlingAttackSpeed']) {
+    assert.ok(engine.registry.dataGaps.some((g) => g.champion === 'elise' && g.key === key), key);
+  }
+  const spec = engine.registry.abilitySpec('elise', 'w');
+  unit.state.stateWindows = { [spec.steroid.state]: [[0, 3]] };
+  assert.ok(unit.attackSpeedAt({ time: 1 }) > unit.stats.totalAttackSpeed());
+});

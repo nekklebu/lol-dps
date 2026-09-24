@@ -24,6 +24,8 @@ import { stateActive } from './schema.js';
 export const STEROIDS = {
   'tristana.q': { attackSpeed: 'AttackSpeedMod', duration: 'BuffDuration' },
   'ashe.q': { attackSpeed: 'BonusAS', duration: 'BuffDuration' },
+  // Skittering Frenzy, hand-entered in `content/data-gaps.js`.
+  'elise.w': { attackSpeed: 'SkitteringFrenzyAS', duration: 'SkitteringFrenzyDuration' },
   // Supercharge: "@Effect5Amount*100@% Attack Speed for @Effect2Amount@ seconds".
   'kaisa.e': { attackSpeed: 'Effect5Amount', duration: 'Effect2Amount' },
   'twitch.q': { attackSpeed: 'AttackSpeedMod', duration: 'AttackSpeedDuration' },

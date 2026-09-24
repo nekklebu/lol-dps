@@ -464,10 +464,12 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
      * can do, and a target does pass through it.
      */
     if (attackDriven && spec.procGate) {
-      const cdGate = unit.specNumber(slot, spec.procGate.perTargetCooldown, 0);
+      const cdGate = unit.gateCooldown(slot, spec.procGate);
+      // Refunded by every attack that lands, as the simulation does (Aatrox).
+      const refund = unit.specNumber(slot, spec.procGate.refundPerHit, 0);
       let ready = -Infinity;
       attackTimes = attackTimes.filter((a) => {
-        if (a.time < ready - 1e-9) return false;
+        if (a.time < ready - 1e-9) { ready = Math.max(a.time, ready - refund); return false; }
         ready = a.time + cdGate;
         return true;
       });
@@ -677,9 +679,10 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
       const calcName = typeof variant === 'string' ? variant : (variant?.calc ?? hit.calc);
       // A form may change the damage type too: Shyvana's dragon Q is true damage.
       const hitType = variant?.type ?? hit.type;
-      const value = hit.dataValue
-        ? unit.abilityDataValueDamage(src, hit.dataValue, { target })
-        : unit.abilityDamage(src, calcName, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true });
+      const value = (hit.dataValue
+        ? unit.abilityDataValueDamage(src, hit.dataValue, { target, percentOf: hit.percentOf })
+        : unit.abilityDamage(src, calcName, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true }))
+        * (hit.scale ?? 1);
       if (!value) continue;
       s.dealt = true;
       /*
