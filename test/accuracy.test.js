@@ -941,3 +941,22 @@ test('Petricite Burst and Runic Blade spend charges that casts store', () => {
   const riven = engine.simulate({ unit: engine.build({ champion: 'riven', level: 18 }), target: dummy(), duration: 3, rotation: ['q'] });
   assert.equal(rows(riven, /Runic Blade/)[0]?.hits ?? 0, Math.min(3, riven.attacks), 'Broken Wings grants three charges');
 });
+
+test('Parrrley deals damage though its tooltip is a template', () => {
+  const sim = engine.simulate({ unit: engine.build({ champion: 'gangplank', level: 18 }), target: dummy(), duration: 10, rotation: ['q'] });
+  assert.ok((rows(sim, /^Q Parrrley$/)[0]?.hits ?? 0) >= 2);
+});
+
+test('passives with no spec now fire as their text says', () => {
+  // Love Tap and Unseen Threat once per enemy; Determination every third attack.
+  const once = (champion) => passiveHits(champion, { rotation: [] }).hits;
+  assert.equal(once('missfortune'), 1);
+  assert.equal(once('khazix'), 1);
+  const xin = passiveHits('xinzhao', { rotation: [] });
+  assert.equal(xin.hits, Math.floor(xin.sim.attacks / 3));
+  // Colossal Smash and Trial by Fire on their cooldowns; More Sparkles! after spells.
+  assert.ok(passiveHits('galio', { rotation: [], duration: 10 }).hits <= 2);
+  assert.equal(passiveHits('gangplank', { rotation: [], duration: 10 }).hits, 1);
+  assert.equal(passiveHits('zoe', { rotation: [] }).hits, 0);
+  assert.ok(passiveHits('zoe').hits > 0);
+});

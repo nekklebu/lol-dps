@@ -132,6 +132,71 @@ add('graves', {
   },
 });
 
+/*
+ * Passives that had no spec at all, so nothing fired: each is Riot's own
+ * calculation on the passive, triggered as the passive text says.
+ */
+add('missfortune', {
+  p: {
+    // Love Tap: "bonus physical damage whenever she basic attacks a new target" -- once per enemy.
+    hits: [{ calc: 'TotalDamage', type: 'physical', typeSource: 'stated' }],
+    everyNthAttack: 1,
+    procGate: { perTargetCooldown: Infinity },
+    propagatesOnHit: false,
+  },
+});
+add('xinzhao', {
+  p: {
+    // Determination: "Every third attack deals bonus damage".
+    hits: [{ calc: 'TotalDamage', type: 'physical', typeSource: 'inferred' }],
+    everyNthAttack: 3,
+    propagatesOnHit: false,
+  },
+});
+add('zoe', {
+  p: {
+    // More Sparkles!: "next basic attack after casting a spell deals bonus magic damage".
+    hits: [{ calc: 'PassiveDamage', type: 'magic', typeSource: 'stated' }],
+    armedByCasts: {},
+    propagatesOnHit: false,
+  },
+});
+add('galio', {
+  p: {
+    // Colossal Smash: "Every few seconds, Galio's next basic attack deals bonus magic damage".
+    hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated' }],
+    everyNthAttack: 1,
+    procGate: { perTargetCooldown: 'PassiveCooldown' },
+    propagatesOnHit: false,
+  },
+});
+add('gangplank', {
+  p: {
+    // Trial by Fire: "Every few seconds, Gangplank's melee strike will set his opponent on fire" -- true damage.
+    hits: [{ calc: 'TotalDamage', type: 'true', typeSource: 'inferred' }],
+    everyNthAttack: 1,
+    procGate: { perTargetCooldown: 'Cooldown' },
+    propagatesOnHit: false,
+  },
+  q: {
+    /*
+     * Parrrley. Its tooltip is a template reference with no damage markup, so
+     * the derived path found nothing and his main ability dealt no damage.
+     * `ShotDamage` is the shot; it crits and applies on-hit like an attack.
+     */
+    hits: [{ calc: 'ShotDamage', type: 'physical', typeSource: 'inferred', canCrit: true, appliesOnHit: true }],
+  },
+});
+add('khazix', {
+  p: {
+    // Unseen Threat: his first attack from out of sight -- once per enemy.
+    hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'inferred' }],
+    everyNthAttack: 1,
+    procGate: { perTargetCooldown: Infinity },
+    propagatesOnHit: false,
+  },
+});
+
 add('hwei', {
   p: {
     hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated' }],

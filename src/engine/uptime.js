@@ -139,6 +139,8 @@ export function abilityDamageShare(unit, referenceTarget = null) {
     const spec = unit.registry?.abilitySpec(unit.champion.alias, slot);
     if (!spec?.hits?.length) continue;
     if (!spec.everyNthAttack && !spec.onHitWhileActive && !spec.armedByCasts) continue;
+    // A gated proc (once per enemy, or per cooldown) is occasional, not part of every attack.
+    if (spec.procGate) continue;
     // A shot armed by casts rides about every other attack when casts are woven in.
     const every = spec.armedByCasts ? 2 : (spec.everyNthAttack ?? 1);
     for (const hit of spec.hits) {
