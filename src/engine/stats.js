@@ -205,8 +205,8 @@ export class Stats {
    * only the ultimate's cooldown reads, and basic ability haste (Spear of
    * Shojin's Dragonforce, Legend: Haste) is its mirror image.
    */
-  cooldown(base, { ultimate = false } = {}) {
-    const haste = this.totalOf('abilityHaste')
+  cooldown(base, { ultimate = false, extraHaste = 0 } = {}) {
+    const haste = this.totalOf('abilityHaste') + extraHaste
       + (ultimate ? this.totalOf('ultimateHaste') : this.totalOf('basicAbilityHaste'));
     return base * A.hasteToCdMult(haste);
   }

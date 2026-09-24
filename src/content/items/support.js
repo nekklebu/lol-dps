@@ -1,3 +1,4 @@
+import { immobilizes } from '../crowd-control.js';
 import { defineItem, damage, isRanged } from '../schema.js';
 import { ENGINE_ASSUMPTIONS } from '../../engine/constants.js';
 
@@ -230,8 +231,43 @@ utility(2526, 'Whispering Circlet', null,
 /* support items: healing and shielding allies, no self damage */
 const support = (id, name, notes) => utility(id, name, null, notes);
 
-support(4005, 'Imperial Mandate',
-  'Marks targets so allies deal bonus damage; the damage belongs to the ally.');
+/*
+ * Imperial Mandate. "Control: Gain @ImmobilizingAbilityAH@ Ability Haste for
+ * your abilities with Immobilizing effects. Command: On Immobilizing an enemy
+ * champion, mark them as @DamageAmp@ Vulnerable for @DamageAmpDuration@
+ * seconds." It was a stub describing an older version, whose mark paid out to
+ * allies, and so contributed only its stats. Vulnerable raises all damage the
+ * enemy takes, the holder's included. Which abilities immobilize is read from
+ * Riot's status markup (`content/crowd-control.js`); the mark starts just after
+ * the immobilizing hit, which applies it.
+ */
+add({
+  id: 4005,
+  name: 'Imperial Mandate',
+  requires: ['DamageAmp', 'DamageAmpDuration', 'ImmobilizingAbilityAH'],
+  assertText: ['Immobilizing', 'Vulnerable'],
+  build(unit, dv) {
+    const cc = new Set(['q', 'w', 'e', 'r'].filter((slot) => immobilizes(unit.spell(slot))));
+    const within = (casts, t) => casts.some((at) => t > at + 1e-9 && t <= at + dv.DamageAmpDuration + 1e-9);
+    return {
+      abilityHasteFor: ({ slot }) => (cc.has(slot) ? dv.ImmobilizingAbilityAH : 0),
+      onAbilityCast({ unit: u, time, slot, ceiling }) {
+        if (ceiling || !cc.has(slot)) return;
+        u.state.counters.set('mandateMarks', [...(u.state.counters.get('mandateMarks') ?? []), time]);
+      },
+      amps(ctx) {
+        if (!cc.size) return [];
+        const { unit: u, time = 0 } = ctx;
+        const casts = ctx.ceiling
+          ? [...cc].flatMap((slot) => u.state.castTimesBySlot?.[slot] ?? [])
+          : (u.state.counters.get('mandateMarks') ?? []);
+        return within(casts, time) ? [dv.DamageAmp] : [];
+      },
+    };
+  },
+});
+
+
 support(3107, 'Redemption', 'Heals and damages in a target area after a delay, on a long cooldown.');
 support(3109, "Knight's Vow", 'Redirects damage from a bonded ally and heals from their damage.');
 support(3222, "Mikael's Blessing", 'Cleanses crowd control and heals an ally.');

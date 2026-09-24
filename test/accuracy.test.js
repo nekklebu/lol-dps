@@ -1151,3 +1151,25 @@ test('Jinx fires one weapon at a time: the minigun, with its attack speed', () =
   const bonus = withQ.stats.bonus.attackSpeedPct - noQ.stats.bonus.attackSpeedPct;
   assert.ok(Math.abs(bonus - withQ.atRank(withQ.spell('q').dataValues.MinigunAttackSpeedMax, 'q') / 100) < 1e-9);
 });
+
+test('Imperial Mandate hastes immobilizing abilities and makes the target vulnerable after them', async () => {
+  const { immobilizes } = await import('../src/content/crowd-control.js');
+  const spell = (a, s) => engine.dataset.champions[a].spells.find((x) => x.slot === s);
+  assert.ok(immobilizes(spell('lux', 'q')), 'Light Binding roots');
+  assert.ok(!immobilizes(spell('lux', 'e')), 'Lucent Singularity only slows');
+
+  const mandate = itemId('Imperial Mandate');
+  const dv = engine.dataset.items[mandate].dataValues;
+  const lux = engine.build({ champion: 'lux', level: 18, items: [mandate] });
+  const plain = engine.build({ champion: 'lux', level: 18, items: [mandate], config: {} });
+  const e = lux.effects.find((x) => x.source === `item:${mandate}`);
+  assert.equal(e.abilityHasteFor({ slot: 'q' }), dv.ImmobilizingAbilityAH);
+  assert.equal(e.abilityHasteFor({ slot: 'e' }), 0);
+  assert.ok(lux.cooldownOf('q') < lux.stats.cooldown(lux.atRank(lux.spell('q').cooldown, 'q')));
+
+  lux.state.counters.set('mandateMarks', [2]);
+  assert.deepEqual(e.amps({ unit: lux, time: 2 }), [], 'the immobilizing hit applies the mark');
+  assert.deepEqual(e.amps({ unit: lux, time: 3 }), [dv.DamageAmp]);
+  assert.deepEqual(e.amps({ unit: lux, time: 2 + dv.DamageAmpDuration + 0.5 }), []);
+  assert.ok(plain);
+});

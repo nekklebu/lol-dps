@@ -410,7 +410,10 @@ export class Unit {
     const rank = this.rankOf(slot);
     const i = spell.cooldown.length >= 7 ? rank : rank - 1;
     const base = spell.cooldown[Math.max(0, Math.min(i, spell.cooldown.length - 1))] ?? 0;
-    return this.stats.cooldown(base, { ultimate: slot === 'r' });
+    // Haste that applies to some abilities only (Imperial Mandate's, on immobilizing ones).
+    let extraHaste = 0;
+    for (const e of this.effects ?? []) extraHaste += e.abilityHasteFor?.({ unit: this, slot }) ?? 0;
+    return this.stats.cooldown(base, { ultimate: slot === 'r', extraHaste });
   }
 
   /**
