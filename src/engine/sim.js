@@ -525,7 +525,7 @@ export class Simulation {
        */
       if (spec.entersState) {
         const st = spec.entersState;
-        const length = unit.atRank(spell?.dataValues?.[st.durationFrom], slot);
+        const length = unit.specNumber(slot, st.durationFrom, 0);
         if (length > 0) {
           (unit.state.stateWindows[st.name] ??= []).push([time, time + length]);
           cutCooldowns(st.cutCooldowns, slot, time);

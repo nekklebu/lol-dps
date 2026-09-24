@@ -960,3 +960,13 @@ test('passives with no spec now fire as their text says', () => {
   assert.equal(passiveHits('zoe', { rotation: [] }).hits, 0);
   assert.ok(passiveHits('zoe').hits > 0);
 });
+
+test('a steroid can read numbered effect amounts (Supercharge)', () => {
+  const unit = engine.build({ champion: 'kaisa', level: 18 });
+  const e = unit.spell('e');
+  assert.equal(unit.specNumber('e', 'Effect2Amount', 0), unit.atRank(e.effectAmounts[1], 'e'));
+  const spec = engine.registry.abilitySpec('kaisa', 'e');
+  unit.state.stateWindows = { [spec.steroid.state]: [[0, 4]] };
+  const as = unit.atRank(e.effectAmounts[4], 'e');
+  assert.ok(Math.abs(unit.attackSpeedAt({ time: 1 }) - unit.stats.attackSpeedWith(as)) < 1e-9);
+});

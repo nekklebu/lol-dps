@@ -355,7 +355,7 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
     const spec = registry?.abilitySpec(unit.champion.alias, slot);
     const st = spec?.entersState;
     if (!st || !unit.isLearned(slot)) continue;
-    const length = unit.atRank(unit.spell(slot)?.dataValues?.[st.durationFrom], slot);
+    const length = unit.specNumber(slot, st.durationFrom, 0);
     if (!(length > 0)) continue;
     const cd = unit.cooldownOf(slot);
     const ownCut = st.cutCooldowns?.[slot]
@@ -430,7 +430,7 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
         prev = at;
         // Attacks inside the slot's own state build no stacks (Ranger's Focus).
         const lockout = spec.entersState
-          ? unit.atRank(spell?.dataValues?.[spec.entersState.durationFrom], slot) || 0 : 0;
+          ? unit.specNumber(slot, spec.entersState.durationFrom, 0) : 0;
         while (used < timings.length && timings[used].time <= at + lockout + 1e-9) used += 1;
       }
     } else if (cooldownCuts(slot).length && cd > 0) {

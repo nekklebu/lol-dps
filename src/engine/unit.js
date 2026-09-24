@@ -253,7 +253,15 @@ export class Unit {
   specNumber(slot, value, fallback) {
     if (typeof value === 'number') return value;
     if (typeof value === 'string') {
-      const v = this.atRank(this.spell(slot)?.dataValues?.[value], slot);
+      const spell = this.spell(slot);
+      let v = this.atRank(spell?.dataValues?.[value], slot);
+      /*
+       * Older spells keep some values in numbered slots instead of named data
+       * values: Kai'Sa's Supercharge writes "@Effect5Amount*100@% Attack Speed
+       * for @Effect2Amount@ seconds".
+       */
+      const eff = /^Effect(\d+)Amount$/.exec(value);
+      if (!(Number.isFinite(v) && v !== 0) && eff) v = this.atRank(spell?.effectAmounts?.[Number(eff[1]) - 1], slot);
       if (Number.isFinite(v) && v !== 0) return v;
     }
     return fallback;

@@ -24,6 +24,8 @@ import { stateActive } from './schema.js';
 export const STEROIDS = {
   'tristana.q': { attackSpeed: 'AttackSpeedMod', duration: 'BuffDuration' },
   'ashe.q': { attackSpeed: 'BonusAS', duration: 'BuffDuration' },
+  // Supercharge: "@Effect5Amount*100@% Attack Speed for @Effect2Amount@ seconds".
+  'kaisa.e': { attackSpeed: 'Effect5Amount', duration: 'Effect2Amount' },
   'twitch.q': { attackSpeed: 'AttackSpeedMod', duration: 'AttackSpeedDuration' },
   'twitch.r': { attackDamage: 'BonusAD', duration: 'Duration' },
   'vayne.r': { attackDamage: 'BonusAttackDamage', duration: 'BaseDuration' },
@@ -69,7 +71,7 @@ function amountOf(unit, slot, name, { percent }) {
     raw = unit.evaluate(slot, calc, { target: null });
     fraction = !!spell.calcs[calc].mDisplayAsPercent;
   } else {
-    raw = unit.atRank(spell.dataValues?.[name], slot);
+    raw = unit.specNumber(slot, name, 0);
   }
   if (!Number.isFinite(raw) || raw === 0) return 0;
   if (!percent) return raw;
