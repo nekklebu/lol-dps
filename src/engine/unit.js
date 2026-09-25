@@ -420,7 +420,17 @@ export class Unit {
     // Haste that applies to some abilities only (Imperial Mandate's, on immobilizing ones).
     let extraHaste = 0;
     for (const e of this.effects ?? []) extraHaste += e.abilityHasteFor?.({ unit: this, slot }) ?? 0;
-    return this.stats.cooldown(base, { ultimate: slot === 'r', extraHaste });
+    const hasted = this.stats.cooldown(base, { ultimate: slot === 'r', extraHaste });
+    /*
+     * A refund on landing (`refundOnHit`): a share of the cooldown (Fiora's
+     * Lunge, Gragas's Body Slam) or seconds off it (Ezreal's Mystic Shot).
+     * Every cast is taken to land, as the ceiling takes every ability to.
+     */
+    const refund = this.registry?.abilitySpec(this.champion.alias, slot)?.refundOnHit;
+    if (!refund) return hasted;
+    const share = this.specNumber(slot, refund.share, 0);
+    const seconds = this.specNumber(slot, refund.seconds, 0);
+    return Math.max(0.25, hasted * (1 - share) - seconds);
   }
 
   /**

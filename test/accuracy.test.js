@@ -1338,3 +1338,14 @@ test('audit batches six and seven: shreds, repeated hits, penetration and attack
   const jax = run('jax', ['w']);
   assert.ok(jax.attacks >= run('jax', []).attacks);
 });
+
+test('audit batch eight: cooldown refunds on landing, Rend on its real cooldown, Mantra and the Big One', () => {
+  const u = (c) => engine.build({ champion: c, level: 18 });
+  const hasted = (c, slot) => { const x = u(c); const s = x.spell(slot); return x.stats.cooldown(x.atRank(s.cooldown, slot)); };
+  assert.ok(Math.abs(u('fiora').cooldownOf('q') - hasted('fiora', 'q') * 0.5) < 1e-6);
+  assert.ok(Math.abs(u('gragas').cooldownOf('e') - hasted('gragas', 'e') * 0.6) < 1e-6);
+  assert.ok(Math.abs(u('ezreal').cooldownOf('q') - (hasted('ezreal', 'q') - 1.5)) < 1e-6);
+  assert.ok(Number.isFinite(u('kalista').cooldownOf('e')) && u('kalista').cooldownOf('e') > 0);
+  assert.equal(engine.registry.abilitySpec('karma', 'r').hits.length, 2);
+  assert.ok(Math.abs(engine.registry.abilitySpec('corki', 'r').hits[0].scale - 4 / 3) < 1e-9);
+});

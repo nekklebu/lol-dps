@@ -284,6 +284,8 @@ add('kalista', {
      * was cast half a second in, after one attack, for six spears' damage.
      */
     stackedByAttacks: 6,
+    // Riot ships a zero cooldown, read as cast-once; FakedCooldown is the real one.
+    cooldownFrom: 'FakedCooldown',
     notes: 'Rend deals a base plus one increment per spear beyond the first; ' +
            'six spears is a realistic stack for a sustained trade.',
   },
@@ -2363,6 +2365,33 @@ add('leesin', {
         attackSpeedBonusPct: ({ unit: u, ceiling }) => (ceiling || (u.state.counters.get('flurry') ?? 0) > 0 ? as : 0),
       };
     },
+  },
+});
+
+/* Cooldowns a landed cast refunds, which were never applied. */
+add('fiora', { q: { derivesDamage: true, refundOnHit: { share: 'CDRefundPercent' } } });
+add('gragas', { e: { derivesDamage: true, refundOnHit: { share: 'CooldownRefund' } } });
+// Mystic Shot also takes CDRefund off the other abilities; only its own is counted.
+add('ezreal', { q: { derivesDamage: true, refundOnHit: { seconds: 'CDRefund' } } });
+
+add('karma', {
+  r: {
+    /* Mantra-empowered Inner Flame deals its impact bonus and then the field; they are not alternatives. */
+    hits: [
+      { calc: 'RQImpactDamage', type: 'magic', label: 'R Mantra' },
+      { calc: 'RQFieldDamage', type: 'magic', label: 'R Mantra' },
+    ],
+  },
+});
+add('corki', {
+  r: {
+    /*
+     * Every third missile is the Big One, RBigOneMultiplier (2) times the
+     * damage: (1 + 1 + 2) / 3 small missiles a missile on average. As an
+     * alternative the ceiling took a Big One every time and the simulation
+     * never did.
+     */
+    hits: [{ calc: 'RSmallMissileDamage', type: 'physical', scale: 4 / 3 }],
   },
 });
 
