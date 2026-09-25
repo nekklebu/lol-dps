@@ -66,6 +66,8 @@ export const CAST_TIMES = {
    */
   katarina: { r: { base: 'Duration' } },
   belveth: { e: { base: 'TotalDuration' } },
+  // Judgment: Garen spins for Duration and cannot attack while he does.
+  garen: { e: { base: 'Duration' } },
   missfortune: { r: { base: 'BaseChannelDuration' } },
   nunu: { r: { base: 'ChannelDuration' } },
   // Crowstorm's channel, and Bountiful Harvest's two-second drain.

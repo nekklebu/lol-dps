@@ -33,9 +33,15 @@ add('anivia', {
            'is the standard sequence after Q or R.',
   },
   r: {
-    // Glacial Storm is a toggle dealing this "per second" while it is up; it landed once.
-    hits: [{ calc: 'TotalDamagePerSecond', type: 'magic', perSecondFor: Infinity }],
-    notes: 'Glacial Storm is a toggled zone; this is one second of its damage.',
+    /*
+     * Glacial Storm is a toggle: TotalDamagePerSecond while it forms over
+     * GrowthTime (1.5 seconds), then EmpoweredDamagePerSecondTooltipOnly --
+     * three times as much -- once formed. Every second was at the forming rate.
+     */
+    hits: [
+      { calc: 'TotalDamagePerSecond', type: 'magic', perSecondFor: 1.5, label: 'R Glacial Storm' },
+      { calc: 'EmpoweredDamagePerSecondTooltipOnly', type: 'magic', perSecondFor: Infinity, delay: 1.5, label: 'R Glacial Storm' },
+    ],
   },
 });
 
@@ -318,6 +324,30 @@ add('yorick', {
   },
 });
 add('garen', {
+  e: {
+    /*
+     * Judgment strikes NumberOfStrikes times over Duration (7, one more per 25%
+     * bonus attack speed), the nearest enemy taking NearestEnemyBonus more;
+     * strikes can critically strike for CriticalDamage. After StacksToShred
+     * strikes the champion loses ShredAmount armour for ShredDuration. One
+     * strike was counted, and no shred.
+     */
+    hits: [{
+      calc: 'TotalDamage', type: 'physical', instances: 'NumberOfStrikes', scale: 1.25,
+      canCrit: true, critCalc: 'CriticalDamage', label: 'E Judgment',
+    }],
+    entersState: { name: 'garen.e', durationFrom: 'Duration' },
+    effect(unit) {
+      if (!unit.isLearned('e')) return null;
+      const spin = unit.specNumber('e', 'Duration', 3);
+      return shredWindow({
+        state: 'garen.e', field: 'armorShred',
+        amount: unit.specNumber('e', 'ShredAmount', 0),
+        delay: spin * unit.specNumber('e', 'StacksToShred', 6) / unit.specNumber('e', 'NumTicks', 7),
+        duration: unit.specNumber('e', 'ShredDuration', 6),
+      });
+    },
+  },
   q: {
     /** Decisive Strike: "His next Attack Silences ... and deals". */
     hits: [{ calc: 'TotalDamage', type: 'physical', appliesOnHit: true }],
@@ -576,17 +606,29 @@ add('hwei', {
    * derived path took whichever calculation came first and dropped the rest.
    */
   q: {
-    hits: [{
-      calc: 'Tooltip_QQDamage', type: 'magic',
-      alternatives: ['Tooltip_QWDamage', 'Tooltip_QEDamage'],
-    }],
+    /*
+     * Devastating Fire deals Tooltip_QQDamage "plus @Tooltip_QQBonusDamage@%
+     * max health", which was left out: more than half the spell against a
+     * sturdy target.
+     */
+    hits: [
+      {
+        calc: 'Tooltip_QQDamage', type: 'magic', label: 'Q Subject: Disaster',
+        alternatives: ['Tooltip_QWDamage', 'Tooltip_QEDamage'],
+      },
+      { dataValue: 'Tooltip_QQBonusDamage', type: 'magic', label: 'Q Subject: Disaster' },
+    ],
     notes: 'Devastating Fire, Severing Bolt, Molten Fissure. The bonus halves '
          + 'against isolated targets are separate calculations.',
   },
   w: {
-    /** Stirring Lights: "Hwei's Attacks ... deal @Tooltip_WEOnHitDamage@". */
+    /*
+     * Stirring Lights: "three swirling lights that empower his next three
+     * Abilities or Attacks" -- three charges a cast. It rode every attack all
+     * fight without a cast.
+     */
     hits: [{ calc: 'Tooltip_WEOnHitDamage', type: 'magic', appliesOnHit: true }],
-    onHitWhileActive: true,
+    armedByCasts: { fromSlots: ['w'], charges: 3, maxCharges: 3 },
     /** A painted buff with a duration, not an attack playstyle. */
     attackCentric: false,
     /** UNCONFIRMED: whether a bolt carries a Stirring Lights charge. */
@@ -1791,11 +1833,31 @@ add('shyvana', {
 
 add('belveth', {
   r: {
-    /** "Passive: Attacks deal an additional @FinalOnHitDamage@ true damage." */
-    hits: [{ calc: 'FinalOnHitDamage', type: 'true', appliesOnHit: true }],
-    onHitWhileActive: true,
-    propagatesOnHit: true,
-    notes: 'Endless Banquet stacks infinitely; the published figure is the per-attack value.',
+    /*
+     * "Passive: Attacks deal an additional @FinalOnHitDamage@ true damage,
+     * stacking infinitely": each attack on the target adds a stack, and the
+     * damage is FinalOnHitDamage a stack; they fall off RPassiveStackDuration
+     * after the last. It was one stack's worth on every attack.
+     */
+    hits: [],
+    effect(unit) {
+      if (!unit.isLearned('r')) return null;
+      const lasts = unit.specNumber('r', 'RPassiveStackDuration', 5);
+      return {
+        isOnHit: true,
+        onHit({ unit: u, target, time }) {
+          let s = u.state.counters.get('endlessBanquet');
+          // A new pass of the window (the ceiling walks it more than once) or a lapse starts over.
+          if (!s || time < s.last || time - s.last > lasts) s = { n: 0, last: time };
+          s.n += 1;
+          s.last = time;
+          u.state.counters.set('endlessBanquet', s);
+          const per = u.abilityDamage('r', 'FinalOnHitDamage', { target }) ?? 0;
+          return per > 0 ? [damage({ amount: per * s.n, type: 'true', source: 'R Endless Banquet' })] : [];
+        },
+        onKill: ({ unit: u }) => u.state.counters.delete('endlessBanquet'),
+      };
+    },
   },
 });
 
@@ -2103,6 +2165,20 @@ add('naafiri', {
       { calc: 'TotalDamageSecondSlash', type: 'physical' },
     ],
     notes: 'Eviscerate lands both the dash and the explosion on the same target.',
+  },
+});
+
+add('aurora', {
+  q: {
+    /*
+     * Twofold Hex: the bolt deals Damage and curses; the recast draws it back
+     * for the same base, up to Q2DamageMax against a low target. Only the
+     * recast was counted.
+     */
+    hits: [
+      { calc: 'Damage', type: 'magic', label: 'Q Twofold Hex' },
+      { calc: '{f7c018c7}', type: 'magic', alternatives: ['Q2DamageMax'], delay: 1, label: 'Q Twofold Hex (recast)' },
+    ],
   },
 });
 

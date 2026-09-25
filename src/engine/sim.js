@@ -409,18 +409,22 @@ export class Simulation {
         if (value === null || !(value > 0)) continue;
         const source = hit.label ?? label;
         const parts = unit.hitParts(hit.from ?? slot, hit);
+        // Its own critical figure where Riot ships one, as the ceiling reads it.
+        const critMultiplier = hit.canCrit ? unit.critMultiplierOf(slot, hit) ?? undefined : undefined;
         if (hit.perSecondFor) {
           /*
            * Once a second for its duration, clamped to the window; the last
            * tick is partial when the duration is. A toggle runs to the end.
            */
-          const span = Math.max(0, Math.min(hit.perSecondFor, this.duration - time));
+          // A delayed stretch (Glacial Storm once formed) starts later; the ceiling shifts it the same way.
+          const start = time + unit.hitDelay(hit.from ?? slot, hit);
+          const span = Math.max(0, Math.min(hit.perSecondFor, this.duration - start));
           for (let k = 1; k - 1 < span - 1e-9; k++) {
             for (const part of parts) {
               pendingTicks.push({
-                at: time + Math.min(k, span),
+                at: start + Math.min(k, span),
                 amount: value * part.share * Math.min(1, span - (k - 1)),
-                type: part.type, source, canCrit: hit.canCrit,
+                type: part.type, source, canCrit: hit.canCrit, critMultiplier,
               });
             }
           }
@@ -435,7 +439,7 @@ export class Simulation {
             for (let i = 0; i < instances; i++) {
               for (const part of parts) {
                 pendingTicks.push({
-                  at: time + delay, amount: value * part.share, type: part.type, source, canCrit: hit.canCrit,
+                  at: time + delay, amount: value * part.share, type: part.type, source, canCrit: hit.canCrit, critMultiplier,
                 });
               }
             }
@@ -445,7 +449,7 @@ export class Simulation {
         }
         for (let i = 0; i < instances; i++) {
           for (const part of parts) {
-            if (deal({ amount: value * part.share, type: part.type, source, canCrit: hit.canCrit }) > 0) {
+            if (deal({ amount: value * part.share, type: part.type, source, canCrit: hit.canCrit, critMultiplier }) > 0) {
               dealtThisCast = true;
             }
           }

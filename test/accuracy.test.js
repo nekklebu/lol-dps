@@ -1259,3 +1259,34 @@ test('audit batch three: shreds, burns, bleeds and a percent attack damage windo
   // Wolf bites through the zone.
   assert.ok(run('kindred').breakdown.find((r) => /Wolf's Frenzy/.test(r.source)).hits >= 4);
 });
+
+test('audit batch four: formed storms, spins, painted charges and stacking banquets', () => {
+  const run = (champion, rotation, items = []) => engine.simulate({
+    unit: engine.build({ champion, level: 18, items }), target: dummy(), duration: 10, ...(rotation ? { rotation } : {}),
+  });
+  const row = (s, re) => s.breakdown.filter((r) => re.test(r.source));
+  const sum = (rs, k) => rs.reduce((n, r) => n + r[k], 0);
+  // Glacial Storm triples once formed, so later seconds outweigh the first.
+  const storm = run('anivia', ['r']);
+  const perSecond = engine.build({ champion: 'anivia', level: 18 }).abilityDamage('r', 'TotalDamagePerSecond', { target: dummy() });
+  assert.ok(sum(row(storm, /Glacial Storm/), 'damage') > 5 * perSecond);
+  // Judgment spins seven times a cast.
+  const garen = run('garen', ['e']);
+  assert.equal(sum(row(garen, /Judgment/), 'hits') % 7, 0);
+  // A critting ability hit crits for its own figure in the simulation as in the ceiling.
+  const ie = [itemId('Infinity Edge'), itemId('Kraken Slayer')];
+  const u = () => engine.build({ champion: 'garen', level: 18, items: ie });
+  const sim = sum(row(engine.simulate({ unit: u(), target: dummy(), duration: 10, rotation: ['e'] }), /Judgment/), 'damage');
+  const cap = sum(potentialDamage(u(), dummy(), { duration: 10, registry: engine.registry }).breakdown.filter((r) => /Judgment/.test(r.source)), 'singleTarget');
+  assert.ok(sim <= cap + 1e-6, `${sim} <= ${cap}`);
+  // Stirring Lights: three charges a cast, not every attack.
+  const hwei = run('hwei');
+  const casts = hwei.events.filter((x) => x.kind === 'ability' && x.slot === 'w').length;
+  assert.ok(sum(row(hwei, /^W /), 'hits') <= 3 * casts);
+  // Endless Banquet grows with each attack.
+  const bv = run('belveth', [], ie);
+  const banquet = row(bv, /Endless Banquet/)[0];
+  assert.ok(banquet.damage / banquet.hits > engine.build({ champion: 'belveth', level: 18, items: ie }).abilityDamage('r', 'FinalOnHitDamage', { target: dummy() }));
+  // Twofold Hex lands its bolt as well as the recast.
+  assert.equal(engine.registry.abilitySpec('aurora', 'q').hits.length, 2);
+});
