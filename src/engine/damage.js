@@ -96,7 +96,7 @@ export function computeDamage(p) {
     const mods = isPhysical
       ? {
           flatReduction: target.armorFlatReduction ?? 0,
-          percentReduction: target.armorPercentReduction ?? 0,
+          percentReduction: 1 - (1 - (target.armorPercentReduction ?? 0)) * (1 - (target.armorShred ?? 0)),
           percentPen: attacker?.bonus?.percentArmorPen ?? 0,
           flatPen:
             (attacker?.bonus?.flatArmorPen ?? 0) +
@@ -104,7 +104,7 @@ export function computeDamage(p) {
         }
       : {
           flatReduction: target.mrFlatReduction ?? 0,
-          percentReduction: target.mrPercentReduction ?? 0,
+          percentReduction: 1 - (1 - (target.mrPercentReduction ?? 0)) * (1 - (target.mrShred ?? 0)),
           percentPen: attacker?.bonus?.percentMagicPen ?? 0,
           flatPen: attacker?.bonus?.flatMagicPen ?? 0,
         };

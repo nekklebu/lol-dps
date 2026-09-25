@@ -242,7 +242,8 @@ export class Registry {
     const cfg = STEROIDS[`${alias}.${slot}`];
     if (!cfg) return spec;
     const base = spec ?? { hits: [], confidence: CONFIDENCE.MODELED };
-    if (cfg.permanent) return { ...base, steroid: cfg };
+    // Permanent and stacking steroids open no window of their own.
+    if (cfg.permanent || cfg.stacksFrom) return { ...base, steroid: cfg };
     const state = base.entersState?.name ?? steroidState(slot);
     return {
       ...base,

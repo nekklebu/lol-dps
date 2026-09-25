@@ -11,11 +11,21 @@ import { stateActive } from './schema.js';
  * damage a slot already declares.
  *
  *   attackSpeed   data value or calculation for the bonus attack speed
- *   attackDamage  data value or calculation for flat bonus attack damage,
- *                 which applies to attacks (not to abilities scaling on AD)
+ *   attackDamage  data value or calculation for flat bonus attack damage.
+ *                 Attacks take it directly; an ability scaling on attack
+ *                 damage takes it as an amp of the share of its damage that
+ *                 the extra attack damage adds
+ *   attackDamagePct  the same, as a share of total attack damage (Aatrox's
+ *                 World Ender)
  *   duration      data value for how long it lasts after the cast
  *   armorPen      data value for percent armor penetration (permanent only):
  *                 Darius's Apprehend, Ambessa's Public Execution
+ *   stacksFrom    'attacks' | 'abilities' | 'casts': attack speed that builds a
+ *                 stack per attack, damaging ability or cast, up to
+ *                 `maxStacks`, each lasting `duration` from the last (Jax's
+ *                 Relentless Assault, Kayle's Zeal, Ezreal's Rising Spell
+ *                 Force, Irelia's Ionian Fervor, Diana's Moonsilver Blade).
+ *                 The ceiling takes it at full stacks.
  *   permanent     a passive line on an active ability ("Passive: Kog'Maw gains
  *                 X% Attack Speed"): applied while the ability has a point
  *
@@ -51,8 +61,15 @@ export const STEROIDS = {
   'viego.e': { attackSpeed: 'AttackSpeed', duration: 'MistDuration' },
   'ksante.r': { attackSpeed: 'AttackSpeed', duration: 'AllOutDuration' },
   'nilah.q': { attackSpeed: 'BonusAttackSpeedCalc', duration: 'BuffDuration' },
+  'jax.p': { attackSpeed: 'AttackSpeedPerStack', stacksFrom: 'attacks', maxStacks: 'MaxStacks', duration: 'BuffDuration' },
+  'kayle.p': { attackSpeed: 'EnrageTotalASPerStack', stacksFrom: 'attacks', maxStacks: 'EnrageMaxStacks', duration: 'EnrageDuration' },
+  'ezreal.p': { attackSpeed: 'AttackSpeedPerStack', stacksFrom: 'abilities', maxStacks: 'MaxStacks', duration: 'StackDuration' },
+  'irelia.p': { attackSpeed: 'SingleStackAS', stacksFrom: 'abilities', maxStacks: 'MaxStacks', duration: 'BuffDuration' },
+  // Moonsilver Blade: BonusAS for BuffDuration after any spell (tripled for the first attacks, not modelled).
+  'diana.p': { attackSpeed: 'BonusAS', stacksFrom: 'casts', maxStacks: 1, duration: 'BuffDuration' },
   // Blade of the Exile: BonusAD (PercentBonusAD of her AD) for Duration.
   'riven.r': { attackDamage: 'BonusAD', duration: 'Duration' },
+  'aatrox.r': { attackDamagePct: 'RTotalADAmp', duration: 'RDuration' },
   'kogmaw.q': { attackSpeed: 'AttackSpeed', permanent: true },
   // Apprehend: "Passive: Darius gains @PassivePercentArmorPen@% Armor Penetration".
   'darius.e': { armorPen: 'PassivePercentArmorPen', permanent: true },
@@ -100,7 +117,8 @@ function amountOf(unit, slot, name, { percent }) {
 /** The effect a steroid contributes, or null when the slot has no point in it. */
 export function steroidEffect(unit, slot, cfg, state) {
   if (!unit.isLearned(slot)) return null;
-  if (!cfg.attackSpeed && !cfg.attackDamage && !cfg.armorPen) return null;
+  if (!cfg.attackSpeed && !cfg.attackDamage && !cfg.attackDamagePct && !cfg.armorPen) return null;
+  if (cfg.stacksFrom) return stackingEffect(unit, slot, cfg);
   if (cfg.permanent) {
     return {
       onBuild(u) {
@@ -121,11 +139,68 @@ export function steroidEffect(unit, slot, cfg, state) {
   let amounts = null;
   const read = (u) => (amounts ??= {
     as: amountOf(u, slot, cfg.attackSpeed, { percent: true }),
-    ad: amountOf(u, slot, cfg.attackDamage, { percent: false }),
+    ad: amountOf(u, slot, cfg.attackDamage, { percent: false })
+      + amountOf(u, slot, cfg.attackDamagePct, { percent: true }) * u.stats.totalOf('attackDamage'),
   });
   const live = (u, time) => stateActive(u, state, time, { attack: true });
+  const hasAd = !!(cfg.attackDamage || cfg.attackDamagePct);
+  /*
+   * An ability's share: its damage calculations evaluated with and without the
+   * extra attack damage. Riven's Blade of the Exile and Aatrox's World Ender
+   * raise their abilities too; only their attacks took it.
+   */
+  const shares = new Map();
+  const shareOf = (u, s) => {
+    if (shares.has(s)) return shares.get(s);
+    const names = (u.spell(s)?.damageCalcs ?? []).map((d) => d.name);
+    const sum = () => names.reduce((n, c) => n + (u.evaluate(s, c, { target: null }) ?? 0), 0);
+    const before = sum();
+    const ad = read(u).ad;
+    u.stats.add('attackDamage', ad);
+    const after = sum();
+    u.stats.add('attackDamage', -ad);
+    const amp = before > 0 && after > before ? after / before - 1 : 0;
+    shares.set(s, amp);
+    return amp;
+  };
   return {
     attackSpeedBonusPct: cfg.attackSpeed ? ({ unit: u, time }) => (live(u, time) ? read(u).as : 0) : undefined,
-    attackDamageBonusAt: cfg.attackDamage ? ({ unit: u, time }) => (live(u, time) ? read(u).ad : 0) : undefined,
+    attackDamageBonusAt: hasAd ? ({ unit: u, time }) => (live(u, time) ? read(u).ad : 0) : undefined,
+    amps: hasAd ? ({ unit: u, time = 0, source }) => {
+      const m = /^([QWER]) /.exec(source ?? '');
+      if (!m || !live(u, time)) return [];
+      const amp = shareOf(u, m[1].toLowerCase());
+      return amp > 0 ? [amp] : [];
+    } : undefined,
+  };
+}
+
+/*
+ * Attack speed that stacks per hit. The simulation counts stacks as the hits
+ * land, each refreshing the duration; the ceiling, which walks the attack chain
+ * before any hit fires, takes full stacks throughout.
+ */
+function stackingEffect(unit, slot, cfg) {
+  const per = amountOf(unit, slot, cfg.attackSpeed, { percent: true });
+  const max = unit.specNumber(slot, cfg.maxStacks, 1);
+  const lasts = unit.specNumber(slot, cfg.duration, Infinity);
+  if (!(per > 0)) return null;
+  const key = `steroidStacks:${slot}`;
+  const add = (u, time) => {
+    const s = u.state.counters.get(key) ?? { n: 0, last: -Infinity };
+    if (time - s.last > lasts) s.n = 0;
+    s.n = Math.min(max, s.n + 1);
+    s.last = time;
+    u.state.counters.set(key, s);
+  };
+  return {
+    onHit: cfg.stacksFrom === 'attacks' ? ({ unit: u, time, ceiling }) => { if (!ceiling) add(u, time); return []; } : undefined,
+    onAbilityHit: cfg.stacksFrom === 'abilities' ? ({ unit: u, time, ceiling }) => { if (!ceiling) add(u, time); return []; } : undefined,
+    onAbilityCast: cfg.stacksFrom === 'casts' ? ({ unit: u, time, ceiling }) => { if (!ceiling) add(u, time); } : undefined,
+    attackSpeedBonusPct: ({ unit: u, time, ceiling }) => {
+      if (ceiling) return per * max;
+      const s = u.state.counters.get(key);
+      return s && time - s.last <= lasts ? per * s.n : 0;
+    },
   };
 }

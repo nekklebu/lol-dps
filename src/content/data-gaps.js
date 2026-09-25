@@ -121,6 +121,14 @@ export const DATA_GAPS = [
     source: 'League of Legends Wiki, Jayce: Hyper Charge attacks deal 70 / 78 / 86 / 94 / 102 / 110% AD',
   },
   {
+    champion: 'kindred',
+    slot: 'w',
+    key: 'WolfBitesPerZone',
+    value: [4, 4, 4, 4, 4, 4, 4],
+    reason: 'Bites a target takes from one Wolf\'s Frenzy: Wolf attacks about once a second, faster with 25% of her bonus attack speed, for as long as the target stays in the zone; about four seconds of an 8.5 second zone is assumed.',
+    source: 'League of Legends Wiki, Kindred: Wolf "automatically attacks the closest nearby visible enemy within the area, prioritizing the last enemy Lamb has attacked"',
+  },
+  {
     champion: 'fiora',
     slot: 'p',
     key: 'VitalDelay',

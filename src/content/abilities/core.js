@@ -430,9 +430,16 @@ add({
     },
     e: { hits: [{ calc: 'TotalDamage', type: 'magic' }] },
     r: {
-      hits: [{ calc: 'OnHitDamage', type: 'magic' }],
+      /*
+       * Grandmaster-at-Arms. Passive: every third attack deals OnHitDamage.
+       * Active: a slam for SwingDamageTotal, once per cast. The slam was
+       * appended to the every-third-attack hits, so it landed without a cast.
+       */
+      hits: [
+        { calc: 'OnHitDamage', type: 'magic' },
+        { calc: 'SwingDamageTotal', type: 'magic', onAttack: false, label: 'R Grandmaster-at-Arms (slam)' },
+      ],
       everyNthAttack: 3,
-      notes: 'Grandmaster-at-Arms: every third attack deals bonus magic damage.',
     },
   },
 });

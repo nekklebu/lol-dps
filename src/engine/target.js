@@ -83,6 +83,13 @@ export class Target {
     this.armorPercentReduction = 0;
     this.mrFlatReduction = 0;
     this.mrPercentReduction = 0;
+    /*
+     * Percent reduction from an ability's timed window (Nasus's Spirit Fire,
+     * Evelynn's Allure), kept apart from the items' own so neither overwrites
+     * the other. The two combine multiplicatively.
+     */
+    this.armorShred = 0;
+    this.mrShred = 0;
 
     // Bonus resistances from the target's own items/buffs.
     this.bonusArmor = 0;
@@ -178,6 +185,8 @@ export class Target {
     this.armorPercentReduction = 0;
     this.mrFlatReduction = 0;
     this.mrPercentReduction = 0;
+    this.armorShred = 0;
+    this.mrShred = 0;
   }
 
   isDead() {
@@ -193,6 +202,8 @@ export class Target {
     this.armorPercentReduction = 0;
     this.mrFlatReduction = 0;
     this.mrPercentReduction = 0;
+    this.armorShred = 0;
+    this.mrShred = 0;
     return this;
   }
 

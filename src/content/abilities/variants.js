@@ -175,7 +175,6 @@ export const ABILITY_EXTRA_HITS = {
     q: [{ calc: 'BurstDamage', type: 'magic' }],
 
   },
-  jax: { r: [{ calc: 'SwingDamageTotal', type: 'magic' }] },
   zaahen: {
     q: [{ calc: 'SecondHitDamage', type: 'physical' }],
     e: [{ calc: 'BonusDamageCalc', type: 'physical' }],
@@ -193,7 +192,6 @@ export const ABILITY_EXTRA_HITS = {
    */
   lillia: { q: [{ calc: 'BonusTrueDamage', type: 'true' }] },
   kassadin: {
-    w: [{ calc: 'ActiveDamage', type: 'magic' }],
     r: [{ calc: 'BonusDamage', type: 'magic' }],
   },
   taliyah: { e: [{ calc: 'DetonationDamage', type: 'magic' }] },

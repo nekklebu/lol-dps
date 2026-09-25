@@ -50,7 +50,7 @@ export function effectiveRadius(aoe) {
 /* ──────────────────────────────────────────────────────── damage metrics */
 
 /** Resistance debuffs an attacker's items write onto the target. */
-const DEBUFFS = ['armorFlatReduction', 'armorPercentReduction', 'mrFlatReduction', 'mrPercentReduction'];
+const DEBUFFS = ['armorFlatReduction', 'armorPercentReduction', 'mrFlatReduction', 'mrPercentReduction', 'armorShred', 'mrShred'];
 
 /**
  * Potential damage: the ceiling a kit and build can produce when every ability

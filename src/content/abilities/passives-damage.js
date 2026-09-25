@@ -171,6 +171,122 @@ add('darius', {
   },
 });
 
+/* ═══════════════════════════════════════════════════════ Brand, Lillia, Briar */
+
+add('brand', {
+  p: {
+    hits: [],
+    /*
+     * Blaze: each ability hit adds a stack, up to three, each burning
+     * PercentHealthDamage% of maximum health over four seconds. At three the
+     * target detonates two seconds later for ExplosionDamage of its maximum
+     * health. None of it was modelled. The ceiling keeps three stacks burning
+     * and detonates once.
+     */
+    effect(unit) {
+      const pct = pdv(unit, 'PercentHealthDamage', 0) / 100;
+      const lasts = 4;
+      const st = (u) => u.state.counters.get('blaze') ?? { stacks: 0, until: -Infinity, detonateAt: Infinity };
+      return {
+        onAbilityHit({ unit: u, time, source, ceiling }) {
+          if (ceiling || source?.startsWith('P ')) return [];
+          const s = st(u);
+          if (time > s.until) s.stacks = 0;
+          s.stacks = Math.min(3, s.stacks + 1);
+          s.until = time + lasts;
+          if (s.stacks === 3 && s.detonateAt === Infinity) s.detonateAt = time + 2;
+          u.state.counters.set('blaze', s);
+          return [];
+        },
+        tick({ unit: u, target, time, ceiling }, dt) {
+          if (!target) return [];
+          const out = [];
+          const s = st(u);
+          const stacks = ceiling ? 3 : (time <= s.until ? s.stacks : 0);
+          if (stacks > 0 && pct > 0) {
+            out.push(damage({ amount: stacks * pct * target.maxHealth * dt / lasts, type: 'magic', source: 'P Blaze' }));
+          }
+          const due = ceiling ? 2 : s.detonateAt;
+          if (time + 1e-9 >= due && !u.state.counters.get('blazeDetonated')) {
+            u.state.counters.set('blazeDetonated', true);
+            s.stacks = 0;
+            u.state.counters.set('blaze', s);
+            const v = u.evaluate('p', 'ExplosionDamage', { target: null }) ?? 0;
+            if (v > 0) out.push(damage({ amount: v * target.maxHealth, type: 'magic', source: 'P Blaze (detonation)' }));
+          }
+          return out;
+        },
+        onKill: ({ unit: u }) => { u.state.counters.delete('blaze'); u.state.counters.delete('blazeDetonated'); },
+      };
+    },
+  },
+});
+
+add('lillia', {
+  p: {
+    hits: [],
+    /*
+     * Dream-Laden Bough: an ability hit burns DotPercentTotal% of maximum
+     * health over Duration seconds, refreshed rather than stacked. It was not
+     * modelled. The ceiling keeps it burning.
+     */
+    effect(unit) {
+      const lasts = pdv(unit, 'Duration', 3);
+      return {
+        onAbilityHit({ unit: u, time, source, ceiling }) {
+          if (!ceiling && !source?.startsWith('P ')) u.state.counters.set('lilliaDot', time + lasts);
+          return [];
+        },
+        tick({ unit: u, target, time, ceiling }, dt) {
+          if (!target || (!ceiling && time > (u.state.counters.get('lilliaDot') ?? -Infinity))) return [];
+          const pct = (u.evaluate('p', 'DotPercentTotal', { target: null }) ?? 0) / 100;
+          return pct > 0 ? [damage({ amount: pct * target.maxHealth * dt / lasts, type: 'magic', source: 'P Dream-Laden Bough' })] : [];
+        },
+        onKill: ({ unit: u }) => u.state.counters.delete('lilliaDot'),
+      };
+    },
+  },
+});
+
+add('briar', {
+  p: {
+    hits: [],
+    /*
+     * Crimson Curse: her attacks and abilities apply a bleed, up to
+     * MaxBleedStacks, lasting BleedDuration from the last. One stack bleeds
+     * the per-second calculation; each further stack adds BleedPercentAdd of
+     * it. It was not modelled. The ceiling bleeds at full stacks.
+     */
+    effect(unit) {
+      const lasts = pdv(unit, 'BleedDuration', 5);
+      const max = pdv(unit, 'MaxBleedStacks', 5);
+      const add = pdv(unit, 'BleedPercentAdd', 0.25);
+      const stack = ({ unit: u, time, ceiling, source }) => {
+        if (ceiling || source?.startsWith('P ')) return [];
+        const s = u.state.counters.get('crimsonCurse') ?? { stacks: 0, until: -Infinity };
+        if (time > s.until) s.stacks = 0;
+        s.stacks = Math.min(max, s.stacks + 1);
+        s.until = time + lasts;
+        u.state.counters.set('crimsonCurse', s);
+        return [];
+      };
+      return {
+        onHit: stack,
+        onAbilityHit: stack,
+        tick({ unit: u, target, time, ceiling }, dt) {
+          const s = u.state.counters.get('crimsonCurse');
+          const stacks = ceiling ? max : (s && time <= s.until ? s.stacks : 0);
+          if (!(stacks > 0)) return [];
+          const perSecond = u.evaluate('p', '{15da76ad}', { target: null }) ?? 0;
+          const amount = perSecond * (1 + add * (stacks - 1)) * dt;
+          return amount > 0 ? [damage({ amount, type: 'physical', source: 'P Crimson Curse' })] : [];
+        },
+        onKill: ({ unit: u }) => u.state.counters.delete('crimsonCurse'),
+      };
+    },
+  },
+});
+
 /* ═══════════════════════════════════════════════════════════════ Twitch */
 
 add('twitch', {

@@ -327,6 +327,24 @@ export function stateActive(unit, name, time, { attack = false } = {}) {
   return false;
 }
 
+/**
+ * A resistance shred that follows a slot's timed state: `delay` seconds after
+ * each window opens, for `duration`. It is written onto the target as each
+ * damage instance is amplified, which both the simulation and the ceiling do
+ * just before mitigation, so it is exact to the instant.
+ */
+export function shredWindow({ state, field, amount, delay = 0, duration }) {
+  return {
+    amps({ unit, target, time = 0 }) {
+      if (!target) return [];
+      const on = (unit.state?.stateWindows?.[state] ?? [])
+        .some(([start]) => time >= start + delay - 1e-9 && time <= start + delay + duration + 1e-9);
+      target[field] = on ? amount : 0;
+      return [];
+    },
+  };
+}
+
 /** Ranged vs melee, which many item passives branch on. */
 export function isRanged(unit) {
   return (unit.champion.stats.attackRange ?? 0) > 300;

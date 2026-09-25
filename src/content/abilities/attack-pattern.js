@@ -41,7 +41,7 @@ export const SUSTAINED_ATTACKERS = new Set([
   'caitlyn', 'vayne', 'sivir', 'draven', 'lucian', 'senna', 'jinx', 'samira',
   'kindred', 'ashe', 'varus', 'akshan', 'twitch', 'tristana', 'kaisa', 'zeri',
   'aphelios', 'jhin', 'missfortune', 'kalista', 'xayah', 'smolder', 'corki',
-  'nilah', 'yunara',
+  'nilah', 'yunara', 'ezreal', 'graves', 'quinn',
 
   /* on-hit carries: the ability exists to make the attack hurt */
   'kogmaw', 'teemo', 'masteryi', 'kayle', 'belveth', 'warwick', 'nocturne',
@@ -51,6 +51,8 @@ export const SUSTAINED_ATTACKERS = new Set([
   'jax', 'udyr', 'irelia', 'viego', 'kled', 'riven', 'tryndamere', 'yone',
   'yasuo', 'camille', 'fiora', 'trundle', 'nasus', 'garen', 'darius',
   'xinzhao', 'olaf', 'wukong', 'monkeyking', 'skarner', 'volibear',
+  'briar', 'sett', 'gnar', 'rengar', 'leesin', 'vi', 'urgot', 'yorick',
+  'illaoi', 'reksai', 'hecarim', 'renekton', 'ambessa', 'jarvaniv', 'aatrox',
 ]);
 
 /**

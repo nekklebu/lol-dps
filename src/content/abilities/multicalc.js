@@ -1,4 +1,4 @@
-import { defineAbilities, damage } from '../schema.js';
+import { defineAbilities, damage, shredWindow } from '../schema.js';
 
 /**
  * Abilities that expose more than one damage calculation.
@@ -54,12 +54,14 @@ add('briar', {
      * separate execute, and was left out.
      */
     /*
-     * Only during Blood Frenzy: the window `content/steroids.js` opens for her
-     * W (BerserkDuration). Declared on every attack, it ran all fight.
+     * Snack Attack: "Briar can Recast this Ability to empower her next
+     * Attack" -- once per cast, not on every frenzied attack, which is what
+     * counting it inside the Blood Frenzy window did. The frenzy's own
+     * TotalAoEDamage lands on enemies around the target, not on it.
      */
     hits: [
-      { calc: 'TotalAttackBonusDamage', type: 'physical', label: 'W Blood Frenzy', onlyInState: 'steroid:w' },
-      { calc: 'TotalAttackPercentMissingHealth', type: 'physical', label: 'W Blood Frenzy', onlyInState: 'steroid:w' },
+      { calc: 'TotalAttackBonusDamage', type: 'physical', label: 'W Snack Attack', onAttack: false, appliesOnHit: true },
+      { calc: 'TotalAttackPercentMissingHealth', type: 'physical', label: 'W Snack Attack', onAttack: false },
     ],
     /* A timed buff, not a permanent attack playstyle. */
     attackCentric: false,
@@ -366,11 +368,16 @@ add('illaoi', {
 });
 add('camille', {
   q: {
-    /** Precision Protocol: the recast hits harder, so it is the same swing's alternative. */
-    hits: [{
-      calc: 'BonusDamage', type: 'physical', appliesOnHit: true,
-      alternatives: ['EmpoweredBonusDamage'],
-    }],
+    /*
+     * Precision Protocol empowers two attacks a cast: the first for
+     * BonusDamage, the recast QRampUpTime later for EmpoweredBonusDamage. One
+     * or the other was counted. The recast also converts part of that
+     * attack's damage to true damage, which is not modelled.
+     */
+    hits: [
+      { calc: 'BonusDamage', type: 'physical', appliesOnHit: true, label: 'Q Precision Protocol' },
+      { calc: 'EmpoweredBonusDamage', type: 'physical', appliesOnHit: true, delay: { dataValue: 'QRampUpTime' }, label: 'Q Precision Protocol (recast)' },
+    ],
     empowersNextAttack: true,
   },
 });
@@ -941,10 +948,16 @@ add('volibear', {
 });
 add('camille', {
   r: {
-    /** The Hextech Ultimatum's damage is 12% current health per strike, and nothing else ships for it. */
+    /*
+     * The Hextech Ultimatum: "Her Attacks against the trapped enemy deal an
+     * additional" RPercentCurrentHPDamage, for RDuration. It was counted once.
+     */
     hits: [
-      { dataValue: 'RPercentCurrentHPDamage', type: 'magic' },
+      { dataValue: 'RPercentCurrentHPDamage', type: 'magic', onlyInState: 'camille.r' },
     ],
+    onHitWhileActive: true,
+    entersState: { name: 'camille.r', durationFrom: 'RDuration' },
+    propagatesOnHit: false,
   },
 });
 add('kalista', {
@@ -1078,6 +1091,24 @@ add('vi', {
   },
 });
 add('evelynn', {
+  w: {
+    /*
+     * Allure: a mark that, expunged after 2.5 seconds, charms a champion and
+     * removes MRShred of their magic resist for ShredDuration. Its damage is
+     * against monsters only, and that was what landed on the champion; the
+     * shred was missing. The mark is taken as expunged at 2.5 seconds.
+     */
+    hits: [],
+    entersState: { name: 'evelynn.w', durationFrom: 'BuffDuration' },
+    effect(unit) {
+      if (!unit.isLearned('w')) return null;
+      return shredWindow({
+        state: 'evelynn.w', field: 'mrShred', delay: 2.5,
+        amount: unit.specNumber('w', 'MRShred', 0),
+        duration: unit.specNumber('w', 'ShredDuration', 4),
+      });
+    },
+  },
   e: {
     /*
      * "@BaseDamage@ plus @PercentHealthBaseTOOLTIP@ max Health": the flat half
@@ -1201,10 +1232,15 @@ add('kled', {
 });
 add('locke', {
   q: {
-    /** Soul Nails deal the missile damage and the nails themselves. */
+    /*
+     * Ritual Nails holds Ammo nails a set; each thrown nail deals
+     * MissileDamage and marks. An attack consumes the marks for NailDamage
+     * per stack, raised ThreeMarkBonusPercent at three: 3 x 1.4. One of each
+     * was counted.
+     */
     hits: [
-      { calc: 'MissileDamage', type: 'magic' },
-      { calc: 'NailDamage', type: 'magic' },
+      { calc: 'MissileDamage', type: 'magic', instances: 'Ammo' },
+      { calc: 'NailDamage', type: 'magic', instances: 'Ammo', scale: 1.4, appliesOnHit: false },
     ],
   },
 });
@@ -1284,10 +1320,25 @@ add('nasus', {
      * @TotalDotDamage@ magic damage over @Duration@ seconds." Spirit Fire was
      * counted as its initial hit alone, which is the smaller half.
      */
-    hits: [{ calc: 'InitialDamage', type: 'magic' }],
-    notes: 'TotalDotDamage is NOT added: it evaluates to exactly InitialDamage '
-         + 'at every rank, which reads as an extraction alias rather than two '
-         + 'genuine halves. Counting both would double Spirit Fire on a guess.',
+    /*
+     * Two genuine halves: InitialHitDamage and DamagePerTick for Duration
+     * seconds, which Riot set equal. The note that one was an alias of the
+     * other left the burn out. The area also removes ArmorShredPercent of the
+     * target's armour for Duration, which was not modelled.
+     */
+    hits: [
+      { calc: 'InitialDamage', type: 'magic', label: 'E Spirit Fire' },
+      { calc: 'TotalDotDamage', type: 'magic', label: 'E Spirit Fire (burn)' },
+    ],
+    entersState: { name: 'nasus.e', durationFrom: 'Duration' },
+    effect(unit) {
+      if (!unit.isLearned('e')) return null;
+      return shredWindow({
+        state: 'nasus.e', field: 'armorShred',
+        amount: Math.abs(unit.specNumber('e', 'ArmorShredPercent', 0)),
+        duration: unit.specNumber('e', 'Duration', 5),
+      });
+    },
   },
 });
 
@@ -1488,11 +1539,18 @@ add('karthus', {
 
 add('kassadin', {
   w: {
-    hits: [{ calc: 'OnHitDamage', type: 'magic' }],
+    /*
+     * Nether Blade. Passive: OnHitDamage on every attack. Active: the next
+     * attack deals ActiveDamage, once per cast; it was appended to the
+     * passive and landed on every attack.
+     */
+    hits: [
+      { calc: 'OnHitDamage', type: 'magic' },
+      { calc: 'ActiveDamage', type: 'magic', onAttack: false, appliesOnHit: true, label: 'W Nether Blade (active)' },
+    ],
     onHitWhileActive: true,
     /** Void Stone adds flat magic damage on-hit. */
     propagatesOnHit: true,
-    notes: 'ActiveDamage is the charged attack; OnHitDamage is the standing passive.',
   },
   r: {
     hits: [{ calc: 'BaseDamage', type: 'magic' }],
@@ -1510,19 +1568,30 @@ add('kennen', {
     hits: [{ calc: 'PerTickDamageCalculated', type: 'magic', instances: 6, scale: 1.25 }],
   },
   w: {
-    hits: [{ calc: 'TotalDamagePassive', type: 'magic' }],
+    /*
+     * Electrical Surge. Passive: every fifth attack. Active: TotalDamageActive
+     * to a target carrying Mark of the Storm, which his other spells apply;
+     * the active was never cast.
+     */
+    hits: [
+      { calc: 'TotalDamagePassive', type: 'magic' },
+      { calc: 'TotalDamageActive', type: 'magic', onAttack: false, label: 'W Electrical Surge (active)' },
+    ],
     everyNthAttack: 5,
-    notes: 'TotalDamageActive is the area detonation on marked targets.',
   },
 });
 
 add('kindred', {
   w: {
+    /*
+     * Wolf keeps biting the target Lamb last attacked while it is inside the
+     * zone, not once a cast. How many bites a trade sees is hand-entered
+     * (`content/data-gaps.js`).
+     */
     hits: [
-      { calc: 'BaseWolfDamage', type: 'magic' },
-      { calc: 'PercentWolfDamage', type: 'magic', percentOf: 'currentHealth' },
+      { calc: 'BaseWolfDamage', type: 'magic', instances: 'WolfBitesPerZone' },
+      { calc: 'PercentWolfDamage', type: 'magic', percentOf: 'currentHealth', instances: 'WolfBitesPerZone' },
     ],
-    notes: "Wolf bites the last target Lamb attacked while inside the zone.",
   },
   e: {
     hits: [

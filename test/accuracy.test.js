@@ -1211,3 +1211,51 @@ test('audit batch one: counts, halves and triggers the kits state', () => {
   assert.ok(unit('darius').stats.bonus.percentArmorPen > 0);
   assert.ok(unit('ambessa').stats.bonus.percentArmorPen > 0);
 });
+
+test('audit batch two: once-a-cast actives, windows and stacking attack speed', () => {
+  const sim = (champion, opts = {}) => engine.simulate({ unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, ...opts });
+  const count = (s, re) => s.breakdown.filter((r) => re.test(r.source)).reduce((n, r) => n + r.hits, 0);
+  const castsOf = (s, slot) => s.events.filter((x) => x.kind === 'ability' && x.slot === slot).length;
+  // One active per cast, not one per attack.
+  for (const [c, slot, re] of [['jax', 'r', /slam/], ['kassadin', 'w', /Nether Blade \(active\)/], ['kennen', 'w', /Surge \(active\)/], ['briar', 'w', /Snack Attack/]]) {
+    const s = sim(c);
+    assert.ok(castsOf(s, slot) > 0, `${c} casts ${slot}`);
+    assert.equal(count(s, re), castsOf(s, slot), `${c} ${slot} once a cast`);
+  }
+  // Camille's ultimate rides her attacks for its duration; Precision Protocol lands twice a cast.
+  const cam = sim('camille');
+  assert.ok(count(cam, /Hextech Ultimatum/) > 1);
+  assert.equal(count(cam, /Precision Protocol/), 2 * castsOf(cam, 'q'));
+  // Locke throws three nails a set.
+  const locke = sim('locke');
+  assert.equal(count(locke, /Ritual Nails/), 6 * castsOf(locke, 'q'));
+  // Relentless Assault builds attack speed as Jax attacks.
+  const jax = sim('jax', { rotation: [] });
+  const bare = engine.build({ champion: 'jax', level: 18 });
+  assert.ok(jax.attacks > Math.floor(10 * bare.stats.totalAttackSpeed()));
+});
+
+test('audit batch three: shreds, burns, bleeds and a percent attack damage window', () => {
+  const run = (champion, rotation) => engine.simulate({
+    unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, ...(rotation ? { rotation } : {}),
+  });
+  const row = (s, re) => s.breakdown.filter((r) => re.test(r.source)).reduce((n, r) => n + r.damage, 0);
+  // Spirit Fire burns and shreds armour: Nasus's attacks hit harder with it.
+  const withE = run('nasus', ['e']);
+  const withoutE = run('nasus', ['w']);
+  assert.ok(row(withE, /Spirit Fire \(burn\)/) > 0);
+  assert.ok(row(withE, /^Auto Attack/) > row(withoutE, /^Auto Attack/));
+  // Allure shreds magic resist once the mark has been up 2.5 seconds; its monster damage is gone.
+  const eve = engine.registry.abilitySpec('evelynn', 'w');
+  assert.equal(eve.hits.length, 0);
+  assert.ok(run('evelynn').totalDamage > run('evelynn', ['q', 'e', 'r']).totalDamage);
+  // Burns and bleeds that were missing.
+  assert.ok(row(run('brand'), /Blaze \(detonation\)/) > 0);
+  assert.ok(row(run('lillia'), /Dream-Laden Bough/) > 0);
+  assert.ok(row(run('briar'), /Crimson Curse/) > 0);
+  // World Ender raises Aatrox's abilities, not only his attacks.
+  const q = (s) => row(s, /^Q /);
+  assert.ok(q(run('aatrox', ['r', 'q'])) > q(run('aatrox', ['q'])));
+  // Wolf bites through the zone.
+  assert.ok(run('kindred').breakdown.find((r) => /Wolf's Frenzy/.test(r.source)).hits >= 4);
+});
