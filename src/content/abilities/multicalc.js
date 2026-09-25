@@ -120,8 +120,26 @@ add('darius', {
     notes: 'HandleDamage is the reduced inner hit, which also applies no bleed stack.',
   },
   r: {
+    /*
+     * Noxian Guillotine deals RDamagePercentPerHemoStack more per Hemorrhage
+     * stack on the target, up to MaximumDamage at five. It always dealt the
+     * base. The stacks are read from his passive as the cast lands; the
+     * ceiling takes them full.
+     */
     hits: [{ calc: 'Damage', type: 'true' }],
-    notes: 'MaximumDamage is the value at full Hemorrhage stacks.',
+    effect(unit) {
+      if (!unit.isLearned('r')) return null;
+      const per = unit.specNumber('r', 'RDamagePercentPerHemoStack', 0.2);
+      const max = unit.specNumber('p', 'MaxStacks', 5);
+      return {
+        amps({ unit: u, time = 0, source, ceiling }) {
+          if (!source?.startsWith('R ')) return [];
+          const s = u.state.counters.get('hemorrhage');
+          const stacks = ceiling ? max : (s && time <= s.until ? s.stacks : 0);
+          return stacks > 0 ? [per * Math.min(max, stacks)] : [];
+        },
+      };
+    },
   },
 });
 
@@ -160,9 +178,15 @@ add('fiddlesticks', {
 
 add('galio', {
   q: {
-    hits: [{ calc: 'QMissileDamage', type: 'magic' }],
-    notes: 'Two windblasts are fired; a single target is normally caught by one. ' +
-           'PercentSuperQDamageTT is the combined tornado.',
+    /*
+     * Two windblasts, a single target normally caught by one; where they meet
+     * they combine into a tornado dealing PercentSuperQDamageTT of maximum
+     * health over SuperQDuration. The tornado was left out.
+     */
+    hits: [
+      { calc: 'QMissileDamage', type: 'magic', label: 'Q Winds of War' },
+      { calc: 'PercentSuperQDamageTT', type: 'magic', delay: { dataValue: 'SuperQDuration' }, label: 'Q Winds of War (tornado)' },
+    ],
   },
   w: {
     hits: [{ calc: 'MaxTotalDamage', type: 'magic' }],
@@ -378,6 +402,17 @@ add('darius', {
   },
 });
 add('ekko', {
+  w: {
+    /*
+     * Parallel Convergence's passive: attacks against enemies below
+     * BelowHealthThreshold deal MissingHealthPercent. It landed once a cast,
+     * whatever the target's health; the active deals no damage.
+     */
+    hits: [{ calc: 'MissingHealthPercent', type: 'magic', appliesOnHit: true }],
+    onHitWhileActive: true,
+    procGate: { belowHealth: 'BelowHealthThreshold' },
+    propagatesOnHit: false,
+  },
   e: {
     /** Phase Dive: "empowers his next Attack ... deal an additional". */
     hits: [{ calc: 'TotalDamage', type: 'magic', appliesOnHit: true }],
@@ -1565,8 +1600,12 @@ add('aatrox', {
      * The edge of the sweep hits harder; it is the same swing, so the higher
      * figure is an alternative rather than a second hit. Aatrox recasts twice.
      */
+    /*
+     * Each recast deals QRampBonus (25%) more than the one before: 1, 1.25
+     * and 1.5, three swings' worth at 1.25 each. All three were at the first.
+     */
     hits: [{
-      calc: 'QDamage', type: 'physical', instances: 3,
+      calc: 'QDamage', type: 'physical', instances: 3, scale: 1.25,
       alternatives: ['QEdgeDamage'],
     }],
     notes: 'Three casts per cycle; QEdgeDamage is the edge of the same swing.',
@@ -2392,6 +2431,48 @@ add('corki', {
      * never did.
      */
     hits: [{ calc: 'RSmallMissileDamage', type: 'physical', scale: 4 / 3 }],
+  },
+});
+
+add('nasus', {
+  q: {
+    /*
+     * Siphoning Strike is his next attack, dealing BonusDamage on top of it
+     * (TotalDamage is the whole attack, attack damage included). Landing
+     * TotalDamage beside the attack counted his attack damage twice. The
+     * stacks it gains from kills are not modelled.
+     */
+    hits: [{ dataValue: 'BonusDamage', type: 'physical', typeSource: 'stated', appliesOnHit: true, label: 'Q Siphoning Strike' }],
+    empowersNextAttack: true,
+    resetsAttack: true,
+  },
+});
+add('kassadin', {
+  r: {
+    /*
+     * Each Riftwalk within RStackDuration of the last adds BonusDamage per
+     * stack, up to MaxStacks. One stack was added to every cast, however many
+     * had built; the ceiling takes them full.
+     */
+    hits: [{ calc: 'BaseDamage', type: 'magic' }],
+    effect(unit) {
+      if (!unit.isLearned('r')) return null;
+      const lasts = unit.specNumber('r', 'RStackDuration', 15);
+      const max = unit.specNumber('r', 'MaxStacks', 4);
+      return {
+        onAbilityHit({ unit: u, target, time, source, ceiling }) {
+          if (source !== 'R Riftwalk') return [];
+          let s = u.state.counters.get('riftwalk');
+          if (!s || time < s.last || time - s.last > lasts) s = { n: 0, last: time };
+          const stacks = ceiling ? max : Math.min(max, s.n);
+          s.n += 1;
+          s.last = time;
+          u.state.counters.set('riftwalk', s);
+          const per = u.abilityDamage('r', 'BonusDamage', { target }) ?? 0;
+          return stacks > 0 && per > 0 ? [damage({ amount: per * stacks, type: 'magic', source: 'R Riftwalk (stacks)', repeatsOnHit: false })] : [];
+        },
+      };
+    },
   },
 });
 

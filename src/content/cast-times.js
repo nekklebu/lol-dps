@@ -72,6 +72,8 @@ export const CAST_TIMES = {
    */
   jax: { w: { base: 0 } },
   drmundo: { e: { base: 0 } },
+  // The Darkin Blade: three casts of 0.6 seconds a cycle (League of Legends Wiki).
+  aatrox: { q: { base: 1.8 } },
   // Judgment: Garen spins for Duration and cannot attack while he does.
   garen: { e: { base: 'Duration' } },
   missfortune: { r: { base: 'BaseChannelDuration' } },

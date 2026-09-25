@@ -182,9 +182,6 @@ export const ABILITY_EXTRA_HITS = {
    * and Tristana's on-hit passive.
    */
   lillia: { q: [{ calc: 'BonusTrueDamage', type: 'true' }] },
-  kassadin: {
-    r: [{ calc: 'BonusDamage', type: 'magic' }],
-  },
   taliyah: { e: [{ calc: 'DetonationDamage', type: 'magic' }] },
   lulu: { q: [{ calc: 'BonusMissileDamage', type: 'magic' }] },
 

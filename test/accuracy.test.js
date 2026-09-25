@@ -987,7 +987,8 @@ test('a periodic passive runs on its own cooldown, refunded by hits where the ki
 
   // Deathbringer Stance comes back sooner the more Aatrox hits.
   const bare = passiveHits('aatrox', { rotation: [], duration: 20 }).hits;
-  const casting = passiveHits('aatrox', { duration: 20 }).hits;
+  // Infernal Chains takes no cast time, so it costs no attacks; the Q cycle blocks attacks for its swings.
+  const casting = passiveHits('aatrox', { rotation: ['w'], duration: 20 }).hits;
   assert.ok(casting >= bare, `${casting} with abilities, ${bare} without`);
 });
 
@@ -1348,4 +1349,23 @@ test('audit batch eight: cooldown refunds on landing, Rend on its real cooldown,
   assert.ok(Number.isFinite(u('kalista').cooldownOf('e')) && u('kalista').cooldownOf('e') > 0);
   assert.equal(engine.registry.abilitySpec('karma', 'r').hits.length, 2);
   assert.ok(Math.abs(engine.registry.abilitySpec('corki', 'r').hits[0].scale - 4 / 3) < 1e-9);
+});
+
+test('audit batch nine: Hemorrhage feeds the Guillotine, the tornado, the ramp, Nasus once, Riftwalk stacks', () => {
+  const run = (champion, rotation) => engine.simulate({
+    unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, ...(rotation ? { rotation } : {}),
+  });
+  const dmg = (s, re) => s.breakdown.filter((r) => re.test(r.source)).reduce((n, r) => n + r.damage, 0);
+  // The Guillotine hits harder with stacks built first.
+  const opening = dmg(run('darius', ['r']), /^R /);
+  const stacked = dmg(run('darius', ['q', 'w', 'r']), /^R /);
+  assert.ok(stacked > opening);
+  assert.ok(dmg(run('galio', ['q']), /tornado/) > 0);
+  assert.equal(engine.registry.abilitySpec('aatrox', 'q').hits[0].scale, 1.25);
+  // Siphoning Strike adds its bonus, not a second copy of his attack damage.
+  const nasus = engine.build({ champion: 'nasus', level: 18 });
+  const q = dmg(run('nasus', ['q']), /Siphoning Strike/) / (run('nasus', ['q']).breakdown.find((r) => /Siphoning/.test(r.source)).hits);
+  assert.ok(q < nasus.stats.totalOf('attackDamage'));
+  // Riftwalk's stacks grow cast on cast.
+  assert.ok(dmg(run('kassadin', ['r']), /Riftwalk \(stacks\)/) > 0);
 });
