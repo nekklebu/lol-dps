@@ -43,7 +43,6 @@ export const ABILITY_VARIANTS = {
    * mimicked payloads are alternatives of one another. Heimerdinger's upgrades
    * one turret ability per cast, which is the same shape.
    */
-  leblanc: { r: { RQ1Damage: ['RWDamage', 'RE1Damage', 'RE2Damage'] } },
   heimerdinger: { r: { QUltDamage: ['QUltDamageBeam', 'WUltDamage', 'WUltTotalDamage', 'EUltDamage'] } },
 
   /* Ferocity, held casts and elemental choices: one resolution per cast. */
@@ -170,7 +169,6 @@ export const ABILITY_EXTRA_HITS = {
     q: [{ calc: 'SecondHitDamage', type: 'physical' }],
     e: [{ calc: 'BonusDamageCalc', type: 'physical' }],
   },
-  blitzcrank: { r: [{ calc: 'PassiveDamage', type: 'magic' }] },
   viktor: { e: [{ calc: 'AftershockDamage', type: 'magic' }] },
   /* A return trip and two on-cast actives, all landing alongside the first. */
   ekko: { q: [{ calc: 'RecallDamage', type: 'magic' }] },

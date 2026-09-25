@@ -47,8 +47,19 @@ add('anivia', {
 
 add('blitzcrank', {
   r: {
-    hits: [{ calc: 'ActiveDamage', type: 'magic' }],
-    notes: 'PassiveDamage is the separate shock on a marked target.',
+    /*
+     * Static Field. Passive: attacks mark, and a mark shocks for PassiveDamage
+     * ZapCountdown (1s) later -- at most one a second. It landed once, at the
+     * cast. Active: ActiveDamage. The passive is off while the ultimate is on
+     * cooldown, which is not modelled.
+     */
+    hits: [
+      { calc: 'PassiveDamage', type: 'magic', label: 'R Static Field (shock)' },
+      { calc: 'ActiveDamage', type: 'magic', onAttack: false, label: 'R Static Field' },
+    ],
+    onHitWhileActive: true,
+    procGate: { cooldown: 'ZapCountdown' },
+    propagatesOnHit: false,
   },
 });
 
@@ -323,8 +334,13 @@ add('kalista', {
  */
 add('blitzcrank', {
   e: {
-    /** Power Fist: "causing their next Attack to ... deal @TotalDamage@". */
-    hits: [{ calc: 'TotalDamage', type: 'physical', appliesOnHit: true }],
+    /*
+     * Power Fist: "causing their next Attack to ... deal @TotalDamage@" --
+     * the whole attack, twice his attack damage (and a share of ability
+     * power). Landed beside that attack it counted the attack twice; the half
+     * it adds is taken.
+     */
+    hits: [{ calc: 'TotalDamage', type: 'physical', appliesOnHit: true, scale: 0.5 }],
     empowersNextAttack: true,
   },
 });
@@ -2474,6 +2490,38 @@ add('kassadin', {
       };
     },
   },
+});
+
+add('leblanc', {
+  r: {
+    /*
+     * Mimic repeats one ability: a Sigil's apply and consume, or Ethereal
+     * Chains' shackle and root, in pairs. Any first half was allowed beside
+     * the Sigil's consume, so the ceiling paired Distortion with it.
+     */
+    hits: [
+      { calc: 'RQ1Damage', type: 'magic', alternatives: ['RE1Damage'], label: 'R Mimic' },
+      { calc: 'RQ2Damage', type: 'magic', alternatives: ['RE2Damage'], label: 'R Mimic' },
+    ],
+  },
+});
+add('jax', {
+  e: {
+    /*
+     * Counter Strike releases after DodgeDuration: TotalDamage plus
+     * PercentHealthDamage% max health, both rising to MaxDamage and
+     * MaxPercentHealthDamage with dodged attacks. The minimum flat half was
+     * paired with the maximum health half, and landed at the cast.
+     */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic', alternatives: ['MaxDamage'], delay: { dataValue: 'DodgeDuration' }, label: 'E Counter Strike' },
+      { dataValue: 'PercentHealthDamage', type: 'magic', delay: { dataValue: 'DodgeDuration' }, label: 'E Counter Strike' },
+    ],
+  },
+});
+add('irelia', {
+  // Bladesurge applies on-hit effects; its reset on Unsteady targets is not modelled.
+  q: { hits: [{ calc: 'ChampionDamage', type: 'physical', appliesOnHit: true }] },
 });
 
 export const MULTICALC_SPECS = SPECS;

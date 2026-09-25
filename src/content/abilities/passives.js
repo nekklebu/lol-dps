@@ -126,9 +126,15 @@ add('ambessa', {
 
 add('braum', {
   p: {
-    /** Concussive Blows stuns at four stacks; afterwards attacks deal bonus damage. */
-    hits: [{ calc: 'OnHitDamage', type: 'magic', typeSource: 'stated' }],
-    onHitWhileActive: true,
+    /*
+     * Concussive Blows stuns at StackCap stacks for TotalDamage, then cannot
+     * restack the target for StunCD. OnHitDamage belongs only to attacks on a
+     * target already stunned, and it rode every attack while the stun proc
+     * never fired. The stun proc is taken every fourth attack, on its gate.
+     */
+    hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'stated' }],
+    everyNthAttack: 4,
+    procGate: { cooldown: 'StunCD' },
     /** Concussive Blows stacks on-hit, so a bolt carries a stack. */
     propagatesOnHit: true,
     notes: 'TotalDamage is the stun proc at full stacks; OnHitDamage is the ' +

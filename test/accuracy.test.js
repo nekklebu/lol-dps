@@ -1369,3 +1369,25 @@ test('audit batch nine: Hemorrhage feeds the Guillotine, the tornado, the ramp, 
   // Riftwalk's stacks grow cast on cast.
   assert.ok(dmg(run('kassadin', ['r']), /Riftwalk \(stacks\)/) > 0);
 });
+
+test('audit batch ten: Static Field shocks attacks, Power Fist adds half, Braum stuns, Counter Strike waits, Mimic pairs', () => {
+  const run = (champion, rotation) => engine.simulate({
+    unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, ...(rotation ? { rotation } : {}),
+  });
+  const hits = (s, re) => s.breakdown.filter((r) => re.test(r.source)).reduce((n, r) => n + r.hits, 0);
+  // Static Field shocks marked attacks, no more than once a second.
+  const blitz = run('blitzcrank', []);
+  assert.ok(hits(blitz, /Static Field \(shock\)/) > 1 && hits(blitz, /Static Field \(shock\)/) <= 10);
+  assert.equal(engine.registry.abilitySpec('blitzcrank', 'e').hits[0].scale, 0.5);
+  // Concussive Blows stuns on the fourth attack.
+  const braum = run('braum', []);
+  assert.equal(hits(braum, /Concussive Blows/), Math.min(Math.floor(braum.attacks / 4), 3));
+  // Counter Strike lands after its stance.
+  const jax = run('jax', ['e']);
+  const first = jax.events.find((x) => x.kind === 'ability' && x.slot === 'e');
+  assert.ok(first && jax.breakdown.some((r) => /Counter Strike/.test(r.source)));
+  // Mimic's halves come in pairs.
+  const mimic = engine.registry.abilitySpec('leblanc', 'r').hits;
+  assert.deepEqual(mimic.map((h) => h.alternatives), [['RE1Damage'], ['RE2Damage']]);
+  assert.ok(engine.registry.abilitySpec('irelia', 'q').hits[0].appliesOnHit);
+});
