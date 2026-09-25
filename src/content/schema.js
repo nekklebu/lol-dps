@@ -334,12 +334,13 @@ export function stateActive(unit, name, time, { attack = false } = {}) {
  * just before mitigation, so it is exact to the instant.
  */
 export function shredWindow({ state, field, amount, delay = 0, duration }) {
+  const fields = [].concat(field);
   return {
     amps({ unit, target, time = 0 }) {
       if (!target) return [];
       const on = (unit.state?.stateWindows?.[state] ?? [])
         .some(([start]) => time >= start + delay - 1e-9 && time <= start + delay + duration + 1e-9);
-      target[field] = on ? amount : 0;
+      for (const f of fields) target[f] = on ? amount : 0;
       return [];
     },
   };

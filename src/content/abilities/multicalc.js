@@ -1104,8 +1104,12 @@ add('rengar', {
 });
 add('diana', {
   w: {
-    /** Three orbs, "up to a max of @TotalMaxDamage@" -- all three land on one target. */
-    hits: [{ calc: 'TotalDamage', type: 'magic', alternatives: ['TotalMaxDamage'] }],
+    /*
+     * Three orbs, "up to a max of @TotalMaxDamage@" -- all three land on one
+     * target. As an alternative only the ceiling took them; the simulation
+     * landed one.
+     */
+    hits: [{ calc: 'TotalDamage', type: 'magic', instances: 3 }],
   },
 });
 add('diana', {
@@ -1472,8 +1476,8 @@ add('locke', {
 
 add('camille', {
   e: {
-    /** Hookshot is recast into a dash, so the cast lands twice. */
-    hits: [{ calc: 'TotalDamage', type: 'physical', instances: 2 }],
+    // Only the Wall Dive recast deals damage; the hook itself does not.
+    hits: [{ calc: 'TotalDamage', type: 'physical' }],
   },
 });
 
@@ -2209,6 +2213,156 @@ add('ambessa', {
       { calc: 'Calc_Damage_2_Max', type: 'physical', label: 'Q Sundering Slam' },
       { calc: 'Calc_Damage_2_Percent_Max', type: 'physical', label: 'Q Sundering Slam' },
     ],
+  },
+});
+
+/* Resistance shreds the tooltips state, on the windows their casts open. */
+add('kayle', {
+  q: {
+    /* Radiant Blast removes ShredPercent% armour and magic resist for ShredDuration. */
+    hits: [{ calc: 'TotalDamage', type: 'magic' }],
+    entersState: { name: 'kayle.q', durationFrom: 'ShredDuration' },
+    effect(unit) {
+      if (!unit.isLearned('q')) return null;
+      return shredWindow({
+        state: 'kayle.q', field: ['armorShred', 'mrShred'],
+        amount: unit.specNumber('q', 'ShredPercent', 0) / 100,
+        duration: unit.specNumber('q', 'ShredDuration', 4),
+      });
+    },
+  },
+});
+add('kogmaw', {
+  q: {
+    /* Caustic Spittle shreds ShredAmount% armour and magic resist for ShredDuration. */
+    hits: [{ calc: 'TotalDamage', type: 'magic' }],
+    entersState: { name: 'kogmaw.q', durationFrom: 'ShredDuration' },
+    effect(unit) {
+      if (!unit.isLearned('q')) return null;
+      return shredWindow({
+        state: 'kogmaw.q', field: ['armorShred', 'mrShred'],
+        amount: unit.specNumber('q', 'ShredAmount', 0) / 100,
+        duration: unit.specNumber('q', 'ShredDuration', 4),
+      });
+    },
+  },
+});
+add('jarvaniv', {
+  q: {
+    /* Dragon Strike removes BaseARShred of the target's armour for Effect3Amount seconds. */
+    hits: [{ calc: 'TotalDamage', type: 'physical' }],
+    entersState: { name: 'jarvaniv.q', durationFrom: 'Effect3Amount' },
+    effect(unit) {
+      if (!unit.isLearned('q')) return null;
+      return shredWindow({
+        state: 'jarvaniv.q', field: 'armorShred',
+        amount: unit.specNumber('q', 'BaseARShred', 0),
+        duration: unit.specNumber('q', 'Effect3Amount', 3),
+      });
+    },
+  },
+});
+add('briar', {
+  q: {
+    /* Head Rush reduces ShredPercent armour and magic resist for ShredDuration. */
+    hits: [{ calc: 'TotalDamage', type: 'physical' }],
+    entersState: { name: 'briar.q', durationFrom: 'ShredDuration' },
+    effect(unit) {
+      if (!unit.isLearned('q')) return null;
+      return shredWindow({
+        state: 'briar.q', field: ['armorShred', 'mrShred'],
+        amount: unit.specNumber('q', 'ShredPercent', 0),
+        duration: unit.specNumber('q', 'ShredDuration', 5),
+      });
+    },
+  },
+});
+add('karthus', {
+  w: {
+    /*
+     * Wall of Pain: enemies passing through lose MagicResistShred% magic
+     * resist for DebuffDuration. It had no spec, so it was never cast.
+     */
+    hits: [],
+    entersState: { name: 'karthus.w', durationFrom: 'DebuffDuration' },
+    effect(unit) {
+      if (!unit.isLearned('w')) return null;
+      return shredWindow({
+        state: 'karthus.w', field: 'mrShred',
+        amount: unit.specNumber('w', 'MagicResistShred', 0) / 100,
+        duration: unit.specNumber('w', 'DebuffDuration', 5),
+      });
+    },
+  },
+});
+
+/* Hits the tooltips count more than once. */
+add('karma', {
+  w: {
+    /* Focused Resolve: InitialDamage on the tether, and "again" when it holds for TetherDuration. */
+    hits: [
+      { calc: 'InitialDamage', type: 'magic', label: 'W Focused Resolve' },
+      { calc: 'InitialDamage', type: 'magic', delay: { dataValue: 'TetherDuration' }, label: 'W Focused Resolve' },
+    ],
+  },
+});
+add('kled', {
+  e: {
+    /* Jousting: the recast dashes "back through the same target". */
+    hits: [{ calc: 'TotalDamage', type: 'physical', instances: 2 }],
+  },
+});
+add('nami', {
+  e: {
+    /*
+     * Tidecaller's Blessing on herself empowers her next HitCount attacks and
+     * abilities; one was counted.
+     */
+    hits: [{ calc: 'TotalDamage', type: 'magic', instances: 'HitCount' }],
+  },
+});
+add('annie', {
+  r: {
+    /*
+     * Tibbers lands InitialBurstDamage, then burns nearby enemies for
+     * TibbersAuraDamage each second of his TibbersLifetime; the burn was
+     * missing. His own attacks are not modelled.
+     */
+    hits: [
+      { calc: 'InitialBurstDamage', type: 'magic' },
+      { calc: 'TibbersAuraDamage', type: 'magic', perSecondFor: 45, label: 'R Summon: Tibbers (burn)' },
+    ],
+  },
+});
+
+add('kogmaw', {
+  r: {
+    /*
+     * Living Artillery rises with missing health, doubling (MaxDamageCalc)
+     * below 40%. Only the minimum was counted.
+     */
+    hits: [{ calc: 'BaseDamageCalc', maxCalc: 'MaxDamageCalc', lerpBy: 'missingHealth', type: 'magic' }],
+  },
+});
+add('leesin', {
+  p: {
+    /*
+     * Flurry: after each ability, his next two attacks gain PassiveAS% attack
+     * speed. It was not modelled. The ceiling, which casts on cooldown
+     * throughout, has it on every attack.
+     */
+    hits: [],
+    effect(unit) {
+      const as = unit.specNumber('p', 'PassiveAS', 40) / 100;
+      return {
+        onAbilityCast({ unit: u, ceiling }) { if (!ceiling) u.state.counters.set('flurry', 2); },
+        onHit({ unit: u, ceiling }) {
+          if (!ceiling) u.state.counters.set('flurry', Math.max(0, (u.state.counters.get('flurry') ?? 0) - 1));
+          return [];
+        },
+        attackSpeedBonusPct: ({ unit: u, ceiling }) => (ceiling || (u.state.counters.get('flurry') ?? 0) > 0 ? as : 0),
+      };
+    },
   },
 });
 

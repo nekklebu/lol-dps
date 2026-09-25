@@ -20,6 +20,7 @@ import { stateActive } from './schema.js';
  *   duration      data value for how long it lasts after the cast
  *   armorPen      data value for percent armor penetration (permanent only):
  *                 Darius's Apprehend, Ambessa's Public Execution
+ *   magicPen      the same for magic penetration: Annie's Summon: Tibbers
  *   stacksFrom    'attacks' | 'abilities' | 'casts': attack speed that builds a
  *                 stack per attack, damaging ability or cast, up to
  *                 `maxStacks`, each lasting `duration` from the last (Jax's
@@ -69,6 +70,13 @@ export const STEROIDS = {
   'diana.p': { attackSpeed: 'BonusAS', stacksFrom: 'casts', maxStacks: 1, duration: 'BuffDuration' },
   // Blade of the Exile: BonusAD (PercentBonusAD of her AD) for Duration.
   'riven.r': { attackDamage: 'BonusAD', duration: 'Duration' },
+  // Overdrive: "@AttackSpeedMod*100@% Attack Speed for @Duration@ seconds". It had no spec and was never cast.
+  'blitzcrank.w': { attackSpeed: 'AttackSpeedMod', duration: 'Duration' },
+  // Hop: "@MinibAS*100@% Attack Speed for @MiniASDuration@ seconds".
+  'gnar.e': { attackSpeed: 'MinibAS', duration: 'MiniASDuration' },
+  // Dance of Arrows: "@TotalQAttackSpeed@ Attack Speed for @BaseASDuration@ seconds".
+  'kindred.q': { attackSpeed: 'TotalQAttackSpeed', duration: 'BaseASDuration' },
+  'annie.r': { magicPen: 'RPercentPenBuff', permanent: true },
   'aatrox.r': { attackDamagePct: 'RTotalADAmp', duration: 'RDuration' },
   'kogmaw.q': { attackSpeed: 'AttackSpeed', permanent: true },
   // Apprehend: "Passive: Darius gains @PassivePercentArmorPen@% Armor Penetration".
@@ -117,7 +125,7 @@ function amountOf(unit, slot, name, { percent }) {
 /** The effect a steroid contributes, or null when the slot has no point in it. */
 export function steroidEffect(unit, slot, cfg, state) {
   if (!unit.isLearned(slot)) return null;
-  if (!cfg.attackSpeed && !cfg.attackDamage && !cfg.attackDamagePct && !cfg.armorPen) return null;
+  if (!cfg.attackSpeed && !cfg.attackDamage && !cfg.attackDamagePct && !cfg.armorPen && !cfg.magicPen) return null;
   if (cfg.stacksFrom) return stackingEffect(unit, slot, cfg);
   if (cfg.permanent) {
     return {
@@ -125,6 +133,8 @@ export function steroidEffect(unit, slot, cfg, state) {
         const as = amountOf(u, slot, cfg.attackSpeed, { percent: true });
         const ad = amountOf(u, slot, cfg.attackDamage, { percent: false });
         const pen = amountOf(u, slot, cfg.armorPen, { percent: true });
+        const mpen = amountOf(u, slot, cfg.magicPen, { percent: true });
+        if (mpen > 0) u.stats.add('percentMagicPen', mpen);
         if (as > 0) u.stats.add('attackSpeedPct', as);
         if (ad > 0) u.stats.add('attackDamage', ad);
         if (pen > 0) u.stats.add('percentArmorPen', pen);

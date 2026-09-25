@@ -356,7 +356,6 @@ add('hecarim', { p: noDamage('Warpath converts bonus move speed into attack dama
 add('illaoi', { p: noDamage('Tentacle damage belongs to her abilities; the passive governs spawn timing.') });
 add('karma', { p: noDamage('Gathering Fire reduces Mantra cooldown.') });
 add('kled', { p: noDamage('Skaarl is a second health pool; the passive changes his kit rather than dealing damage.') });
-add('leesin', { p: noDamage('Flurry grants attack speed and returns energy on the next two attacks.') });
 
 add('kayn', {
   p: noDamage('Form-dependent: Darkin heals from spell damage, Shadow Assassin ' +

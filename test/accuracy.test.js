@@ -1308,3 +1308,33 @@ test('audit batch five: both Cunning Sweep halves, three bursts a breath, a reap
   const expected = (single + 5 * multi) / (single + 3 * multi) * 1.5;
   assert.ok(Math.abs(g.attackCritMultiplier() - expected) < 1e-6, `${g.attackCritMultiplier()} vs ${expected}`);
 });
+
+test('audit batches six and seven: shreds, repeated hits, penetration and attack speed windows', () => {
+  const run = (champion, rotation) => engine.simulate({
+    unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, ...(rotation ? { rotation } : {}),
+  });
+  const auto = (s) => s.breakdown.filter((r) => r.source === 'Auto Attack').reduce((n, r) => n + r.damage, 0);
+  // A shred makes the attacks that follow it hit harder.
+  for (const [c, slot] of [['kayle', 'q'], ['kogmaw', 'q'], ['jarvaniv', 'q'], ['briar', 'q']]) {
+    assert.ok(auto(run(c, [slot])) > auto(run(c, [])), `${c} ${slot} shreds`);
+  }
+  assert.ok(run('karthus', ['w', 'q']).totalDamage > run('karthus', ['q']).totalDamage);
+  // Tooltips that count a hit more than once.
+  const hitsOf = (c, slot) => engine.registry.abilitySpec(c, slot).hits;
+  assert.equal(hitsOf('karma', 'w').length, 2);
+  assert.equal(hitsOf('kled', 'e')[0].instances, 2);
+  assert.equal(hitsOf('diana', 'w')[0].instances, 3);
+  // Tibbers's passive penetration and his burn.
+  assert.ok(engine.build({ champion: 'annie', level: 18 }).stats.bonus.percentMagicPen > 0);
+  assert.ok(run('annie').breakdown.some((r) => /Tibbers \(burn\)/.test(r.source)));
+  // Attack speed steroids that were missing.
+  for (const [c, slot] of [['blitzcrank', 'w'], ['gnar', 'e'], ['kindred', 'q']]) {
+    assert.ok(run(c, [slot]).attacks > run(c, []).attacks, `${c} attacks faster after casting ${slot}`);
+  }
+  // Flurry: the two attacks after a cast come quicker.
+  const gaps = (s) => { const t = s.events.filter((x) => x.kind === 'attack').map((x) => x.time); return t.slice(1).map((v, i) => v - t[i]); };
+  assert.ok(gaps(run('leesin', ['q']))[0] < gaps(run('leesin', []))[0] - 0.1);
+  // Empower and Blunt Force Trauma take no cast time.
+  const jax = run('jax', ['w']);
+  assert.ok(jax.attacks >= run('jax', []).attacks);
+});

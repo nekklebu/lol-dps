@@ -66,6 +66,12 @@ export const CAST_TIMES = {
    */
   katarina: { r: { base: 'Duration' } },
   belveth: { e: { base: 'TotalDuration' } },
+  /*
+   * Empower and Blunt Force Trauma are instant: each empowers the next attack
+   * without stopping to cast. The spells' 0.52s is the attack they ride.
+   */
+  jax: { w: { base: 0 } },
+  drmundo: { e: { base: 0 } },
   // Judgment: Garen spins for Duration and cannot attack while he does.
   garen: { e: { base: 'Duration' } },
   missfortune: { r: { base: 'BaseChannelDuration' } },

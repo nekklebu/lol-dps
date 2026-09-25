@@ -508,7 +508,8 @@ add('jarvaniv', {
       const pct = dvAt(spell, 'TooltipCurrentHealthDamage', 1);
       const lo = dvAt(spell, 'MinimumCadenceDamage', 1);
       const hi = dvAt(spell, 'MaximumCadenceDamage', 1);
-      const cd = dvAt(spell, 'TooltipCooldown', 1) || 6;
+      // TooltipCooldown is a calculation, which a data-value read never found.
+      const cd = unit.specNumber('p', 'TooltipCooldown', 6) || 6;
       if (!(pct > 0)) return null;
       return {
         onHit: ({ unit: u, target, time }) => {
@@ -672,8 +673,8 @@ add('kaisa', {
           const perStack = u.abilityDamage('p', 'PCurrentPerStackDamage', { target }) ?? 0;
           if (!(base > 0)) return [];
 
-          // One stack per attack, so the count rises until it caps.
-          const stacks = Math.min(maxStacks, Math.max(0, attackIndex - 1));
+          // One stack per attack; the detonation spends them, so the count cycles.
+          const stacks = Math.max(0, attackIndex - 1) % (maxStacks + 1);
           const out = [damage({
             amount: Math.min(cap, base + perStack * stacks),
             type: 'magic',
@@ -686,8 +687,10 @@ add('kaisa', {
            * maxStacks + 1 attacks rather than on every one.
            */
           if (attackIndex > maxStacks && attackIndex % (maxStacks + 1) === 0) {
+            // A share of *missing* health (League of Legends Wiki); current health was read.
             const pct = u.abilityDamage('p', 'PExecutePercentage', { target }) ?? 0;
-            const execute = (target?.currentHealth ?? 0) * pct;
+            const missing = Math.max(0, (target?.maxHealth ?? 0) - (target?.currentHealth ?? 0));
+            const execute = missing * pct;
             if (execute > 0) {
               out.push(damage({ amount: execute, type: 'magic', source: 'Plasma detonation' }));
             }
