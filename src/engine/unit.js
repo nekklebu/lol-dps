@@ -850,7 +850,15 @@ export class Unit {
     const found = this.#attackFrom(ctx);
     if (found?.cfg.critCalc) {
       const bonus = this.evaluate(found.slot, found.cfg.critCalc, { target: null });
-      if (Number.isFinite(bonus)) return (1 + bonus) * this.stats.critDamageMod;
+      /*
+       * Hits a critical strike adds to the attack, as a share of it: Graves's
+       * crit fires as many more pellets as his critical multiplier.
+       */
+      const sum = (hits) => (hits ?? []).reduce((n, h) => n
+        + (this.evaluate(found.slot, h.calc, { target: null }) ?? 0) * this.hitInstances(found.slot, h), 0);
+      const base = sum(found.cfg.hits);
+      const more = found.cfg.critExtraHits && base > 0 ? 1 + sum(found.cfg.critExtraHits) / base : 1;
+      if (Number.isFinite(bonus)) return (1 + bonus) * more * this.stats.critDamageMod;
     }
     return this.stats.critMultiplier();
   }

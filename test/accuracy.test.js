@@ -852,9 +852,13 @@ test("Graves's attack is his shotgun: one full bullet and three at a third", () 
   }
   const eighteen = engine.build({ champion: 'graves', level: 18 });
   assert.ok(Math.abs(eighteen.autoAttackDamage() / eighteen.stats.totalOf('attackDamage') - 2) < 0.01, 'twice his attack damage at eighteen');
-  // Crits add half the usual bonus.
+  // Crits add half the usual bonus, and fire as many more whole pellets as his critical multiplier.
   const ie = engine.build({ champion: 'graves', level: 18, items: [itemId('Infinity Edge')] });
-  assert.ok(Math.abs(ie.attackCritMultiplier() - (1 + 0.5 * (ie.stats.critMultiplier() - 1))) < 1e-6);
+  const cm = ie.stats.critMultiplier();
+  const s1 = ie.evaluate('p', 'SingleBulletDamage', { target: null });
+  const m1 = ie.evaluate('p', 'MultiBulletDamage', { target: null });
+  const pellets = (s1 + (3 + Math.floor(cm)) * m1) / (s1 + 3 * m1);
+  assert.ok(Math.abs(ie.attackCritMultiplier() - (1 + 0.5 * (cm - 1)) * pellets) < 1e-6);
   // Everyone else's attack is untouched.
   const cait = engine.build({ champion: 'caitlyn', level: 18 });
   assert.equal(cait.autoAttackDamage(), cait.stats.totalOf('attackDamage'));
@@ -1289,4 +1293,18 @@ test('audit batch four: formed storms, spins, painted charges and stacking banqu
   assert.ok(banquet.damage / banquet.hits > engine.build({ champion: 'belveth', level: 18, items: ie }).abilityDamage('r', 'FinalOnHitDamage', { target: dummy() }));
   // Twofold Hex lands its bolt as well as the recast.
   assert.equal(engine.registry.abilitySpec('aurora', 'q').hits.length, 2);
+});
+
+test('audit batch five: both Cunning Sweep halves, three bursts a breath, a reap and six-pellet crits', () => {
+  const spec = (c, s) => engine.registry.abilitySpec(c, s);
+  assert.equal(spec('ambessa', 'q').hits.length, 4);
+  const sol = engine.simulate({ unit: engine.build({ champion: 'aurelionsol', level: 18 }), target: dummy(), duration: 10, rotation: ['q'] });
+  const casts = sol.events.filter((x) => x.kind === 'ability' && x.slot === 'q').length;
+  assert.equal(sol.breakdown.find((r) => /burst/.test(r.source)).hits, 3 * casts);
+  assert.ok(spec('fiddlesticks', 'w').hits.some((h) => h.percentOf === 'missingHealth'));
+  // Graves's crit fires his critical multiplier more pellets on top of the +50%.
+  const g = engine.build({ champion: 'graves', level: 18 });
+  const single = g.evaluate('p', 'SingleBulletDamage'); const multi = g.evaluate('p', 'MultiBulletDamage');
+  const expected = (single + 5 * multi) / (single + 3 * multi) * 1.5;
+  assert.ok(Math.abs(g.attackCritMultiplier() - expected) < 1e-6, `${g.attackCritMultiplier()} vs ${expected}`);
 });

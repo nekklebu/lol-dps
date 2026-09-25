@@ -1766,9 +1766,16 @@ add('aurelionsol', {
     hits: [{ calc: 'MaxDamageTooltip', type: 'magic', alternatives: ['R2Damage'] }],
   },
   q: {
-    /** Breath channels for MaxChannelDuration, 3.25s. */
-    hits: [{ calc: 'DamagePerSecond', type: 'magic', perSecondFor: 3.25 }],
-    notes: 'BurstDamage and the true-damage bonus at full stacks are not modelled.',
+    /*
+     * Breath channels for MaxChannelDuration, 3.25s, and "each full second of
+     * breath on the same enemy deals a burst": three bursts a channel, where
+     * one was counted. The burst's maximum-health bonus grows with Stardust
+     * and is not modelled.
+     */
+    hits: [
+      { calc: 'DamagePerSecond', type: 'magic', perSecondFor: 3.25 },
+      { calc: 'BurstDamage', type: 'magic', instances: 3, label: 'Q Breath of Light (burst)' },
+    ],
   },
   e: {
     /** Black hole runs for Duration, 5s. */
@@ -1778,8 +1785,16 @@ add('aurelionsol', {
 
 add('fiddlesticks', {
   w: {
-    /** "magic damage per second for 2 seconds", DrainDuration. */
-    hits: [{ calc: 'DrainDamageCalc', type: 'magic', perSecondFor: 2 }],
+    /*
+     * "magic damage per second for 2 seconds, plus @PercentForTooltip@%
+     * missing Health magic damage at the end" -- the end was left out. A
+     * completed channel also refunds 60% of the remaining cooldown, which is
+     * not modelled.
+     */
+    hits: [
+      { calc: 'DrainDamageCalc', type: 'magic', perSecondFor: 2 },
+      { dataValue: 'PercentMultiplier', type: 'magic', percentOf: 'missingHealth', delay: 2, label: 'W Bountiful Harvest (reap)' },
+    ],
   },
 });
 
@@ -2178,6 +2193,21 @@ add('aurora', {
     hits: [
       { calc: 'Damage', type: 'magic', label: 'Q Twofold Hex' },
       { calc: '{f7c018c7}', type: 'magic', alternatives: ['Q2DamageMax'], delay: 1, label: 'Q Twofold Hex (recast)' },
+    ],
+  },
+});
+
+add('ambessa', {
+  q: {
+    /*
+     * Cunning Sweep, then the Sundering Slam it readies: each a flat part and
+     * a maximum-health part. One of the four was counted, as alternatives.
+     */
+    hits: [
+      { calc: 'Calc_Damage_1_Max', type: 'physical', label: 'Q Cunning Sweep' },
+      { calc: 'Calc_Damage_1_Percent_Max', type: 'physical', label: 'Q Cunning Sweep' },
+      { calc: 'Calc_Damage_2_Max', type: 'physical', label: 'Q Sundering Slam' },
+      { calc: 'Calc_Damage_2_Percent_Max', type: 'physical', label: 'Q Sundering Slam' },
     ],
   },
 });

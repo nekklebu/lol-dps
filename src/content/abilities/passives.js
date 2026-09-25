@@ -186,6 +186,8 @@ add('graves', {
     attackFrom: {
       hits: [{ calc: 'SingleBulletDamage' }, { calc: 'MultiBulletDamage', instances: 3 }],
       critCalc: 'CritDamageMult',
+      // A crit fires {549cda4d} -- his critical multiplier, two -- more pellets.
+      critExtraHits: [{ calc: 'MultiBulletDamage', instances: '{549cda4d}' }],
     },
     notes: 'The reload between shells is not modelled: its timing is not in the data.',
   },

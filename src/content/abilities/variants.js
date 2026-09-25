@@ -81,11 +81,6 @@ export const ABILITY_VARIANTS = {
   },
   ambessa: {
     w: { Calc_Damage_Low: ['Calc_Damage_High'] },
-    q: {
-      Calc_Damage_1_Max: [
-        'Calc_Damage_1_Percent_Max', 'Calc_Damage_2_Max', 'Calc_Damage_2_Percent_Max',
-      ],
-    },
   },
   nidalee: { q: { HumanMaximumDamage: ['HumanMinimumDamage'] } },
   camille: { w: { OuterEdgeTooltip: ['BaseDamageTotal'] } },
@@ -171,10 +166,6 @@ export const ABILITY_EXTRA_HITS = {
    * third-strike swing, Zaahen's follow-up, Blitzcrank's standing field and
    * Viktor's aftershock.
    */
-  aurelionsol: {
-    q: [{ calc: 'BurstDamage', type: 'magic' }],
-
-  },
   zaahen: {
     q: [{ calc: 'SecondHitDamage', type: 'physical' }],
     e: [{ calc: 'BonusDamageCalc', type: 'physical' }],
