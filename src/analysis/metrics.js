@@ -698,7 +698,7 @@ function potentialPass(unit, target, opts, { landed = null, timeline = null } = 
       const value = (hit.dataValue
         ? unit.abilityDataValueDamage(src, hit.dataValue, { target, percentOf: hit.percentOf })
         : unit.abilityDamage(src, calcName, { target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy, alternatives: hit.alternatives, ceiling: true }))
-        * (hit.scale ?? 1);
+        * unit.hitScale(slot, hit);
       if (!value) continue;
       s.dealt = true;
       /*

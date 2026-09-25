@@ -100,7 +100,13 @@ function evalPart(node, ctx) {
       return atRank(dataValue(ctx, node.mDataValue), ctx.rank);
 
     case 'EffectValueCalculationPart': {
-      const row = ctx.effectAmounts?.[node.mEffectIndex];
+      /*
+       * `mEffectIndex` is 1-based: index 1 is Effect1Amount, the first row.
+       * Read as 0-based it took the next row -- Cho'Gath's Feral Scream dealt
+       * its silence duration (1.6-2) instead of its 80-280 damage, and
+       * Kha'Zix, Kai'Sa, Vel'Koz, Jarvan and Fizz read the wrong numbers too.
+       */
+      const row = ctx.effectAmounts?.[Math.max(0, (node.mEffectIndex ?? 1) - 1)];
       return atRank(row, ctx.rank);
     }
 

@@ -48,9 +48,13 @@ export function championDamageProfile(dataset, registry, alias, opts = {}) {
       (c) => ({ calc: c.name, type: c.type }));
 
     for (const hit of hits) {
-      const v = unit.abilityDamage(slot, hit.calc, { target: ref, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy });
+      // The same reading the simulation makes: another slot's spell, a data value, counts and scales by name.
+      const src = hit.from ?? slot;
+      const v = hit.dataValue
+        ? unit.abilityDataValueDamage(src, hit.dataValue, { target: ref, percentOf: hit.percentOf })
+        : unit.abilityDamage(src, hit.calc, { target: ref, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy });
       if (!v || !Number.isFinite(v) || v <= 0) continue;
-      const amount = v * (hit.instances ?? 1);
+      const amount = v * unit.hitInstances(slot, hit) * unit.hitScale(slot, hit);
       byType[hit.type] = (byType[hit.type] ?? 0) + amount;
       abilities.push({ slot, calc: hit.calc, type: hit.type, amount });
     }

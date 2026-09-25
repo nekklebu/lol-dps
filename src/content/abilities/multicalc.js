@@ -17,9 +17,15 @@ const add = (champion, abilities) => { SPECS.push(defineAbilities({ champion, ab
 
 add('anivia', {
   q: {
-    hits: [{ calc: 'TotalPassthroughDamage', type: 'magic' }],
-    notes: 'TotalExplosionDamage applies only at the end of the missile range, ' +
-           'so a single target takes one or the other, not both.',
+    /*
+     * Flash Frost damages what it passes through and, recast on the target,
+     * detonates there: the target takes both. The note that it takes one or
+     * the other was wrong.
+     */
+    hits: [
+      { calc: 'TotalPassthroughDamage', type: 'magic' },
+      { calc: 'TotalExplosionDamage', type: 'magic' },
+    ],
   },
   e: {
     hits: [{ calc: 'EmpoweredDamage', type: 'magic' }],
@@ -88,6 +94,12 @@ add('chogath', {
 });
 
 add('corki', {
+  p: {
+    // Hextech Munitions: a share of every attack's damage as true damage, critting with it.
+    hits: [{ calc: 'BasicAttackTOOLTIP', type: 'true', typeSource: 'stated', canCrit: true }],
+    onHitWhileActive: true,
+    propagatesOnHit: false,
+  },
   r: {
     hits: [{ calc: 'RSmallMissileDamage', type: 'physical' }],
     notes: 'Every third missile deals RBigMissileDamage instead.',
@@ -226,9 +238,8 @@ add('gwen', {
 
 add('heimerdinger', {
   w: {
-    hits: [{ calc: 'Damage', type: 'magic' }],
-    notes: 'Additional rockets on the same target deal reduced damage; ' +
-           'TotalDamage is the full barrage against a single target.',
+    // TotalDamage is the whole barrage against one target, reduction included; one rocket was counted.
+    hits: [{ calc: 'TotalDamage', type: 'magic' }],
   },
   r: {
     hits: [{ calc: 'QUltDamage', type: 'magic' }],
@@ -534,7 +545,8 @@ add('elise', {
 add('kayn', {
   q: {
     hits: [
-      { calc: 'TotalDamage', type: 'physical' },
+      // Reaping Slash damages on the dash and again on the spin.
+      { calc: 'TotalDamage', type: 'physical', instances: 2 },
       /* Rhaast's Q carries two extra components that Shadow Assassin's does not. */
       { calc: 'DarkinPercentDamage', type: 'physical', onlyInForm: 'darkin' },
       { calc: 'DarkinFlatDamage', type: 'physical', onlyInForm: 'darkin' },
@@ -1130,7 +1142,8 @@ add('evelynn', {
      * additional @TotalBonusDamage@" -- three applications, not zero.
      */
     hits: [
-      { calc: 'MissileDamage', type: 'magic' },
+      // The first spike and QStackCount recasts: four missiles a cycle, not one.
+      { calc: 'MissileDamage', type: 'magic', instances: 4 },
       { calc: 'TotalBonusDamage', type: 'magic', instances: 3 },
     ],
   },
@@ -1464,6 +1477,11 @@ add('aatrox', {
 add('karthus', {
   q: {
     hits: [{ calc: 'QSingleTargetDamage', type: 'magic' }],
+    /*
+     * Riot ships Lay Waste's cooldown as zero, which read as cast-once; it is
+     * his spam, on a one second cooldown (League of Legends Wiki).
+     */
+    cooldownFrom: 1,
     notes: 'Lay Waste deals its higher single-target value when it hits one enemy.',
   },
 });
@@ -1483,6 +1501,14 @@ add('kassadin', {
 });
 
 add('kennen', {
+  r: {
+    /*
+     * Slicing Maelstrom strikes every 0.5 seconds for 3 seconds, six strikes,
+     * each 10% more than the last: 1 + 1.1 + ... + 1.5 = 7.5 strikes' worth.
+     * One strike was counted.
+     */
+    hits: [{ calc: 'PerTickDamageCalculated', type: 'magic', instances: 6, scale: 1.25 }],
+  },
   w: {
     hits: [{ calc: 'TotalDamagePassive', type: 'magic' }],
     everyNthAttack: 5,
@@ -1620,6 +1646,14 @@ add('rumble', {
 });
 
 add('aurelionsol', {
+  r: {
+    /*
+     * The Skies Descend replaces Falling Star once he has the Stardust for it;
+     * a cast is one or the other. Both, plus the shockwave, landed on every
+     * cast. The ceiling takes the larger.
+     */
+    hits: [{ calc: 'MaxDamageTooltip', type: 'magic', alternatives: ['R2Damage'] }],
+  },
   q: {
     /** Breath channels for MaxChannelDuration, 3.25s. */
     hits: [{ calc: 'DamagePerSecond', type: 'magic', perSecondFor: 3.25 }],
@@ -1765,6 +1799,16 @@ add('gwen', {
 });
 
 add('nautilus', {
+  e: {
+    /*
+     * Riptide: three waves, the ones after the first dealing ExtraWavePenalty
+     * of the damage to a target already hit. One wave was counted.
+     */
+    hits: [
+      { calc: 'DamageCalc', type: 'magic', label: 'E Riptide' },
+      { calc: 'DamageCalc', type: 'magic', instances: 2, scale: 'ExtraWavePenalty', label: 'E Riptide' },
+    ],
+  },
   w: {
     /** "Nautilus' Attacks deal an additional @DotDamageCalc@ magic damage" while shielded. */
     hits: [{ calc: 'DotDamageCalc', type: 'magic', appliesOnHit: true, onlyInState: 'nautilus.w' }],
@@ -1908,6 +1952,13 @@ add('shaco', {
 });
 
 add('cassiopeia', {
+  e: {
+    // Twin Fang deals its base and, against a poisoned target, the bonus on top; not one or the other.
+    hits: [
+      { calc: 'BasicDamage', type: 'magic', label: 'E Twin Fang' },
+      { calc: 'BonusPoisonedDamage', type: 'magic', label: 'E Twin Fang' },
+    ],
+  },
   w: {
     /*
      * "@DamagePerSecond@ magic damage per second" for `CloudDuration`, five
@@ -1919,6 +1970,13 @@ add('cassiopeia', {
 });
 
 add('ahri', {
+  r: {
+    /*
+     * Spirit Rush "can be Recast up to 2 more times": RMaxCasts dashes, each
+     * firing its bolts, RDashCooldown apart. One dash was counted.
+     */
+    hits: [{ calc: 'RCalculatedDamage', type: 'magic', instances: 'RMaxCasts' }],
+  },
   q: {
     /*
      * "dealing @TotalDamage@ magic damage on the way out and @TotalDamage@

@@ -1,4 +1,4 @@
-import { defineAbilities } from '../schema.js';
+import { defineAbilities, damage } from '../schema.js';
 
 /**
  * Champion passive specs.
@@ -65,10 +65,50 @@ add('akali', {
 
 add('akshan', {
   p: {
-    hits: [{ calc: 'PassiveProcDamage', type: 'physical', typeSource: 'inferred' }],
-    everyNthAttack: 3,
-    notes: 'Dirty Fighting: every third hit deals bonus damage and shields ' +
-           'against champions. SecondAutoDamage covers his follow-up shot.',
+    /*
+     * Dirty Fighting: "When Akshan Attacks, he fires an additional Attack for
+     * reduced damage" -- SecondAutoDamage, which the note said was covered and
+     * nothing read. The shot crits and applies on-hit. Every three hits deal
+     * PassiveProcDamage, magic (it carries an AP ratio); both shots count
+     * toward the three, so it lands about every other attack.
+     */
+    hits: [
+      { calc: 'SecondAutoDamage', type: 'physical', typeSource: 'stated', canCrit: true, appliesOnHit: true, label: 'P Dirty Fighting (second shot)' },
+    ],
+    onHitWhileActive: true,
+    propagatesOnHit: false,
+    effect(unit) {
+      let hits = 0;
+      return {
+        onHit({ unit: u, target, ceiling }) {
+          // Both shots of an attack apply a stack.
+          hits += 2;
+          if (hits < 3) return [];
+          hits -= 3;
+          const v = u.abilityDamage('p', 'PassiveProcDamage', { target });
+          return v > 0 ? [damage({ amount: v, type: 'magic', source: 'P Dirty Fighting', repeatsOnHit: false })] : [];
+        },
+        onKill: () => { hits = 0; },
+      };
+    },
+  },
+});
+
+add('akshan', {
+  q: {
+    // Avengerang hits on the way out and again on the way back.
+    hits: [{ calc: 'FinalDamage', type: 'physical', instances: 2 }],
+  },
+  r: {
+    /*
+     * Comeuppance: "unleashes the stored bullets" -- NumberOfBullets of them,
+     * each at least DamagePerBulletWithCrit, up to MaxDamagePerBullet against
+     * a low target. One bullet was counted.
+     */
+    hits: [{
+      calc: 'DamagePerBulletWithCrit', type: 'physical', instances: 'NumberOfBullets',
+      alternatives: ['MaxDamagePerBullet'],
+    }],
   },
 });
 
@@ -114,9 +154,21 @@ add('ekko', {
 
 add('fiora', {
   p: {
-    hits: [{ calc: 'PassiveDamageTotal', type: 'true', typeSource: 'inferred' }],
-    notes: "Duelist's Dance vitals are positional, so they cannot be assumed to " +
-           'proc on a fixed cadence; counted once per rotation.',
+    /*
+     * Duelist's Dance: striking a vital deals PassiveDamageTotal of the
+     * target's maximum health as true damage (without the basis, 6% landed as
+     * six damage). A new vital is targetable VitalDelay after one is struck,
+     * so at most one per VitalDelay (hand-entered from the wiki). It had no
+     * trigger, so the simulation never landed one.
+     */
+    hits: [{ calc: 'PassiveDamageTotal', type: 'true', typeSource: 'stated', percentOf: 'maxHealth' }],
+    everyNthAttack: 1,
+    procGate: { cooldown: 'VitalDelay' },
+    propagatesOnHit: false,
+  },
+  r: {
+    // Grand Challenge reveals all four vitals; each deals the passive's damage.
+    hits: [{ calc: 'PassiveDamageTotal', from: 'p', type: 'true', typeSource: 'stated', percentOf: 'maxHealth', instances: 4 }],
   },
 });
 
@@ -258,11 +310,11 @@ add('locke', {
 
 add('lulu', {
   p: {
-    hits: [{ calc: 'TotalDamage', type: 'magic', typeSource: 'inferred' }],
+    // Pix fires NumberOfBolts bolts per attack; TotalDamage is one bolt, so one of three landed.
+    hits: [{ calc: 'CombinedDamage', type: 'magic', typeSource: 'inferred' }],
     onHitWhileActive: true,
     /** Pix fires its bolts at the target Lulu attacked. */
     propagatesOnHit: false,
-    notes: 'Pix accompanies attacks; CombinedDamage is the tooltip aggregate.',
   },
 });
 

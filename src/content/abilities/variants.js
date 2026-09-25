@@ -115,7 +115,6 @@ export const ABILITY_VARIANTS = {
   shaco: { w: { AoEDamage: ['STDamage'] } },
 
   /* Poisoned or not, critical or not, spread or focused. */
-  cassiopeia: { e: { BonusPoisonedDamage: ['BasicDamage'] } },
   akshan: { r: { MaxDamagePerBullet: ['DamagePerBulletWithCrit'] } },
   /*
    * Yunara is deliberately absent. Calc_Damage_Spread looked like a spread-shot
@@ -174,10 +173,7 @@ export const ABILITY_EXTRA_HITS = {
    */
   aurelionsol: {
     q: [{ calc: 'BurstDamage', type: 'magic' }],
-    r: [
-      { calc: 'R2Damage', type: 'magic' },
-      { calc: 'ShockwaveDamage', type: 'magic' },
-    ],
+
   },
   jax: { r: [{ calc: 'SwingDamageTotal', type: 'magic' }] },
   zaahen: {

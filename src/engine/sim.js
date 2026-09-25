@@ -288,7 +288,7 @@ export class Simulation {
           target, percentOf: hit.percentOf, maxCalc: hit.maxCalc, lerpBy: hit.lerpBy,
           alternatives: hit.alternatives,
         });
-      return v == null ? v : v * (hit.scale ?? 1);
+      return v == null ? v : v * unit.hitScale(slot, hit);
     };
     /** Whether a hit exists in the state the champion is in right now. */
     const hitLive = (hit, attack = false) => (!hit.onlyInState || stateActive(unit, hit.onlyInState, time, { attack }))

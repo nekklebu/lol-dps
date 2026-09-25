@@ -209,7 +209,8 @@ export class Unit {
      */
     const n = hit.instances ?? 1;
     if (typeof n !== 'string') return n;
-    const v = this.evaluate(hit.from ?? slot, n, { target: null });
+    // A calculation, or a plain data value (Ahri's RMaxCasts, Akshan's NumberOfBullets).
+    const v = this.specNumber(hit.from ?? slot, n, 1);
     return Number.isFinite(v) && v > 0 ? Math.floor(v + 1e-9) : 1;
   }
 
@@ -276,6 +277,12 @@ export class Unit {
    * value or calculation name, or `{ from, to, by }` interpolated on a stat
    * share (Quinn's Harrier, 7 seconds down to 2.56 at full critical strike).
    */
+  /** A hit's multiplier: a number, or a data value name (Nautilus's ExtraWavePenalty). */
+  hitScale(slot, hit) {
+    if (typeof hit.scale === 'string') return this.specNumber(hit.from ?? slot, hit.scale, 1);
+    return hit.scale ?? 1;
+  }
+
   gateCooldown(slot, gate) {
     const cd = gate?.cooldown ?? gate?.perTargetCooldown;
     if (cd && typeof cd === 'object') {

@@ -1173,3 +1173,41 @@ test('Imperial Mandate hastes immobilizing abilities and makes the target vulner
   assert.deepEqual(e.amps({ unit: lux, time: 2 + dv.DamageAmpDuration + 0.5 }), []);
   assert.ok(plain);
 });
+
+/* ─────────────────────────────────────────── parallel audit, batch one */
+
+test('effect amounts are read 1-based, as Riot writes them', () => {
+  // mEffectIndex 1 is Effect1Amount: Feral Scream read its silence duration as damage.
+  const cho = engine.build({ champion: 'chogath', level: 18 });
+  const w = cho.spell('w');
+  assert.ok(Math.abs(cho.evaluate('w', 'TotalDamageTooltip', { target: null }) - cho.atRank(w.effectAmounts[0], 'w')) < 1e-6);
+  assert.ok(engine.build({ champion: 'velkoz', level: 18 }).evaluate('r', 'TotalDamage', { target: null }) > 100);
+});
+
+test('audit batch one: counts, halves and triggers the kits state', () => {
+  const hits = (champion, re, opts = {}) => {
+    const sim = engine.simulate({ unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, ...opts });
+    return { sim, n: sim.breakdown.filter((r) => re.test(r.source)).reduce((n, r) => n + r.hits, 0) };
+  };
+  const unit = (c) => engine.build({ champion: c, level: 18 });
+  // Barrages and recasts.
+  assert.equal(hits('ahri', /^R /).n, unit('ahri').atRank(unit('ahri').spell('r').dataValues.RMaxCasts, 'r'));
+  assert.equal(hits('akshan', /^R /).n, unit('akshan').atRank(unit('akshan').spell('r').dataValues.NumberOfBullets, 'r'));
+  assert.equal(hits('kennen', /^R /).n, 6);
+  // Akshan's second shot rides every attack.
+  const ak = hits('akshan', /second shot/, { rotation: [] });
+  assert.equal(ak.n, ak.sim.attacks);
+  // Both halves where the tooltip says both.
+  for (const [c, slot, calcs] of [['anivia', 'q', ['TotalPassthroughDamage', 'TotalExplosionDamage']], ['cassiopeia', 'e', ['BasicDamage', 'BonusPoisonedDamage']]]) {
+    const got = engine.registry.abilitySpec(c, slot).hits.map((h) => h.calc);
+    for (const calc of calcs) assert.ok(got.includes(calc), `${c}.${slot} lands ${calc}`);
+  }
+  // One Falling Star or Skies Descend per cast, never both.
+  assert.equal(engine.registry.abilitySpec('aurelionsol', 'r').hits.length, 1);
+  // Karthus spams Lay Waste; Fiora strikes vitals.
+  assert.ok(hits('karthus', /^Q /).n > 3);
+  assert.ok(hits('fiora', /Duelist's Dance/).n > 1);
+  // Armour penetration from Apprehend and Public Execution.
+  assert.ok(unit('darius').stats.bonus.percentArmorPen > 0);
+  assert.ok(unit('ambessa').stats.bonus.percentArmorPen > 0);
+});

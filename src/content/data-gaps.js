@@ -121,6 +121,14 @@ export const DATA_GAPS = [
     source: 'League of Legends Wiki, Jayce: Hyper Charge attacks deal 70 / 78 / 86 / 94 / 102 / 110% AD',
   },
   {
+    champion: 'fiora',
+    slot: 'p',
+    key: 'VitalDelay',
+    value: [1.75, 1.75, 1.75, 1.75, 1.75, 1.75, 1.75],
+    reason: 'Seconds before a new vital is targetable after one is struck; the passive record carries no timing.',
+    source: 'League of Legends Wiki, Fiora: "Vitals take 1.75 seconds to become targetable"',
+  },
+  {
     champion: 'elise',
     slot: 'r',
     key: 'SpiderlingAttackSpeed',

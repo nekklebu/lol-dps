@@ -14,6 +14,8 @@ import { stateActive } from './schema.js';
  *   attackDamage  data value or calculation for flat bonus attack damage,
  *                 which applies to attacks (not to abilities scaling on AD)
  *   duration      data value for how long it lasts after the cast
+ *   armorPen      data value for percent armor penetration (permanent only):
+ *                 Darius's Apprehend, Ambessa's Public Execution
  *   permanent     a passive line on an active ability ("Passive: Kog'Maw gains
  *                 X% Attack Speed"): applied while the ability has a point
  *
@@ -52,11 +54,18 @@ export const STEROIDS = {
   // Blade of the Exile: BonusAD (PercentBonusAD of her AD) for Duration.
   'riven.r': { attackDamage: 'BonusAD', duration: 'Duration' },
   'kogmaw.q': { attackSpeed: 'AttackSpeed', permanent: true },
+  // Apprehend: "Passive: Darius gains @PassivePercentArmorPen@% Armor Penetration".
+  'darius.e': { armorPen: 'PassivePercentArmorPen', permanent: true },
+  // Public Execution: "Passive: Ambessa gains @Armor_Penetration*100@% Armor Penetration".
+  'ambessa.r': { armorPen: 'Armor_Penetration', permanent: true },
+  // Soul Ignition: attack speed for BaseDuration.
+  'locke.w': { attackSpeed: 'AttackSpeed', duration: 'BaseDuration' },
   // Pow-Pow's stacks reach MinigunAttackSpeedMax in three attacks and hold while she keeps attacking.
   'jinx.q': { attackSpeed: 'MinigunAttackSpeedMax', permanent: true },
   'twistedfate.e': { attackSpeed: 'AttackSpeedBonus', permanent: true },
   'jarvaniv.e': { attackSpeed: 'PermanentAttackSpeed', permanent: true },
-  'nocturne.w': { attackSpeed: 'PassiveAS', permanent: true },
+  // "Passive: Nocturne gains @ActiveAS@% Attack Speed" -- PassiveAS is not the passive's number.
+  'nocturne.w': { attackSpeed: 'ActiveAS', permanent: true },
 };
 
 /** The state a timed steroid opens, per slot. */
@@ -91,14 +100,16 @@ function amountOf(unit, slot, name, { percent }) {
 /** The effect a steroid contributes, or null when the slot has no point in it. */
 export function steroidEffect(unit, slot, cfg, state) {
   if (!unit.isLearned(slot)) return null;
-  if (!cfg.attackSpeed && !cfg.attackDamage) return null;
+  if (!cfg.attackSpeed && !cfg.attackDamage && !cfg.armorPen) return null;
   if (cfg.permanent) {
     return {
       onBuild(u) {
         const as = amountOf(u, slot, cfg.attackSpeed, { percent: true });
         const ad = amountOf(u, slot, cfg.attackDamage, { percent: false });
+        const pen = amountOf(u, slot, cfg.armorPen, { percent: true });
         if (as > 0) u.stats.add('attackSpeedPct', as);
         if (ad > 0) u.stats.add('attackDamage', ad);
+        if (pen > 0) u.stats.add('percentArmorPen', pen);
       },
     };
   }
