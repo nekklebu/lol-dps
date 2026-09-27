@@ -74,6 +74,12 @@ export const CAST_TIMES = {
   drmundo: { e: { base: 0 } },
   // The Darkin Blade: three casts of 0.6 seconds a cycle (League of Legends Wiki).
   aatrox: { q: { base: 1.8 } },
+  // Decimating Smash "charges a heavy blow for up to 2 seconds"; MaxDamageTotal is the full charge.
+  sion: { q: { base: 2 } },
+  // Purge: the chain gun replaces his attacks for its four seconds.
+  urgot: { w: { base: 4 } },
+  // Behind Enemy Lines: "pairing up after channeling for 2 seconds".
+  quinn: { r: { base: 2 } },
   // Judgment: Garen spins for Duration and cannot attack while he does.
   garen: { e: { base: 'Duration' } },
   missfortune: { r: { base: 'BaseChannelDuration' } },

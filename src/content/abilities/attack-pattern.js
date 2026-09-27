@@ -52,7 +52,7 @@ export const SUSTAINED_ATTACKERS = new Set([
   'yasuo', 'camille', 'fiora', 'trundle', 'nasus', 'garen', 'darius',
   'xinzhao', 'olaf', 'wukong', 'monkeyking', 'skarner', 'volibear',
   'briar', 'sett', 'gnar', 'rengar', 'leesin', 'vi', 'urgot', 'yorick',
-  'illaoi', 'reksai', 'hecarim', 'renekton', 'ambessa', 'jarvaniv', 'aatrox',
+  'illaoi', 'reksai', 'hecarim', 'renekton', 'ambessa', 'jarvaniv', 'aatrox', 'pantheon',
 ]);
 
 /**

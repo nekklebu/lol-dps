@@ -1,4 +1,4 @@
-import { defineAbilities } from '../schema.js';
+import { defineAbilities, damage, shredWindow } from '../schema.js';
 
 /**
  * Multi-calculation abilities, continued.
@@ -107,8 +107,20 @@ add('rumble', {
     notes: 'Danger Zone raises both halves (EmpoweredDamage, EmpoweredHealth).',
   },
   e: {
+    /*
+     * Electro Harpoon reduces magic resist by PercMagicPen for ShredDuration,
+     * which the note named and nothing applied. EmpDamage is the Danger Zone
+     * value.
+     */
     hits: [{ calc: 'TotalDamage', type: 'magic' }],
-    notes: 'EmpDamage is the Danger Zone value; the harpoon also shreds magic resist.',
+    entersState: { name: 'rumble.e', durationFrom: 'ShredDuration' },
+    effect(unit) {
+      if (!unit.isLearned('e')) return null;
+      return shredWindow({
+        state: 'rumble.e', field: 'mrShred',
+        amount: unit.specNumber('e', 'PercMagicPen', 0), duration: unit.specNumber('e', 'ShredDuration', 4),
+      });
+    },
   },
 });
 
@@ -145,8 +157,25 @@ add('smolder', {
 add('thresh', {
   e: {
     hits: [{ calc: 'TotalDamage', type: 'magic' }],
-    notes: 'PAttackDamageMin/Max are the passive attack bonus, which scales with ' +
-           'time since the last attack rather than on a fixed cadence.',
+    /*
+     * Flay's passive: each attack deals up to PAttackDamageMax, charging over
+     * FullChargeDuration since the last one; the first attack of a fight is
+     * fully charged. It only ever reached the ceiling, as an alternative to
+     * the active.
+     */
+    effect(unit) {
+      if (!unit.isLearned('e')) return null;
+      const full = unit.specNumber('e', 'FullChargeDuration', 10);
+      return {
+        onHit({ unit: u, target, time }) {
+          const last = u.state.counters.get('flayLast');
+          u.state.counters.set('flayLast', time);
+          const charge = last === undefined || time < last ? 1 : Math.min(1, (time - last) / full);
+          const max = u.abilityDamage('e', 'PAttackDamageMax', { target }) ?? 0;
+          return charge * max > 0 ? [damage({ amount: charge * max, type: 'magic', source: 'E Flay (passive)' })] : [];
+        },
+      };
+    },
   },
 });
 

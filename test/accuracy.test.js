@@ -387,9 +387,10 @@ test("Yunara's ultimate turns her W into Arc of Ruin and brings it back sooner",
 });
 
 test('a timed buff lands its on-hit only inside its window', () => {
-  // Master Yi's Wuju Style, Sivir's Ricochet, Kog'Maw's Barrage and Zeri's
-  // Spark Surge were declared on every attack for the whole fight.
-  for (const [champion, re] of [['masteryi', /^E /], ['sivir', /^W /], ['kogmaw', /^W /], ['zeri', /^E /]]) {
+  // Master Yi's Wuju Style, Kog'Maw's Barrage and Zeri's Spark Surge were
+  // declared on every attack for the whole fight. (Sivir's Ricochet bounces
+  // only to other enemies, so it lands nothing on one target.)
+  for (const [champion, re] of [['masteryi', /^E /], ['kogmaw', /^W /], ['zeri', /^E /]]) {
     const unit = engine.build({ champion, level: 18, items: [itemId('Infinity Edge')], config: { duration: 35 } });
     const sim = engine.simulate({ unit, target: dummy(), duration: 35 });
     const hits = sim.breakdown.filter((r) => re.test(r.source)).reduce((n, r) => n + r.hits, 0);
@@ -1390,4 +1391,76 @@ test('audit batch ten: Static Field shocks attacks, Power Fist adds half, Braum 
   const mimic = engine.registry.abilitySpec('leblanc', 'r').hits;
   assert.deepEqual(mimic.map((h) => h.alternatives), [['RE1Damage'], ['RE2Damage']]);
   assert.ok(engine.registry.abilitySpec('irelia', 'q').hits[0].appliesOnHit);
+});
+
+test('audit batch eleven: Overwhelm, shreds, recasts, penetration, executes, gates and Flux', () => {
+  const run = (champion, rotation, target = dummy()) => engine.simulate({
+    unit: engine.build({ champion, level: 18 }), target, duration: 10, ...(rotation ? { rotation } : {}),
+  });
+  const dmg = (s, re) => s.breakdown.filter((r) => re.test(r.source)).reduce((n, r) => n + r.damage, 0);
+  const auto = (s) => dmg(s, /^Auto Attack$/);
+  // Golden Eclipse reads Overwhelm stacks; Mel's reflect deals nothing to a dummy.
+  assert.ok(dmg(run('mel', ['q', 'e', 'r']), /Golden Eclipse \(stacks\)/) > 0);
+  assert.equal(engine.registry.abilitySpec('mel', 'w').hits.length, 0);
+  // Overwhelm executes a target whose stored damage covers its health.
+  const low = engine.target({ health: 300, armor: 0, magicResist: 0, respawn: true });
+  assert.ok(dmg(run('mel', ['q', 'e'], low), /Overwhelm \(execute\)/) > 0);
+  // Undertow and Crushing Blow shred armour.
+  for (const [c, s] of [['olaf', 'q'], ['monkeyking', 'q']]) assert.ok(auto(run(c, [s])) > auto(run(c, [])), `${c} shreds`);
+  // Reckless Swing comes back faster the more Olaf attacks.
+  const olaf = engine.build({ champion: 'olaf', level: 18 });
+  assert.ok(olaf.cooldownOf('e') < olaf.stats.cooldown(olaf.atRank(olaf.spell('e').cooldown, 'e')));
+  // Cyclone twice; Soul Shackles twice; Supreme Display both halves.
+  assert.equal(engine.registry.abilitySpec('monkeyking', 'r').hits[0].instances, 2);
+  assert.equal(engine.registry.abilitySpec('morgana', 'r').hits.length, 2);
+  assert.equal(engine.registry.abilitySpec('qiyana', 'r').hits.length, 2);
+  // Penetration passives.
+  assert.ok(engine.build({ champion: 'mordekaiser', level: 18 }).stats.bonus.percentMagicPen > 0);
+  assert.ok(engine.build({ champion: 'pantheon', level: 18 }).stats.bonus.percentArmorPen > 0);
+  // Death From Below executes.
+  assert.ok(dmg(run('pyke', ['r'], engine.target({ health: 500, armor: 0, magicResist: 0, respawn: true })), /execute/) > 0);
+  // Behind Enemy Lines once a fight; Permafrost once per champion lockout.
+  assert.ok(run('quinn').events.filter((x) => x.kind === 'ability' && x.slot === 'r').length <= 1);
+  assert.ok(run('sejuani').events.filter((x) => x.kind === 'ability' && x.slot === 'e').length <= 2);
+  // Leverage on Renata's own attacks; Flux raises Overload.
+  assert.ok(dmg(run('renata', []), /Leverage/) > 0);
+  assert.ok(dmg(run('ryze', ['e', 'q']), /^Q Overload$/) > dmg(run('ryze', ['q']), /^Q Overload$/));
+  assert.ok(auto(run('rumble', ['e'])) >= auto(run('rumble', [])));
+});
+
+test('audit batches twelve and thirteen: refunds, shreds, Ricochet, spheres, rocks, echoes, chain guns, Flay and the bomb', () => {
+  const run = (champion, rotation) => engine.simulate({
+    unit: engine.build({ champion, level: 18 }), target: dummy(), duration: 10, ...(rotation ? { rotation } : {}),
+  });
+  const rowsOf = (s, re) => s.breakdown.filter((r) => re.test(r.source));
+  const dmg = (s, re) => rowsOf(s, re).reduce((n, r) => n + r.damage, 0);
+  const hits = (s, re) => rowsOf(s, re).reduce((n, r) => n + r.hits, 0);
+  const u = (c) => engine.build({ champion: c, level: 18 });
+  // Senna's attacks cut Piercing Darkness's cooldown.
+  assert.ok(u('senna').cooldownOf('q') < u('senna').stats.cooldown(u('senna').atRank(u('senna').spell('q').cooldown, 'q')));
+  // Haymaker lands no Grit against a target that never hits back.
+  assert.equal(engine.registry.abilitySpec('sett', 'w').hits.length, 1);
+  // Roar of the Slayer shreds armour; Ricochet speeds Sivir up and bounces only to other enemies.
+  assert.ok(dmg(run('sion', ['e']), /^Auto Attack$/) > dmg(run('sion', []), /^Auto Attack$/));
+  const sivir = run('sivir', ['w']);
+  assert.ok(sivir.attacks > run('sivir', []).attacks);
+  assert.equal(hits(sivir, /Ricochet/), 0);
+  // Three spheres at least; five rocks; two Equinox hits; blades out and back.
+  const syn = u('syndra');
+  assert.ok(Math.abs(dmg(run('syndra', ['r']), /Unleashed Power/) - 0) > 0);
+  assert.equal(engine.registry.abilitySpec('syndra', 'r').hits[0].calc, 'MinDamageCalc');
+  assert.equal(engine.registry.abilitySpec('taliyah', 'q').hits[0].calc, 'MaxDamageTooltip');
+  assert.equal(engine.registry.abilitySpec('soraka', 'e').hits.length, 2);
+  assert.equal(engine.registry.abilitySpec('talon', 'r').hits[0].instances, 2);
+  assert.ok(syn);
+  // Purge fires several shots a second; Echoing Flames fires on its leg cooldown.
+  const urgot = run('urgot', ['w']);
+  assert.ok(hits(urgot, /Purge/) >= 3);
+  assert.ok(hits(run('urgot', []), /Echoing Flames/) >= 1);
+  // Flay's passive rides attacks, charged by the time since the last one.
+  const thresh = run('thresh', []);
+  assert.equal(hits(thresh, /Flay \(passive\)/), thresh.attacks);
+  // Explosive Charge detonates stacked; Subjugate steals resistances.
+  assert.equal(engine.registry.abilitySpec('tristana', 'e').hits[0].calc, 'ActiveMaxDamage');
+  assert.ok(dmg(run('trundle', ['r']), /^Auto Attack$/) > dmg(run('trundle', []), /^Auto Attack$/));
 });

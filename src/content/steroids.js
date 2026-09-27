@@ -77,6 +77,12 @@ export const STEROIDS = {
   // Dance of Arrows: "@TotalQAttackSpeed@ Attack Speed for @BaseASDuration@ seconds".
   'kindred.q': { attackSpeed: 'TotalQAttackSpeed', duration: 'BaseASDuration' },
   'annie.r': { magicPen: 'RPercentPenBuff', permanent: true },
+  // Ricochet: "@RicochetAttackSpeed*100@% Attack Speed" for BuffDuration; it was never granted.
+  'sivir.w': { attackSpeed: 'RicochetAttackSpeed', duration: 'BuffDuration' },
+  // Grand Starfall: "Passive: Pantheon gains @ArmorPenetration*100@% Armor Penetration."
+  'pantheon.r': { armorPen: 'ArmorPenetration', permanent: true },
+  // Death's Grasp: "Passive: Mordekaiser gains @MagicPen*100@% Magic Penetration."
+  'mordekaiser.e': { magicPen: 'MagicPen', permanent: true },
   'aatrox.r': { attackDamagePct: 'RTotalADAmp', duration: 'RDuration' },
   'kogmaw.q': { attackSpeed: 'AttackSpeed', permanent: true },
   // Apprehend: "Passive: Darius gains @PassivePercentArmorPen@% Armor Penetration".

@@ -1,4 +1,4 @@
-import { defineAbilities, damage, shredWindow } from '../schema.js';
+import { defineAbilities, damage, shredWindow, stateActive } from '../schema.js';
 
 /**
  * Abilities that expose more than one damage calculation.
@@ -912,12 +912,14 @@ add('zeri', {
 
 add('tristana', {
   e: {
-    /** Explosive Charge detonates for a critical strike. */
+    /*
+     * Explosive Charge gains ActivePerStackAmp a stack from her attacks and
+     * abilities and detonates at ActiveMaxStacks: at her attack speed four
+     * hits land before the fuse runs out, so it is taken at ActiveMaxDamage,
+     * about two seconds after the cast. It detonated unstacked.
+     */
     hits: [
-      {
-        calc: 'ActiveDamage', type: 'physical', canCrit: true,
-        alternatives: ['ActiveMaxDamage'],
-      },
+      { calc: 'ActiveMaxDamage', type: 'physical', canCrit: true, delay: 2 },
     ],
     // The passive's PassiveDamage lands only when her attacks kill, around the kill: not on a bomb.
   },
@@ -1173,8 +1175,12 @@ add('diana', {
 });
 add('syndra', {
   r: {
-    /** Unleashed Power scales with the spheres orbiting her. */
-    hits: [{ calc: 'DamageCalc', type: 'magic', alternatives: ['MaxDamageCalc'] }],
+    /*
+     * Unleashed Power launches "the 3 Dark Spheres orbiting her plus up to 4
+     * more": MinDamageCalc is three, MaxDamageCalc seven. One sphere
+     * (DamageCalc) was the simulation's figure beside seven for the ceiling.
+     */
+    hits: [{ calc: 'MinDamageCalc', type: 'magic', alternatives: ['MaxDamageCalc'] }],
   },
 });
 add('seraphine', {
@@ -1372,11 +1378,13 @@ add('malzahar', {
 });
 add('sett', {
   w: {
-    /** Haymaker's stored Grit is converted into true damage beside the base figure. */
-    hits: [
-      { calc: 'DamageCalc', type: 'true' },
-      { calc: 'DamageConversion', type: 'true' },
-    ],
+    /*
+     * Haymaker converts Grit -- stored from damage Sett takes -- into true
+     * damage beside DamageCalc. Nothing here damages Sett, so there is no
+     * Grit; DamageConversion is the conversion rate (0.25), which landed as a
+     * quarter of a point of damage.
+     */
+    hits: [{ calc: 'DamageCalc', type: 'true' }],
   },
 });
 /*
@@ -2522,6 +2530,259 @@ add('jax', {
 add('irelia', {
   // Bladesurge applies on-hit effects; its reset on Unsteady targets is not modelled.
   q: { hits: [{ calc: 'ChampionDamage', type: 'physical', appliesOnHit: true }] },
+});
+
+add('mel', {
+  // Rebuttal reflects enemy projectiles; against a target dummy it deals nothing.
+  w: { hits: [], notes: 'Reflected projectiles deal a share of their own damage.' },
+  r: {
+    /*
+     * Golden Eclipse: UltFlatDamage plus UltStackDamage per Overwhelm stack on
+     * the target, read from her passive as it lands.
+     */
+    hits: [{ calc: 'UltFlatDamage', type: 'magic', label: 'R Golden Eclipse' }],
+    effect(unit) {
+      if (!unit.isLearned('r')) return null;
+      return {
+        onAbilityHit({ unit: u, target, time, source }) {
+          if (source !== 'R Golden Eclipse') return [];
+          const s = u.state.counters.get('overwhelm');
+          const n = s && time >= s.last && time - s.last <= u.specNumber('p', 'OverwhelmDuration', 5) ? s.n : 0;
+          const per = u.abilityDamage('r', 'UltStackDamage', { target }) ?? 0;
+          return n > 0 && per > 0 ? [damage({ amount: per * n, type: 'magic', source: 'R Golden Eclipse (stacks)', repeatsOnHit: false })] : [];
+        },
+      };
+    },
+  },
+});
+
+add('olaf', {
+  q: {
+    /* Undertow: champions hit lose ShredAmount armour for DebuffDuration. */
+    hits: [{ calc: 'TotalDamage', type: 'physical' }],
+    entersState: { name: 'olaf.q', durationFrom: 'DebuffDuration' },
+    effect(unit) {
+      if (!unit.isLearned('q')) return null;
+      return shredWindow({
+        state: 'olaf.q', field: 'armorShred',
+        amount: unit.specNumber('q', 'ShredAmount', 0), duration: unit.specNumber('q', 'DebuffDuration', 4),
+      });
+    },
+  },
+  e: {
+    /* "Attacks lower the Cooldown of this Ability by 1 second" (ChampionRefresh). */
+    hits: [{ calc: 'TotalDamage', type: 'true' }],
+    refundOnHit: { perAttack: 'ChampionRefresh' },
+  },
+});
+add('monkeyking', {
+  q: {
+    /* Crushing Blow's attack also removes ArmorShredPercent armour for ShredDuration. */
+    hits: [{ calc: 'BonusDamageTT', type: 'physical', appliesOnHit: true }],
+    empowersNextAttack: true,
+    entersState: { name: 'monkeyking.q', durationFrom: 'ShredDuration' },
+    effect(unit) {
+      if (!unit.isLearned('q')) return null;
+      return shredWindow({
+        state: 'monkeyking.q', field: 'armorShred',
+        amount: unit.specNumber('q', 'ArmorShredPercent', 0), duration: unit.specNumber('q', 'ShredDuration', 3),
+      });
+    },
+  },
+  r: {
+    /* Cyclone "can be cast a second time within @RecastWindow@ seconds": two spins a cooldown. */
+    hits: [
+      { calc: 'TotalDamageTT', type: 'physical', instances: 2, label: 'R Cyclone' },
+      { calc: 'PercentHPDamageTT', type: 'physical', instances: 2, label: 'R Cyclone' },
+    ],
+  },
+});
+add('morgana', {
+  r: {
+    /* Soul Shackles: TotalDamage, and "an additional @TotalDamage@" after ChainDuration. */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic', label: 'R Soul Shackles' },
+      { calc: 'TotalDamage', type: 'magic', delay: { dataValue: 'ChainDuration' }, label: 'R Soul Shackles' },
+    ],
+  },
+});
+
+add('qiyana', {
+  r: {
+    /* Supreme Display of Talent: "@Damage@ plus @MissingHealthDamageRock@ max Health" -- both, not either. */
+    hits: [
+      { calc: 'Damage', type: 'physical', label: 'R Supreme Display of Talent' },
+      { calc: 'MissingHealthDamageRock', type: 'physical', label: 'R Supreme Display of Talent' },
+    ],
+  },
+});
+add('pyke', {
+  r: {
+    /*
+     * Death From Below executes a champion below RDamage health; above it,
+     * ReducedDamageFinal. The execute was not modelled.
+     */
+    hits: [{ calc: 'ReducedDamageFinal', type: 'physical', label: 'R Death From Below' }],
+    effect(unit) {
+      if (!unit.isLearned('r')) return null;
+      return {
+        onAbilityHit({ unit: u, target, source }) {
+          if (source !== 'R Death From Below' || target?.immortal) return [];
+          const threshold = u.evaluate('r', 'RDamage', { target: null }) ?? 0;
+          const hp = target?.currentHealth ?? Infinity;
+          return hp > 0 && hp <= threshold
+            ? [damage({ amount: hp, type: 'true', source: 'R Death From Below (execute)', repeatsOnHit: false })] : [];
+        },
+      };
+    },
+  },
+});
+
+add('sejuani', {
+  e: {
+    /*
+     * Permafrost stuns a target carrying MaxStacks stacks, which attacks
+     * apply, and a champion only once every PerChampionCD. Its 1.5 second
+     * cooldown was read as the rate: seven stuns in ten seconds.
+     */
+    hits: [{ calc: 'TotalDamage', type: 'magic' }],
+    stackedByAttacks: 'MaxStacks',
+    cooldownFloor: 'PerChampionCD',
+  },
+});
+add('ryze', {
+  e: {
+    // Spell Flux marks the target for DebuffDuration; Overload consumes it.
+    hits: [{ calc: 'EDamageCalc', type: 'magic' }],
+    entersState: { name: 'ryze.flux', durationFrom: 'DebuffDuration' },
+  },
+  q: {
+    /*
+     * Overload on a Flux target deals DamageAmp% more, raised to Realm Warp's
+     * OverloadDamageBonus% once it has a point. E then Q is his rotation, and
+     * the bonus was never applied.
+     */
+    hits: [{ calc: 'QDamageCalc', type: 'magic', label: 'Q Overload' }],
+    effect(unit) {
+      if (!unit.isLearned('q')) return null;
+      const amp = (unit.isLearned('r') ? unit.specNumber('r', 'OverloadDamageBonus', 0) : unit.specNumber('q', 'DamageAmp', 0)) / 100;
+      return {
+        amps: ({ unit: u, time = 0, source }) => (source === 'Q Overload' && stateActive(u, 'ryze.flux', time) ? [amp] : []),
+      };
+    },
+  },
+});
+
+add('quinn', {
+  r: {
+    /*
+     * Behind Enemy Lines is a two second channel to roam; its Skystrike deals
+     * Damage as it ends. On a three second cooldown it was recast all fight,
+     * channelling eight seconds of ten. Once a fight.
+     */
+    hits: [{ calc: 'Damage', type: 'physical' }],
+    castLimit: 1,
+  },
+});
+
+add('senna', {
+  q: {
+    /* "Attacks reduce this Ability's Cooldown by @CDReductionOnHit@ second." */
+    hits: [{ calc: 'TotalDamage', type: 'physical' }],
+    refundOnHit: { perAttack: 'CDReductionOnHit' },
+  },
+});
+add('sion', {
+  e: {
+    /* Roar of the Slayer removes ArmorShred% armour for ArmorShredDuration. */
+    hits: [{ calc: 'TotalDamage', type: 'magic' }],
+    entersState: { name: 'sion.e', durationFrom: 'ArmorShredDuration' },
+    effect(unit) {
+      if (!unit.isLearned('e')) return null;
+      return shredWindow({
+        state: 'sion.e', field: 'armorShred',
+        amount: unit.specNumber('e', 'ArmorShred', 0) / 100, duration: unit.specNumber('e', 'ArmorShredDuration', 4),
+      });
+    },
+  },
+});
+add('sivir', {
+  w: {
+    /*
+     * Ricochet: attack speed for BuffDuration (`content/steroids.js`), and
+     * attacks bounce to up to MaxBounces *other* enemies for BounceDamage.
+     * The bounces were landing on the attacked enemy, which never takes them.
+     */
+    hits: [],
+    effect(unit) {
+      if (!unit.isLearned('w')) return null;
+      const bounces = unit.specNumber('w', 'MaxBounces', 0);
+      return {
+        onHit({ unit: u, target, time }) {
+          if (!stateActive(u, 'steroid:w', time, { attack: true })) return [];
+          const per = u.abilityDamage('w', 'BounceDamage', { target }) ?? 0;
+          return per > 0 && bounces > 0
+            ? [damage({ amount: per, type: 'physical', source: 'W Ricochet', extraTargetsOnly: true })] : [];
+        },
+      };
+    },
+  },
+});
+
+add('taliyah', {
+  q: {
+    /*
+     * Threaded Volley's five rocks all strike one target, the four after the
+     * first ExtraMissileReducedDamagePercent% weaker: MaxDamageTooltip. One
+     * rock was counted.
+     */
+    hits: [{ calc: 'MaxDamageTooltip', type: 'magic' }],
+  },
+});
+add('soraka', {
+  e: {
+    /* Equinox deals TotalDamage, and TotalDamage again when the zone ends RootDelay later. */
+    hits: [
+      { calc: 'TotalDamage', type: 'magic', label: 'E Equinox' },
+      { calc: 'TotalDamage', type: 'magic', delay: { dataValue: 'RootDelay' }, label: 'E Equinox' },
+    ],
+  },
+});
+add('talon', {
+  r: {
+    /* Shadow Assault's blades deal Damage going out "and again" returning. */
+    hits: [{ calc: 'Damage', type: 'physical', instances: 2 }],
+  },
+});
+
+add('urgot', {
+  w: {
+    /*
+     * Purge fires WAttacksPerSecond shots a second for four seconds (a toggle
+     * at the last ranks), each DamagePerShot. One shot was counted.
+     */
+    hits: [{ calc: 'DamagePerShot', type: 'physical', perSecondFor: 4, scale: 'WAttacksPerSecond' }],
+  },
+});
+add('trundle', {
+  r: {
+    /*
+     * Subjugate steals ArmorMRShred of the target's armour and magic resist,
+     * half at once and the rest over the drain, held for ShredDuration. It was
+     * not modelled; taken in full from halfway through the drain.
+     */
+    hits: [{ calc: 'TotalPercentHPDamage', type: 'magic' }],
+    entersState: { name: 'trundle.r', durationFrom: 'ShredDuration' },
+    effect(unit) {
+      if (!unit.isLearned('r')) return null;
+      const drain = unit.specNumber('r', 'DurationOfDrainForTooltip', 4);
+      return shredWindow({
+        state: 'trundle.r', field: ['armorShred', 'mrShred'], delay: drain / 2,
+        amount: unit.specNumber('r', 'ArmorMRShred', 0),
+        duration: unit.specNumber('r', 'ShredDuration', 8) - drain / 2,
+      });
+    },
+  },
 });
 
 export const MULTICALC_SPECS = SPECS;

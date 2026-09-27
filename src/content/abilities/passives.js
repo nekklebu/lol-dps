@@ -411,6 +411,35 @@ add('mel', {
      */
     armedByCasts: { expiresFrom: 'BonusAttackDuration', maxCharges: 3, consumeAll: true },
     propagatesOnHit: false,
+    /*
+     * Overwhelm: every damaging attack and ability adds a stack, lasting
+     * OverwhelmDuration from the last, and stores PassiveFlatDamage for the
+     * first plus PassiveStackDamage for each after (Golden Eclipse's rank sets
+     * both; 50 and 2 before it has one). Once the stored damage exceeds the
+     * target's health the next stack consumes them to execute. Golden
+     * Eclipse's active reads the stacks. None of it was modelled, so the
+     * ultimate dealt its per-stack figure once: three damage.
+     */
+    effect(unit) {
+      const lasts = unit.specNumber('p', 'OverwhelmDuration', 5);
+      const r = (calc, fallback) => (unit.isLearned('r') ? unit.evaluate('r', calc, { target: null }) : null) ?? fallback;
+      const stack = ({ unit: u, target, time, source }) => {
+        if (source?.startsWith('P Overwhelm')) return [];
+        let s = u.state.counters.get('overwhelm');
+        if (!s || time < s.last || time - s.last > lasts) s = { n: 0, last: time };
+        const stored = s.n > 0 ? r('PassiveFlatDamage', 50) + (s.n - 1) * r('PassiveStackDamage', 2) : 0;
+        const hp = target?.currentHealth ?? Infinity;
+        if (s.n > 0 && !target?.immortal && stored >= hp && hp > 0) {
+          u.state.counters.set('overwhelm', { n: 0, last: time });
+          return [damage({ amount: hp, type: 'true', source: 'P Overwhelm (execute)', repeatsOnHit: false })];
+        }
+        s.n += 1;
+        s.last = time;
+        u.state.counters.set('overwhelm', s);
+        return [];
+      };
+      return { onHit: stack, onAbilityHit: stack, onKill: ({ unit: u }) => u.state.counters.delete('overwhelm') };
+    },
   },
 });
 
@@ -566,9 +595,15 @@ add('milio', {
 
 add('renata', {
   p: {
-    hits: [],
-    notes: 'Leverage marks enemies and amplifies damage rather than dealing a ' +
-           'separate instance; the amplification applies to allies.',
+    /*
+     * Leverage: her own attacks deal PercentAmpCalcSelf of the target's
+     * maximum health as magic damage (League of Legends Wiki), which was
+     * missing; the mark's amplification is for her allies.
+     */
+    hits: [{ calc: 'PercentAmpCalcSelf', type: 'magic', typeSource: 'inferred', percentOf: 'maxHealth', appliesOnHit: true }],
+    onHitWhileActive: true,
+    propagatesOnHit: false,
+    notes: "The mark amplifies allies' damage, which is not modelled.",
   },
 });
 
@@ -653,9 +688,18 @@ add('tahmkench', {
 
 add('urgot', {
   p: {
-    hits: [{ calc: 'ADDamage', type: 'physical', typeSource: 'stated' }],
-    notes: 'Echoing Flames fires from individual legs on their own cooldowns ' +
-           '(PerLegCD), so it is periodic rather than per-attack.',
+    /*
+     * Echoing Flames: an attack fires the leg facing the target, each leg on
+     * its own PerLegCD, for ADDamage plus PercentHPRatio of maximum health.
+     * Declared with no trigger, it never fired; one leg's cooldown gates it.
+     */
+    hits: [
+      { calc: 'ADDamage', type: 'physical', typeSource: 'stated', label: 'P Echoing Flames' },
+      { calc: 'PercentHPRatio', type: 'physical', typeSource: 'stated', percentOf: 'maxHealth', label: 'P Echoing Flames' },
+    ],
+    everyNthAttack: 1,
+    procGate: { cooldown: 'PerLegCD' },
+    propagatesOnHit: false,
   },
 });
 

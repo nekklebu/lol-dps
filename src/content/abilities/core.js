@@ -35,8 +35,11 @@ import { defineAbilities, damage } from '../schema.js';
  *   (every numeric parameter above may name a data value on the slot's spell)
  *   resetsAttack      cast even though it deals nothing, and the next basic
  *                     attack may follow the cast at once
- *   refundOnHit       `{ share, seconds }`: the cooldown a landed cast refunds,
- *                     as a share of it or seconds off it (data value or number)
+ *   cooldownFloor     data value or number the cooldown never drops below: a
+ *                     per-target lockout longer than the published cooldown
+ *   refundOnHit       `{ share, seconds, perAttack }`: the cooldown a landed
+ *                     cast refunds, as a share of it or seconds off it, or
+ *                     seconds each attack takes off (data value or number)
  *   refundedBy        `{ slot, dataValue }`: each time that attack-driven slot
  *                     lands, this slot's cooldown drops by the data value
  *   propagatesOnHit   the damage is a true *on-hit effect*, so Runaan's bolts

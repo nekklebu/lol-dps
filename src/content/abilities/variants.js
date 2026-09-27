@@ -25,7 +25,6 @@ export const ABILITY_VARIANTS = {
   },
   brand: { w: { TotalDamage: ['EmpoweredDamage'] } },
   jinx: { r: { DamageFloor: ['DamageMax'] } },
-  tristana: { e: { ActiveDamage: ['ActiveMaxDamage'] } },
   evelynn: { r: { Damage: ['CritDamage'] } },
   fizz: { r: { SmallSharkDamage: ['BigSharkDamage'] } },
   aatrox: { q: { QDamage: ['QEdgeDamage'] } },
@@ -64,11 +63,9 @@ export const ABILITY_VARIANTS = {
    * form; Thresh's E scales with souls collected, whose maximum belongs to the
    * ceiling for the same reason an empowered strike does.
    */
-  taliyah: { q: { RockDamage: ['BigRockDamage'] } },
   talon: { q: { LeapDamage: ['CriticalDamage'] } },
   twistedfate: { w: { GoldDamage: ['BlueDamage', 'RedDamage'] } },
   reksai: { e: { BaseDamageCalculation: ['EmpoweredDamageCalculation'] } },
-  thresh: { e: { TotalDamage: ['PAttackDamageMin', 'PAttackDamageMax'] } },
   shen: { q: { BaseFlatDamage: ['BasePercentHealth', 'EmpPercentHealth'] } },
   karma: { r: { RQImpactDamage: ['RQFieldDamage'] } },
   poppy: { r: { Damage: ['HalfDamage'] } },
@@ -101,11 +98,10 @@ export const ABILITY_VARIANTS = {
   missfortune: { r: { PhysicalDamagePerWave: ['CritDamagePerWave'] } },
   karthus: { q: { QSingleTargetDamage: ['QDamage'] } },
   varus: { w: { OnHitDamage: ['MaxPercentHPPerStack', 'MaxQEmpowerPercentHP'] } },
-  mel: { r: { PassiveStackDamage: ['UltStackDamage', 'UltFlatDamage', 'PassiveFlatDamage'] } },
 
   /* Isolation, element and target count: one of them applies to a given cast. */
   khazix: { q: { IsoDamage: ['BaseDamage'] } },
-  qiyana: { r: { Damage: ['MissingHealthDamageRock'] }, q: { VanillaDamage: ['TremorDamage'] } },
+  qiyana: { q: { VanillaDamage: ['TremorDamage'] } },
   shaco: { w: { AoEDamage: ['STDamage'] } },
 
   /* Poisoned or not, critical or not, spread or focused. */

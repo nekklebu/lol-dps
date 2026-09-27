@@ -426,11 +426,20 @@ export class Unit {
      * Lunge, Gragas's Body Slam) or seconds off it (Ezreal's Mystic Shot).
      * Every cast is taken to land, as the ceiling takes every ability to.
      */
-    const refund = this.registry?.abilitySpec(this.champion.alias, slot)?.refundOnHit;
-    if (!refund) return hasted;
+    const spec = this.registry?.abilitySpec(this.champion.alias, slot);
+    // A per-target lockout longer than the cooldown (Sejuani's Permafrost on a champion).
+    const floor = spec?.cooldownFloor ? this.specNumber(slot, spec.cooldownFloor, 0) : 0;
+    const refund = spec?.refundOnHit;
+    if (!refund) return Math.max(hasted, floor);
     const share = this.specNumber(slot, refund.share, 0);
     const seconds = this.specNumber(slot, refund.seconds, 0);
-    return Math.max(0.25, hasted * (1 - share) - seconds);
+    /*
+     * `perAttack` seconds off with every attack (Olaf's Reckless Swing): the
+     * cooldown runs down at 1 + perAttack x attacks a second while he attacks.
+     */
+    const perAttack = this.specNumber(slot, refund.perAttack, 0);
+    const rate = 1 + perAttack * this.stats.totalAttackSpeed();
+    return Math.max(0.25, floor, (hasted * (1 - share) - seconds) / rate);
   }
 
   /**
