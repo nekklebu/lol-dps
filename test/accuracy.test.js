@@ -1491,3 +1491,13 @@ test('audit batch fourteen: Denting Blows, the second hit, Hemoplague, Deadly Pl
   const fast = engine.build({ champion: 'zeri', level: 18, items: [itemId('Kraken Slayer'), itemId('Phantom Dancer'), itemId("Runaan's Hurricane")].filter(Boolean) });
   assert.ok(fast.stats.totalAttackSpeed() <= 1.5 + 1e-9);
 });
+
+test('audit batch fifteen: Curtain Call crits its fourth shot, Supercharge refunds on attacks, Lacerate strikes twice', () => {
+  const jhin = engine.registry.abilitySpec('jhin', 'r').hits;
+  assert.equal(jhin.length, 2);
+  assert.ok(jhin.every((h) => !h.canCrit && h.maxCalc === 'MaxIncreaseCalc'));
+  assert.equal(jhin[1].scale, 'FourthShotMultiplier');
+  const kaisa = engine.build({ champion: 'kaisa', level: 18 });
+  assert.ok(kaisa.cooldownOf('e') < kaisa.stats.cooldown(kaisa.atRank(kaisa.spell('e').cooldown, 'e')));
+  assert.equal(engine.registry.abilitySpec('ambessa', 'e').hits[0].instances, 2);
+});

@@ -2927,4 +2927,28 @@ add('zeri', {
   },
 });
 
+add('jhin', {
+  r: {
+    /*
+     * Curtain Call: four shots, each from DamageCalc up to MaxIncreaseCalc with
+     * the target's missing health; "the fourth shot critically strikes for
+     * @FourthShotMultiplier*100@%". All four were rolled on crit chance at
+     * the base figure.
+     */
+    hits: [
+      { calc: 'DamageCalc', maxCalc: 'MaxIncreaseCalc', lerpBy: 'missingHealth', type: 'physical', instances: 3, label: 'R Curtain Call' },
+      { calc: 'DamageCalc', maxCalc: 'MaxIncreaseCalc', lerpBy: 'missingHealth', type: 'physical', scale: 'FourthShotMultiplier', label: 'R Curtain Call' },
+    ],
+  },
+});
+add('ambessa', {
+  e: {
+    /*
+     * Lacerate: "Initiating Drakehound's Step from this Ability will trigger
+     * an additional strike" -- her combos dash out of it, so two strikes.
+     */
+    hits: [{ calc: 'Calc_Damage_Flat', type: 'physical', instances: 2 }],
+  },
+});
+
 export const MULTICALC_SPECS = SPECS;

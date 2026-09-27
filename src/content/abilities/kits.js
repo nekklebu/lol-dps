@@ -702,4 +702,9 @@ add('kaisa', {
   },
 });
 
+add('kaisa', {
+  // Supercharge: "Attacks reduce this Ability's Cooldown by @Effect4Amount@ seconds."
+  e: { hits: [], refundOnHit: { perAttack: 'Effect4Amount' } },
+});
+
 export const KIT_SPECS = SPECS;
