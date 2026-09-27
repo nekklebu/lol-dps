@@ -1958,7 +1958,24 @@ add('viego', {
     ],
     onHitWhileActive: true,
     propagatesOnHit: true,
-    notes: 'The empowered second strike against a recently damaged target is not modelled.',
+    /*
+     * "His first Attack against an enemy he has recently damaged with an
+     * Ability hits a second time" for SecondAttackDamage: once per ability,
+     * on the next attack. As an extra hit it rode every attack. The ceiling,
+     * which does not walk casts against attacks, lets every attack have it.
+     */
+    effect(unit) {
+      if (!unit.isLearned('q')) return null;
+      return {
+        onAbilityCast({ unit: u, ceiling }) { if (!ceiling) u.state.counters.set('viegoSecond', true); },
+        onHit({ unit: u, target, ceiling }) {
+          if (!ceiling && !u.state.counters.get('viegoSecond')) return [];
+          u.state.counters.set('viegoSecond', false);
+          const v = u.abilityDamage('q', 'SecondAttackDamage', { target }) ?? 0;
+          return v > 0 ? [damage({ amount: v, type: 'physical', source: 'Q Blade of the Ruined King (second hit)', repeatsOnHit: false })] : [];
+        },
+      };
+    },
   },
 });
 
@@ -2781,6 +2798,131 @@ add('trundle', {
         amount: unit.specNumber('r', 'ArmorMRShred', 0),
         duration: unit.specNumber('r', 'ShredDuration', 8) - drain / 2,
       });
+    },
+  },
+});
+
+add('vi', {
+  w: {
+    /*
+     * Denting Blows: every third attack on the target deals
+     * TotalDamageTooltip, removes ShredAmount% armour and grants AttackSpeed%
+     * attack speed for SharedBuffsDuration. It landed once a cast, and
+     * neither the shred nor the attack speed existed.
+     */
+    hits: [{ calc: 'TotalDamageTooltip', type: 'physical', appliesOnHit: true }],
+    everyNthAttack: 3,
+    propagatesOnHit: false,
+    effect(unit) {
+      if (!unit.isLearned('w')) return null;
+      const lasts = unit.specNumber('w', 'SharedBuffsDuration', 4);
+      const shred = unit.specNumber('w', 'ShredAmount', 0) / 100;
+      const as = unit.specNumber('w', 'AttackSpeed', 0) / 100;
+      const live = (u, time, ceiling) => ceiling
+        || (time >= (u.state.counters.get('dentingFrom') ?? Infinity) && time <= (u.state.counters.get('dentingFrom') ?? -Infinity) + lasts);
+      return {
+        onHit({ unit: u, time, ceiling }) {
+          if (ceiling) return [];
+          const n = (u.state.counters.get('dentingHits') ?? 0) + 1;
+          u.state.counters.set('dentingHits', n);
+          if (n % 3 === 0) u.state.counters.set('dentingFrom', time);
+          return [];
+        },
+        amps({ unit: u, target, time = 0, ceiling }) {
+          if (target) target.armorShred = live(u, time, ceiling) ? shred : 0;
+          return [];
+        },
+        attackSpeedBonusPct: ({ unit: u, time, ceiling }) => (live(u, time, ceiling) ? as : 0),
+        onKill: ({ unit: u }) => { u.state.counters.delete('dentingHits'); u.state.counters.delete('dentingFrom'); },
+      };
+    },
+  },
+});
+
+add('xayah', {
+  q: {
+    /* Double Daggers: "two daggers, dealing @TotalDamage@ physical damage each". One was counted. */
+    hits: [{ calc: 'TotalDamage', type: 'physical', instances: 2 }],
+  },
+  w: {
+    /*
+     * Deadly Plumage: attack speed (`content/steroids.js`), and while it runs
+     * each attack fires a second blade for BonusDamagePercent% of its damage.
+     * The blade was missing.
+     */
+    hits: [],
+    effect(unit) {
+      if (!unit.isLearned('w')) return null;
+      const pct = unit.specNumber('w', 'BonusDamagePercent', 0) / 100;
+      return {
+        onHit({ unit: u, time }) {
+          if (!stateActive(u, 'steroid:w', time, { attack: true })) return [];
+          const v = u.autoAttackDamage({ time }) * pct;
+          return v > 0 ? [damage({ amount: v, type: 'physical', canCrit: true, source: 'W Deadly Plumage (blade)', repeatsOnHit: false })] : [];
+        },
+      };
+    },
+  },
+});
+add('yone', {
+  e: {
+    /*
+     * Soul Unbound: when the spirit form ends after ReturnTimer, Yone repeats
+     * DeathmarkBase plus DeathmarkPercent of the damage he dealt the champion
+     * meanwhile. It was not modelled. The repeat is carried as an amplifier on
+     * his damage during the form, as Zed's Death Mark is.
+     */
+    hits: [{ calc: '{df232269}', type: 'physical', delay: { dataValue: 'ReturnTimer' }, label: 'E Soul Unbound' }],
+    entersState: { name: 'yone.e', durationFrom: 'ReturnTimer' },
+    effect(unit) {
+      if (!unit.isLearned('e')) return null;
+      const pct = unit.specNumber('e', 'DeathmarkPercent', 0);
+      return {
+        amps: ({ unit: u, time = 0, source }) => (source !== 'E Soul Unbound' && stateActive(u, 'yone.e', time) ? [pct] : []),
+      };
+    },
+  },
+});
+add('yorick', {
+  e: {
+    /* Mourning Mist marks for MarkDuration, and marked enemies "suffer @ArmorShred*100@% reduced Armor". */
+    hits: [{ calc: 'Calc_HealthDamage', type: 'magic' }],
+    entersState: { name: 'yorick.e', durationFrom: 'MarkDuration' },
+    effect(unit) {
+      if (!unit.isLearned('e')) return null;
+      return shredWindow({
+        state: 'yorick.e', field: 'armorShred',
+        amount: unit.specNumber('e', 'ArmorShred', 0), duration: unit.specNumber('e', 'MarkDuration', 4),
+      });
+    },
+  },
+});
+
+add('zeri', {
+  q: {
+    /*
+     * Burst Fire "is treated as an Attack": its cooldown is her attack timer,
+     * and it is what she fires -- ActiveDamageThatCanCrit across seven rounds.
+     * Read as a spell with no cooldown it was cast once a fight and the rest
+     * of her attacks were plain attack damage. Attack speed past
+     * AttackSpeedCap turns into ExcessAttackSpeedToADMult attack damage per
+     * percent.
+     */
+    hits: [],
+    attackFrom: { hits: [{ calc: 'ActiveDamageThatCanCrit' }] },
+    effect(unit) {
+      const mult = unit.specNumber('q', 'ExcessAttackSpeedToADMult', 0);
+      const cap = unit.specNumber('q', 'AttackSpeedCap', 1.5);
+      return {
+        // After every attack speed source.
+        buildOrder: 30,
+        onBuild(u) {
+          const uncapped = u.stats.attackSpeedWith(0, { cap: Infinity });
+          const ratio = u.stats.base.attackSpeedRatio || u.stats.base.attackSpeed;
+          const excessPct = Math.max(0, uncapped - cap) / ratio * 100;
+          if (excessPct > 0 && mult > 0) u.stats.add('attackDamage', excessPct * mult);
+        },
+      };
     },
   },
 });

@@ -186,7 +186,6 @@ export const ABILITY_EXTRA_HITS = {
       { calc: 'PulseDamage', type: 'magic' },
     ],
   },
-  viego: { q: [{ calc: 'SecondAttackDamage', type: 'physical' }] },
   naafiri: { r: [{ calc: 'PackmateDamage', type: 'physical' }] },
   zeri: { r: [{ calc: 'ChainPhysicalDamage', type: 'physical' }] },
   hwei: { r: [{ calc: 'DamageOverTime', type: 'magic' }] },

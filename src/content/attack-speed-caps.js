@@ -10,6 +10,11 @@
 export const ATTACK_SPEED_CAPS = {
   /** Death in Lavender is innate and permanent; Bel'Veth is effectively uncapped. */
   belveth: 9999,
+  /*
+   * Burst Fire's AttackSpeedCap: Zeri's attack speed stops at 1.5, the excess
+   * becoming attack damage (her q spec converts it).
+   */
+  zeri: 1.5,
 };
 
 /** The cap this champion plays under, or 0 to use the engine-wide one. */

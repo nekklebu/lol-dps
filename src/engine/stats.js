@@ -163,7 +163,8 @@ export class Stats {
 
   /** The cap this unit plays under: the engine's, or a kit's own if higher. */
   attackSpeedCap() {
-    return Math.max(A.attackSpeedCap, this.attackSpeedCapOverride);
+    // A kit's own cap replaces the engine-wide one, lower (Zeri) or higher (Bel'Veth).
+    return this.attackSpeedCapOverride > 0 ? this.attackSpeedCapOverride : A.attackSpeedCap;
   }
 
   /**

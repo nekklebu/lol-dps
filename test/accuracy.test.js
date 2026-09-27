@@ -1464,3 +1464,30 @@ test('audit batches twelve and thirteen: refunds, shreds, Ricochet, spheres, roc
   assert.equal(engine.registry.abilitySpec('tristana', 'e').hits[0].calc, 'ActiveMaxDamage');
   assert.ok(dmg(run('trundle', ['r']), /^Auto Attack$/) > dmg(run('trundle', []), /^Auto Attack$/));
 });
+
+test('audit batch fourteen: Denting Blows, the second hit, Hemoplague, Deadly Plumage, Soul Unbound, Mourning Mist and Burst Fire', () => {
+  const run = (champion, rotation, items = []) => engine.simulate({
+    unit: engine.build({ champion, level: 18, items }), target: dummy(), duration: 10, ...(rotation ? { rotation } : {}),
+  });
+  const rowsOf = (s, re) => s.breakdown.filter((r) => re.test(r.source));
+  const dmg = (s, re) => rowsOf(s, re).reduce((n, r) => n + r.damage, 0);
+  const hits = (s, re) => rowsOf(s, re).reduce((n, r) => n + r.hits, 0);
+  // Denting Blows on every third attack, not once a cast.
+  const vi = run('vi', []);
+  assert.equal(hits(vi, /Denting Blows/), Math.floor(vi.attacks / 3));
+  // Viego's second hit once per ability, not every attack.
+  const viego = run('viego');
+  assert.ok(hits(viego, /second hit/) < viego.attacks);
+  // Hemoplague amplifies what lands during it.
+  assert.ok(run('vladimir', ['r', 'q']).totalDamage > run('vladimir', ['q', 'r']).totalDamage - 1e-6);
+  // Two daggers; the Plumage blade during W; the Soul Unbound echo; Mourning Mist's shred.
+  assert.equal(engine.registry.abilitySpec('xayah', 'q').hits[0].instances, 2);
+  assert.ok(dmg(run('xayah', ['w']), /Plumage \(blade\)/) > 0);
+  assert.ok(dmg(run('yone', ['e']), /^Auto Attack$/) > dmg(run('yone', []), /^Auto Attack$/));
+  assert.ok(dmg(run('yorick', ['e']), /^Auto Attack$/) > dmg(run('yorick', []), /^Auto Attack$/));
+  // Zeri's attack is Burst Fire, capped at 1.5 attacks a second.
+  const zeri = engine.build({ champion: 'zeri', level: 18 });
+  assert.ok(Math.abs(zeri.autoAttackDamage() - zeri.evaluate('q', 'ActiveDamageThatCanCrit', { target: null })) < 1e-6);
+  const fast = engine.build({ champion: 'zeri', level: 18, items: [itemId('Kraken Slayer'), itemId('Phantom Dancer'), itemId("Runaan's Hurricane")].filter(Boolean) });
+  assert.ok(fast.stats.totalAttackSpeed() <= 1.5 + 1e-9);
+});

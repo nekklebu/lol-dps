@@ -209,6 +209,23 @@ add('viktor', {
 });
 
 add('vladimir', {
+  r: {
+    /*
+     * Hemoplague: the target takes DamageAmp% more from every source for
+     * Duration, then Vladimir deals Damage. The amplification was missing
+     * and the damage landed at the cast.
+     */
+    hits: [{ calc: 'Damage', type: 'magic', delay: { dataValue: 'Duration' }, label: 'R Hemoplague' }],
+    entersState: { name: 'vladimir.r', durationFrom: 'Duration' },
+    effect(unit) {
+      if (!unit.isLearned('r')) return null;
+      const amp = unit.specNumber('r', 'DamageAmp', 0) / 100;
+      return {
+        amps: ({ unit: u, time = 0 }) => ((u.state?.stateWindows?.['vladimir.r'] ?? [])
+          .some(([start, end]) => time > start + 1e-9 && time <= end + 1e-6) ? [amp] : []),
+      };
+    },
+  },
   q: {
     hits: [{ calc: 'BaseDamageTooltip', type: 'magic' }],
     notes: 'Every third cast is empowered (EmpoweredDamageTooltip).',
