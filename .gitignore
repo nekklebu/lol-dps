@@ -5,3 +5,9 @@ data/patch/
 .scratch/
 
 dist/
+
+# local tooling and secrets
+.claude/
+.env
+.env.*
+*.err

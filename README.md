@@ -530,3 +530,16 @@ can be re-run when a patch changes something.
 npm test        # the full suite, about seven minutes
 npm run verify  # full dataset + spec validation
 ```
+
+## License and legal
+
+The code in this repository is MIT licensed; see [LICENSE](LICENSE).
+
+No Riot game data or art is stored in this repository. `npm run data` downloads
+it from Riot's Data Dragon and CommunityDragon at build time, and the UI loads
+art from those services; that data and art remain the property of Riot Games.
+
+lol-dps (Rift Bench) isn't endorsed by Riot Games and doesn't reflect the views
+or opinions of Riot Games or anyone officially involved in producing or managing
+Riot Games properties. Riot Games, and all associated properties are trademarks
+or registered trademarks of Riot Games, Inc.
